@@ -1,0 +1,4 @@
+function symbol(): null:
+    pass
+function main():
+    pass

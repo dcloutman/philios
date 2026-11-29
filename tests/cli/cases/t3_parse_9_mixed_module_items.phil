@@ -1,0 +1,10 @@
+const a: Integer = 1
+function helper(): Integer:
+    return a
+symbol s
+const t: Symbol = s
+function main(): Integer:
+    echo(typeof(t))
+    return helper()
+symbol u
+const b: Boolean = a == 1

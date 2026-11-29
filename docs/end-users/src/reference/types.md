@@ -3,19 +3,23 @@
 Every value in Philios is an object. Philios has no primitive types.
 
 ## Declarable Types
-These names may be used as parameter types and return types.
+These names may be used as parameter types, return types, `let` declarations, and `const` declarations.
 
 | Declared type | Accepts runtime values of class |
 |---|---|
 | `Integer` | `Integer` |
 | `String` | `String` |
 | `Function` | `Function` |
-| `Object` | `Integer`, `String`, `Function` (every non-`null` value) |
+| `Boolean` | `Boolean` |
+| `Symbol` | `Symbol` |
+| `Object` | `Integer`, `String`, `Function`, `Boolean`, `Symbol` (every non-`null` value) |
 | `null` | `NullObject` (`null`) only |
 | `?Integer` | `Integer` or `null` |
 | `?String` | `String` or `null` |
 | `?Function` | `Function` or `null` |
-| `?Object` | `Integer`, `String`, `Function`, or `null` |
+| `?Boolean` | `Boolean` or `null` |
+| `?Symbol` | `Symbol` or `null` |
+| `?Object` | `Integer`, `String`, `Function`, `Boolean`, `Symbol`, or `null` |
 
 Philios checks argument types at call time and return types when a function returns. Philios does not convert values.
 
@@ -33,6 +37,14 @@ Philios checks argument types at call time and return types when a function retu
 ## `Function`
 - Every declared function is a `Function` value.
 - `Function` means "any function"; it does not encode signature details.
+
+## `Boolean`
+- A `Boolean` value is either `true` or `false`.
+- A `Boolean` is immutable.
+
+## `Symbol`
+- A `Symbol` value is created by a `symbol` declaration.
+- Symbols compare by identity.
 
 ## `Object`
 - `Object` accepts any non-`null` runtime value.

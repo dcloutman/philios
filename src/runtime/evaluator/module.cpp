@@ -6,6 +6,7 @@
 #include "frontend/lexer/token.hpp"
 #include "frontend/parser/parser.hpp"
 #include "runtime/environment/environment.hpp"
+#include "runtime/evaluator/completion.hpp"
 #include "runtime/evaluator/execution_context.hpp"
 #include "runtime/object_model/function.hpp"
 
@@ -29,17 +30,50 @@ std::unique_ptr<Module> Module::load(ExecutionContext& context, std::string sour
     module->environment_ = std::make_shared<Environment>(nullptr);
     for (const ModuleItem& item : module->program_) {
         if (!item) {
-            throw InternalError("Module::load: null function declaration");
+            throw InternalError("Module::load: null module item");
         }
-        // Plan 0003 task 2 (DR-1 option a): compile-only iteration through asFunctionDecl. Task 9
-        // adds the ConstDecl and SymbolDecl initializer step (plan 0003 §4.14.2).
-        const std::shared_ptr<const FunctionDecl> declaration = asFunctionDecl(item);
-        if (!declaration) {
-            throw InternalError("Module::load: plan 0003 task 2 placeholder module item kind");
+
+        switch (item->kind()) {
+        case NodeKind::FunctionDecl: {
+            const std::shared_ptr<const FunctionDecl> declaration = asFunctionDecl(item);
+            if (!declaration) {
+                throw InternalError("Module::load: module item kind mismatch");
+            }
+            module->environment_->define(
+                declaration->name(),
+                std::make_shared<Function>(declaration, module->environment_));
+            break;
         }
-        module->environment_->define(
-            declaration->name(),
-            std::make_shared<Function>(declaration, module->environment_));
+        case NodeKind::ConstDecl:
+        case NodeKind::SymbolDecl:
+            break;
+        default:
+            throw InternalError("Module::load: invalid module item kind");
+        }
+    }
+
+    for (const ModuleItem& item : module->program_) {
+        if (!item) {
+            throw InternalError("Module::load: null module item");
+        }
+
+        switch (item->kind()) {
+        case NodeKind::FunctionDecl:
+            break;
+        case NodeKind::ConstDecl:
+        case NodeKind::SymbolDecl: {
+            const Completion completion = item->evaluate(context, module->environment_);
+            if (completion.kind != CompletionKind::Normal) {
+                throw InternalError("Module::load: module initializer completion must be Normal");
+            }
+            if (completion.value == nullptr) {
+                throw InternalError("Module::load: null module initializer completion value");
+            }
+            break;
+        }
+        default:
+            throw InternalError("Module::load: invalid module item kind");
+        }
     }
 
     return module;

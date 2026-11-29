@@ -1,0 +1,8 @@
+function main(): Integer:
+    const Let: Integer = 1
+    const TRUE: Integer = 2
+    const symbols: Integer = 3
+    const boolean: Integer = 4
+    const letx: Integer = 5
+    const _true: Integer = 6
+    return _true

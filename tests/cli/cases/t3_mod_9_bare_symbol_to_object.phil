@@ -1,0 +1,4 @@
+symbol s
+const o: Object = s
+function main():
+    pass

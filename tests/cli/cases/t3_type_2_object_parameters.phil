@@ -1,0 +1,7 @@
+function k(x: Object): String:
+    return typeof(x)
+function main():
+    symbol tag
+    let t: Symbol = tag
+    echo(k(true))
+    echo(k(t))

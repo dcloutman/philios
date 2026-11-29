@@ -1,0 +1,10 @@
+function f(x: Boolean): Boolean:
+    return x
+function main():
+    let a: Boolean = true
+    let b: Boolean = false
+    let c: Boolean = true
+    echo(typeof(!a == b))
+    echo(typeof(a == b != c))
+    echo(typeof(a == !b))
+    echo(typeof(!f(!a)))

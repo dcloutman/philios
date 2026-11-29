@@ -1,0 +1,23 @@
+function count(): null:
+    pass
+function _count(): null:
+    pass
+function __count(): null:
+    pass
+function count_2(): null:
+    pass
+function a1b2(): null:
+    pass
+function A(): null:
+    pass
+function _a(): null:
+    pass
+function main(): Integer:
+    count()
+    _count()
+    __count()
+    count_2()
+    a1b2()
+    A()
+    _a()
+    return 7

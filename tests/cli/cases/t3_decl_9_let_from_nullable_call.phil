@@ -1,0 +1,4 @@
+function q(): ?Integer:
+    return 1
+function main():
+    let i: Integer = q()

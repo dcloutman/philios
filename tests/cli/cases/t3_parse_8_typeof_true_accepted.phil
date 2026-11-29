@@ -1,0 +1,3 @@
+function main():
+    typeof(true)
+    echo(typeof(true))

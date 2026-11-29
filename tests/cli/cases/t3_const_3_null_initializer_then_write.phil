@@ -1,0 +1,4 @@
+function main():
+    const n: ?String = null
+    n = "a"
+    echo(n)

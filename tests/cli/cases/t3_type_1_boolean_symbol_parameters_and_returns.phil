@@ -1,0 +1,17 @@
+function b(x: Boolean): Boolean:
+    return x
+function nb(x: ?Boolean): ?Boolean:
+    return x
+function s(x: Symbol): Symbol:
+    return x
+function ns(x: ?Symbol): ?Symbol:
+    return x
+function main():
+    symbol tag
+    let t: Symbol = tag
+    echo(typeof(b(true)))
+    echo(typeof(nb(false)))
+    echo(typeof(nb(null)))
+    echo(typeof(s(t)))
+    echo(typeof(ns(t)))
+    echo(typeof(ns(null)))

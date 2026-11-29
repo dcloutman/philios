@@ -1,0 +1,4 @@
+function f(Boolean: Integer): null:
+    pass
+function main():
+    pass

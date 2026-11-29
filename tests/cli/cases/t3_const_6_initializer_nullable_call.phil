@@ -1,0 +1,4 @@
+function r(): ?String:
+    return "a"
+function main():
+    const m: ?String = r()

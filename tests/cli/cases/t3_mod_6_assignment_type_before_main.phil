@@ -1,0 +1,4 @@
+const o: Object = "a"
+const i: Integer = o
+function main():
+    echo("M")

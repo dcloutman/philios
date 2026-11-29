@@ -1,0 +1,5 @@
+symbol sym
+function f(x: Symbol): null:
+    pass
+function main():
+    f(sym)

@@ -1,0 +1,11 @@
+function main(): Integer:
+    symbol count
+    symbol _count
+    symbol __count
+    symbol count_2
+    symbol a1b2
+    symbol A
+    symbol _a
+    let s: Symbol = _a
+    echo(typeof(s))
+    return 7

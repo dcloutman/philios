@@ -1,0 +1,5 @@
+function g(p: Object): null:
+    let b: Boolean = !p
+    echo(typeof(b))
+function main():
+    g(true)

@@ -1,0 +1,15 @@
+function id(b: Boolean): Boolean:
+    return b
+function sid(s: Symbol): Symbol:
+    return s
+function main():
+    let x: ?Boolean
+    let s: ?Symbol
+    symbol tag
+    let t: Symbol = tag
+    let u: Symbol = sid(t)
+    let y: Boolean = id(true)
+    echo(typeof(x))
+    echo(typeof(s))
+    echo(typeof(u))
+    echo(typeof(y))

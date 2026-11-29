@@ -1,0 +1,10 @@
+function main(): Integer:
+    symbol Let
+    symbol TRUE
+    symbol symbols
+    symbol boolean
+    symbol letx
+    symbol _true
+    let s: Symbol = _true
+    echo(typeof(s))
+    return 6

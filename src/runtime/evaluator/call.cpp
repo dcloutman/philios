@@ -75,7 +75,8 @@ std::shared_ptr<Object> callFunction(ExecutionContext& context, std::shared_ptr<
         if (parameter == nullptr) {
             throw InternalError("callFunction: null parameter");
         }
-        callEnvironment->define(parameter->name(), arguments[index]);
+        callEnvironment->define(parameter->name(), arguments[index], BindingKind::Parameter,
+                                parameter->type());
     }
 
     const Completion completion = declaration->body().evaluate(context, callEnvironment);

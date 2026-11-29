@@ -1,0 +1,2 @@
+function main():
+    let _: Integer = 1

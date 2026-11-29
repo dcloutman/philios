@@ -1,0 +1,4 @@
+const k: Integer = 1
+symbol k
+function main():
+    pass

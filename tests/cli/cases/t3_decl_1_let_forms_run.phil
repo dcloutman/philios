@@ -1,0 +1,5 @@
+function main():
+    let count: Integer = 0
+    let name: ?String
+    let title: ?String = null
+    echo(typeof(name))

@@ -1,0 +1,5 @@
+function f(tag: Symbol): null:
+    pass
+symbol tag
+function main():
+    pass

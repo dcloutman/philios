@@ -1,0 +1,3 @@
+function main():
+    pass
+let x: Integer = 1

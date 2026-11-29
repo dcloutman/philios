@@ -1,0 +1,7 @@
+function once(): null:
+    const c: ?String
+    c = "v"
+    echo(c)
+function main():
+    once()
+    once()

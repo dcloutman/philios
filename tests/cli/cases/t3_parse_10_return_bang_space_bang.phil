@@ -1,0 +1,4 @@
+function t(a: Boolean): Boolean:
+    return ! !a
+function main():
+    pass

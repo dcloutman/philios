@@ -1,0 +1,4 @@
+function q(): ?Integer:
+    return 1
+function main():
+    const k: Integer = q()

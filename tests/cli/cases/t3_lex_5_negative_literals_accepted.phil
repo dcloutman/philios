@@ -1,0 +1,7 @@
+function main():
+    let x: Integer = -1
+    x = -9223372036854775808
+    let a: Integer = 5
+    let b: Boolean = a == -1
+    let c: Boolean = a != -1
+    echo(typeof(x))

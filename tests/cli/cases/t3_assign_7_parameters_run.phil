@@ -1,0 +1,11 @@
+function f(p: String): String:
+    p = "b"
+    return p
+function g(p: ?String): null:
+    p = null
+    echo(typeof(p))
+function main():
+    let s: String = "a"
+    echo(f(s))
+    echo(s)
+    g("x")

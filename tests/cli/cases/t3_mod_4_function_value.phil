@@ -1,0 +1,5 @@
+function helper(): null:
+    pass
+const h: Function = helper
+function main():
+    echo("M")

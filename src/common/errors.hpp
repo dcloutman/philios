@@ -47,6 +47,10 @@ enum class RuntimeErrorKind {
     CallDepthExceeded,        ///< Call depth would exceed `kMaxCallDepth` (D7, D24 precedence).
     EvaluationDepthExceeded,  ///< Evaluation depth would exceed `kMaxEvalDepth` (D24).
     OutputWrite,              ///< `echo` could not write or flush its bytes (plan 0002 §3.6, D18).
+    AssignmentType,           ///< An initializer or assignment value fails its target's type.
+    OperandType,              ///< A `!` operand is not a `Boolean` (plan 0003 §4.11.1).
+    ConstantReassignment,     ///< A write to a constant that already holds a non-null value.
+    ConstantNullWrite,        ///< A nullable-constant write produces `null` (plan 0003 §4.7).
 };
 
 /// @brief Returns the lowercase class name used in diagnostics: `lexical`, `syntax`,

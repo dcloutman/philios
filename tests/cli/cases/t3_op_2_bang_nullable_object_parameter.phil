@@ -1,0 +1,4 @@
+function g(p: ?Object): null:
+    let b: Boolean = !p
+function main():
+    g(true)

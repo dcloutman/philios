@@ -1,0 +1,9 @@
+function main(): Integer:
+    const count: Integer = 1
+    const _count: Integer = 2
+    const __count: Integer = 3
+    const count_2: Integer = 4
+    const a1b2: Integer = 5
+    const A: Integer = 6
+    const _a: Integer = 7
+    return _a

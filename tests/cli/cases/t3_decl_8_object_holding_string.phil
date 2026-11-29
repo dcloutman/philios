@@ -1,0 +1,5 @@
+function g(p: Object): Integer:
+    let i: Integer = p
+    return i
+function main(): Integer:
+    return g("a")

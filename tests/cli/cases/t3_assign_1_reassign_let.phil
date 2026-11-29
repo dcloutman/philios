@@ -1,0 +1,5 @@
+function main():
+    let s: String = "a"
+    s = "b"
+    s = "c"
+    echo(s)

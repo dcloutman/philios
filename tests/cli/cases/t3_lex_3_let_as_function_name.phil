@@ -1,0 +1,4 @@
+function let(): null:
+    pass
+function main():
+    pass

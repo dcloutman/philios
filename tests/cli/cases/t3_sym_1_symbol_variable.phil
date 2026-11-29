@@ -1,0 +1,4 @@
+function main():
+    symbol philiosIsRad
+    let foo: Symbol = philiosIsRad
+    echo(typeof(foo))

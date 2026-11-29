@@ -1,0 +1,4 @@
+function t(p: Object): Boolean:
+    return echo(p) == echo("R")
+function main():
+    t(1)

@@ -381,3 +381,492 @@ The complete read-only `git diff HEAD` for all three Task 7 files was re-audited
 ### Verdict
 
 **GO**
+
+
+## Task 8 — Environment — Round 1
+
+- **Date:** 2026-11-26
+- **Confirmed plan ID:** `0003`
+- **Confirmed plan path:** `plans/0003.md`
+- **Task number:** `8` (Environment, plan T8)
+- **Reviewed files:** `src/common/errors.hpp`, `src/runtime/environment/environment.hpp`, `src/runtime/environment/environment.cpp`, `src/runtime/evaluator/call.cpp`, `tests/unit/runtime/environment/environment_test.cpp`, `plans/0003-implementation-tasks.md`, and `plans/0003-implementation_notes.md`
+
+### Findings
+
+1. **Low — `tests/unit/runtime/environment/environment_test.cpp:20-23` — The new test-support includes are split across two include groups.** `support/ast_builders.hpp` and `support/capturing_output.hpp` were added to the production-project-header group, while the existing `support/require_value.hpp` remains in the following group. This does not follow the file’s established header-under-test / project headers / test-support headers ordering and leaves the `support/*` headers regrouped inconsistently. **Required fix:** move only the two newly added `support/ast_builders.hpp` and `support/capturing_output.hpp` lines below the existing blank line and immediately before `support/require_value.hpp`, preserving alphabetical order and all existing lines.
+
+No functional, API-contract, RAII/lifetime, ownership, const-correctness, reentrancy, strong-guarantee, or `noexcept` defect was found. The recorded null-value interpretation is consistently documented, implemented as `InternalError`, and tested.
+
+### Scope and preservation audit
+
+The complete read-only `git diff HEAD` was audited for every Task 8 file. The four `RuntimeErrorKind` additions are authorized by DR-1(a). Binding records store values, kinds, and declared types by value with no AST pointer; `bindingInfo`, `lookup`, and `assign` walk chains iteratively and expose only owning or value copies. `assign` performs no script call, stores only after every failure check, and preserves the prior value on all failure paths. `callFunction` records parameter kind and declared type as required by DA2.
+
+The `frontend/ast/ast.hpp` dependency from `environment.hpp` is acceptable: runtime-to-frontend dependencies already exist, plan 0001 forbids only the reverse frontend-to-runtime dependency, `ast.hpp` only forward-declares `Environment`, the build confirms no include cycle, and no new dependency was added.
+
+All replaced existing source lines are required by the binding-record representation, owning-copy lookup, teardown table type, or DA2 parameter binding. Tests are appended except for required include additions and the task comment. No unauthorized deletion, move, rename, reorder, re-indentation, reformatting, or documentation-placeholder removal was found. The include-group issue above concerns newly added lines and is not a preservation High finding.
+
+### Gate results
+
+- `cmake --build build`: passed, warning-free.
+- `ctest --test-dir build --output-on-failure`: 383/383 passed.
+- `cmake --build build-asan`: passed, warning-free.
+- `ctest --test-dir build-asan --output-on-failure`: 383/383 passed; no sanitizer report.
+- `cmake --build build-tidy`: passed.
+- Explicit `clang-tidy-18 -p build-tidy --checks='-*,cert-*,bugprone-*' --warnings-as-errors='*'` on `environment.cpp`, `call.cpp`, and `environment_test.cpp`: passed with no user-code diagnostics.
+- `git --no-pager diff HEAD --check`: passed.
+- Changed-line 100-column check: passed. The sole 101-column line in the reviewed files is unchanged at `call.cpp:41` and predates Task 8.
+
+### Verdict
+
+**NO-GO**
+
+
+## Task 8 — Environment — Round 2
+
+- **Date:** 2026-11-26
+- **Confirmed plan ID:** `0003`
+- **Confirmed plan path:** `plans/0003.md`
+- **Task number:** `8` (Environment, plan T8)
+- **Reviewed files:** `src/common/errors.hpp`, `src/runtime/environment/environment.hpp`, `src/runtime/environment/environment.cpp`, `src/runtime/evaluator/call.cpp`, `tests/unit/runtime/environment/environment_test.cpp`, `plans/0003-implementation-tasks.md`, and `plans/0003-implementation_notes.md`
+
+### Findings
+
+No Critical, High, Medium, or Low findings. No actionable revision items remain.
+
+### Round 1 finding resolution
+
+1. **Resolved (Low):** `support/ast_builders.hpp` and `support/capturing_output.hpp` now sit immediately before the pre-existing `support/require_value.hpp` line in one alphabetically ordered test-support include group. Only the two newly added lines moved; the existing line and blank-line grouping remain unchanged.
+
+### Scope and preservation audit
+
+The complete read-only `git diff HEAD` for every Task 8 file was re-audited against plan §4.8 step 4, §4.13, §4.14.1, §4.14.3, §5.4, §6.3, AD §2.6, DA2, the task record, project guidelines, and recorded developer decisions. The four `RuntimeErrorKind` additions remain authorized by DR-1(a). Binding metadata and values are stored by value or owning pointer, lookups return copies, parameter bindings retain declared types, and `assign` preserves its strong guarantee without holding table references or invoking script code.
+
+The task remains within scope and satisfies its acceptance criteria independently of incomplete Task 9 work. The documented null-value `InternalError` interpretation is consistent across API documentation, implementation, and tests. No unauthorized deletion, move, rename, reorder, regrouping, re-indentation, reformatting, or documentation-placeholder removal was found.
+
+### Gate results
+
+- `cmake --build build`: passed, warning-free.
+- `ctest --test-dir build --output-on-failure`: 383/383 passed.
+- `cmake --build build-asan`: passed, warning-free.
+- `ctest --test-dir build-asan --output-on-failure`: 383/383 passed; no sanitizer report.
+- `cmake --build build-tidy`: passed.
+- Explicit `clang-tidy-18 -p build-tidy --checks='-*,cert-*,bugprone-*' --warnings-as-errors='*'` on all three changed `.cpp` files: passed with no user-code diagnostics.
+- `git --no-pager diff HEAD --check`: passed.
+- Changed-line 100-column check: passed (503 added source/test lines checked; none exceeded 100 columns).
+
+### Verdict
+
+**GO**
+
+## Task 9 — Errors and evaluator — Round 1
+
+- **Date:** 2026-11-26
+- **Confirmed plan ID:** `0003`
+- **Confirmed plan path:** `plans/0003.md`
+- **Task number:** `9` (Errors and evaluator, plan T9)
+- **Reviewed files:** `src/common/errors.hpp`, `src/common/errors.cpp` (unchanged), `src/runtime/evaluator/evaluate.cpp`, `src/runtime/evaluator/module.hpp`, `src/runtime/evaluator/module.cpp`, `tests/unit/runtime/evaluator/evaluate_test.cpp`, `tests/unit/runtime/evaluator/module_test.cpp`, and `tests/unit/common/errors_test.cpp`
+
+### Findings
+
+1. **High — `src/runtime/evaluator/evaluate.cpp:335-350,368-395,399-439,455-505` — The new reentrant evaluators do not retain an owning copy of their environment across child evaluation.** Their `environment` parameter is a `const std::shared_ptr<Environment>&`; as the style guide explicitly notes, that reference does not keep the object alive. `BinaryExpr` uses it again for the right operand after evaluating the left, `LetDecl` and `ConstDecl` use it to bind after evaluating an initializer, and `AssignStmt` uses it for the step-4 store after evaluating the right-hand side. A child can execute script or a host output callback. If such a callback resets the caller-owned handle that aliases this parameter, the later access can incorrectly fail or dereference a null/dangling handle. For assignment this directly violates plan §6.3: “Assignment holds owning copies ... of the target environment from step 1 to step 4.” **Required fix:** after the null check, take an owning `std::shared_ptr<Environment>` local in each affected new evaluator and use that local for all child evaluations and subsequent environment operations; at minimum, `AssignStmt` must retain the target environment continuously through steps 1–4. Add focused reentrancy tests in which child evaluation resets the caller-owned environment handle and verify evaluation completes safely (including the assignment store path).
+
+No other requirement, API-contract, RAII/lifetime, const-correctness, or guideline defect was found. Runtime-check ordering and locations, D5 sequencing, depth guards, DA4 symbol creation, module initialization order, failure cleanup, and `InternalError` handling otherwise conform to the plan.
+
+### Scope and preservation audit
+
+The complete read-only `git diff HEAD` for every Task 9 file was audited, with the four `RuntimeErrorKind` additions attributed to Task 8 under DR-1(a). Task 9 replaces only the seven authorized evaluator placeholder bodies and the authorized `Module::load` placeholder, adds the required module documentation, and appends tests plus required includes/comments. `Module::release`, `runMain`, and `src/cli/cli.cpp` are unchanged. No unauthorized deletion, move, rename, reorder, regrouping, re-indentation, reformatting, or documentation-placeholder removal was found. The known `module.hpp` load/environment comment items remain unchanged as directed.
+
+### Gate results
+
+- `cmake --build build`: passed, warning-free.
+- `ctest --test-dir build --output-on-failure`: 383/383 passed.
+- `cmake --build build-asan`: passed, warning-free.
+- `ctest --test-dir build-asan --output-on-failure`: 383/383 passed; no sanitizer report.
+- `cmake --build build-tidy`: passed.
+- Explicit `clang-tidy-18` with `cert-*`, `bugprone-*`, and warnings as errors on `evaluate.cpp`, `module.cpp`, `evaluate_test.cpp`, `module_test.cpp`, and `errors_test.cpp`: passed with no user-code diagnostics.
+- `git --no-pager diff HEAD --check`: passed.
+- Changed-line width check: passed; no added Task 9 line exceeds 100 columns.
+
+### Verdict
+
+**NO-GO**
+
+## Task 9 — Errors and evaluator — Round 2
+
+- **Date:** 2026-11-26
+- **Confirmed plan ID:** `0003`
+- **Confirmed plan path:** `plans/0003.md`
+- **Task number:** `9` (Errors and evaluator, plan T9)
+- **Reviewed files:** `src/common/errors.hpp`, `src/common/errors.cpp` (unchanged), `src/runtime/evaluator/evaluate.cpp`, `src/runtime/evaluator/module.hpp`, `src/runtime/evaluator/module.cpp`, `tests/unit/runtime/evaluator/evaluate_test.cpp`, `tests/unit/runtime/evaluator/module_test.cpp`, and `tests/unit/common/errors_test.cpp`
+
+### Findings
+
+No Critical, High, Medium, or Low findings. No actionable revision items remain.
+
+### Round 1 finding resolution
+
+1. **Resolved (High):** `BinaryExpr`, `LetDecl`, `ConstDecl`, and `AssignStmt` now retain an owning `std::shared_ptr<Environment>` before child evaluation and use it for every subsequent evaluation and environment operation. `AssignStmt` retains the target environment continuously from step 1 through step 4, satisfying plan §6.3 and §4.14.3. The three appended reentrancy tests use `HandleResettingNode` to reset the caller-owned handle and cover binary right-operand lookup, declaration binding, variable assignment, and nullable-constant assignment. `UnaryExpr` does not use the environment after its sole child evaluation, while `SymbolDecl` and `BooleanLiteral` evaluate no children, so no corresponding ownership change is required.
+
+### Scope and preservation audit
+
+The complete read-only `git diff HEAD` for every Task 9 file was re-audited. The four `RuntimeErrorKind` additions remain attributable to Task 8 under DR-1(a). Task 9 replaces only the seven authorized evaluator placeholders and the authorized `Module::load` placeholder, adds the required module documentation, and appends tests and necessary includes/comments. `Module::release`, `runMain`, and `src/cli/cli.cpp` remain unchanged.
+
+The two lines re-wrapped during the Round 1 revision are within evaluator implementation content newly added by Task 9; they do not reformat pre-existing content. No unauthorized deletion, move, rename, reorder, regrouping, re-indentation, reformatting, or documentation-placeholder removal was found. No requirement, API-contract, RAII/lifetime, const-correctness, scope, or guideline regression was found.
+
+### Gate results
+
+- `cmake --build build`: passed, warning-free.
+- `ctest --test-dir build --output-on-failure`: 383/383 passed.
+- `cmake --build build-asan`: passed, warning-free.
+- `ctest --test-dir build-asan --output-on-failure`: 383/383 passed; no sanitizer report.
+- `cmake --build build-tidy`: passed.
+- Explicit `clang-tidy-18 -p build-tidy --checks='-*,cert-*,bugprone-*' --warnings-as-errors='*'` on `evaluate.cpp`, `module.cpp`, `evaluate_test.cpp`, `module_test.cpp`, and `errors_test.cpp`: passed with no user-code diagnostics.
+- `git --no-pager diff HEAD --check`: passed.
+- Added-line width check: passed; no added Task 9 line exceeds 100 columns.
+- No review-created temporary files remain.
+
+### Verdict
+
+**GO**
+
+## Task 9 — Errors and evaluator — Round 3
+
+- **Date:** 2026-11-27
+- **Confirmed plan ID:** `0003`
+- **Confirmed plan path:** `plans/0003.md`
+- **Task number:** `9` (Errors and evaluator, plan T9)
+- **Reviewed files:** `src/common/errors.hpp`, `src/common/errors.cpp` (unchanged),
+ `src/runtime/evaluator/evaluate.cpp`, `src/runtime/evaluator/module.hpp`,
+ `src/runtime/evaluator/module.cpp`, `tests/unit/runtime/evaluator/evaluate_test.cpp`,
+ `tests/unit/runtime/evaluator/module_test.cpp`, and `tests/unit/common/errors_test.cpp`
+- **Review status:** This fresh review supersedes the reviser-recorded Round 2 verdict per the
+ developer's 2026-11-26 decision; the earlier rounds remain historical entries.
+
+### Findings
+
+No Critical, High, Medium, or Low findings. No actionable revision items remain.
+
+### Round 1 finding resolution
+
+1. **Resolved (High):** `BinaryExpr`, `LetDecl`, `ConstDecl`, and `AssignStmt` take an owning
+  `ownedEnvironment` copy before child evaluation and use it afterward. `AssignStmt` retains it
+  continuously through §4.14.3 steps 1–4. `UnaryExpr` uses the environment only for its sole
+  child and not afterward; `SymbolDecl` and `BooleanLiteral` evaluate no child. The appended
+  `HandleResettingNode` tests independently cover binary right-operand lookup, let/const binding,
+  variable assignment, and nullable-constant assignment after the caller-owned handle is reset.
+
+### Scope and preservation audit
+
+The complete read-only `git diff HEAD` for every Task 9 file was audited against the approved
+plan, task record, architecture decisions, implementation notes, grill record, and project
+guidelines. The four `RuntimeErrorKind` additions are the authorized Task 8 DR-1(a) change. Task 9
+replaces only the seven authorized evaluator placeholder bodies and the authorized `Module::load`
+placeholder, adds the required module documentation, and appends tests plus necessary
+includes/comments. The two Round 1 re-wraps affect only newly added Task 9 implementation lines.
+
+All seven new evaluators have depth guards and the required unconditional runtime checks. D5
+sequencing, §4.14.3 assignment ordering, DA4 symbol identity, module initialization order,
+failure cleanup, invalid-item handling, and retained-function ownership conform to the plan.
+`Module::release`, `runMain`, and `src/cli/cli.cpp` remain unchanged. The developer-directed
+`module.hpp` `load()` and `environment()` comment lines remain unchanged. No unauthorized deletion,
+move, rename, reorder, regrouping, re-indentation, reformatting, or documentation-placeholder
+removal was found.
+
+### Gate results
+
+- `cmake --build build`: passed, warning-free.
+- `ctest --test-dir build --output-on-failure`: 662/662 passed.
+- `cmake --build build-asan`: passed, warning-free.
+- `ctest --test-dir build-asan --output-on-failure`: 662/662 passed; no sanitizer report.
+- `cmake --build build-tidy`: passed.
+- Explicit `clang-tidy-18 -p build-tidy --checks='-*,cert-*,bugprone-*'`
+ `--warnings-as-errors='*'` on `evaluate.cpp`, `module.cpp`, `evaluate_test.cpp`,
+ `module_test.cpp`, and `errors_test.cpp`: passed with no user-code diagnostics.
+- `git --no-pager diff HEAD --check`: passed.
+- Added-line width check: passed; no added Task 9 line exceeds 100 columns.
+- No review-created temporary files remain.
+
+### Verdict
+
+**GO**
+
+
+## Task 10 — CLI cases — Round 1
+
+- **Date:** 2026-11-28
+- **Confirmed plan ID:** `0003`
+- **Confirmed plan path:** `plans/0003.md`
+- **Task number:** `10` (CLI cases, plan T10)
+- **Reviewed files:** 277 new `tests/cli/cases/t3_*.phil` fixtures and the 279 appended
+  `t3_*` registrations in `tests/cli/cli_cases.cmake` (two registrations reuse protected
+  existing fixtures).
+
+### Findings
+
+No Critical, High, Medium, or Low findings. No actionable revision items remain.
+
+Every registration and fixture was independently audited against plan §5 and §9.1–§9.11. The
+fixtures exercise the behavior named by their IDs; expected classes, byte locations, statuses,
+stdout, and specified messages are correct. Every CLI-observable sub-case in Task 10 is covered,
+and the unit-only/shared cases complete AC-1. The accepted developer interpretations are applied
+consistently: DR-4 reports T3-CONST-5 at target `n`; statement-position `===`/`!==` reports the
+second `=`; `!sym` omits a message assertion; and T3-CONST-11 reports target `z` with `cannot
+assign to constant`.
+
+The nesting fixtures have the required depth and location: T3-NEST-1 contains 255/256 operators
+and rejects at 2:778; T3-NEST-2 has accepted depth 256 and rejects the level-257 `(`/`!` at
+4:395; T3-NEST-4 uses 200 calls plus 55/56 equality operators and rejects at 4:578; T3-NEST-6
+contains 256/257 operators and rejects at 1:789.
+
+### Scope and preservation audit
+
+The complete read-only Task 10 diff and every new fixture were audited. The
+`tests/cli/cli_cases.cmake` diff is additions-only (669 insertions, 0 deletions), appended after
+the prior final registration. No existing fixture changed. The protected
+`t_decl_2_parameter_named_like_function` registration remains `STATUS 65 KIND located CLASS
+declaration LINE 3 COLUMN 12`; `t_decl_2_parameter_named_main` and both protected fixtures also
+remain unchanged. All 279 IDs are unique, all 277 new fixtures are registered exactly once, and
+the two remaining registrations intentionally use the protected fixtures. No unauthorized
+deletion, move, rename, reorder, regrouping, re-indentation, reformatting, or placeholder removal
+was found. No source/API, RAII/lifetime, or const-correctness concern applies to this test-only
+task.
+
+All fixtures use LF endings, have a final newline, and contain no tabs or trailing whitespace.
+Diagnostic byte columns were checked against fixture contents; all point to the plan-required
+token or line-end byte.
+
+### Gate results
+
+- `cmake --build build`: passed, warning-free.
+- `ctest --test-dir build --output-on-failure`: 662/662 passed.
+- `ctest --test-dir build -R "^t3_" --output-on-failure`: 279/279 passed.
+- `cmake --build build-asan`: passed, warning-free.
+- `ctest --test-dir build-asan --output-on-failure`: 662/662 passed; no sanitizer report.
+- `cmake --build build-tidy`: passed cleanly.
+- `git --no-pager diff HEAD --check`: passed.
+- No review-created temporary files remain.
+
+### Verdict
+
+**GO**
+
+## Task 11 — Documentation and AGENTS.md — Round 1
+
+- **Date:** 2026-11-28
+- **Confirmed plan ID:** `0003`
+- **Confirmed plan path:** `plans/0003.md`
+- **Task number:** `11` (Documentation and AGENTS.md, plan T11)
+- **Reviewed files:** `AGENTS.md`, `docs/end-users/src/index.md`,
+  `docs/end-users/src/reference/{source-files,types,functions,errors-and-limits}.md`, new
+  `docs/end-users/src/reference/{variables-and-constants,operators}.md`, and `docs/sitemap.xml`.
+
+### Findings
+
+1. **High — `docs/end-users/src/reference/errors-and-limits.md:43-105`: restore the still-valid
+   Plan 0002 section instead of replacing it.** Plan §8 T11 authorizes documenting “new
+   conditions”; the Task 11 acceptance criterion says no existing line may be deleted, renamed,
+   regrouped, or reformatted beyond named updates. It does not authorize renaming `## Plan 0002
+   conditions by class` to Plan 0003 or deleting its existing lexical, syntax, declaration, and
+   runtime coverage. The preservation rule makes this unauthorized replacement a High finding.
+   Restore these original lines exactly and add the Plan 0003 tables alongside them:
+
+   ```markdown
+   ## Plan 0002 conditions by class
+   - Negative literal with a leading zero (`-0`, `-00`, `-007`, `-0abc`).
+   - Negative literal magnitude above `9223372036854775808`.
+   - Negative literal followed by an identifier character (`-1abc`).
+   - A `-` that does not begin a valid negative literal (`- 1`, `--1`, `-x`, `a-1`, `f(1)-1`, `pass -1`).
+   - `?` outside a type.
+   - `?` separated from the next token (`? Integer`, `?/*c*/Integer`).
+   - `?null` or `?` before an invalid nullable base.
+   - `ImmutableObject`, `NullObject`, `UnsignedInteger`, or `Float` used as a type.
+   - `echo` or `typeof` used as a name, or not followed by `(`.
+   - Pseudo-call argument count not equal to one.
+   - `echo` with an integer literal (positive/negative) or `null` literal argument.
+   - Nesting above 256, including pseudo-call argument lists.
+   - `main` annotated with any type other than `Integer` (including `?Integer`, `Object`, `?Object`).
+   - Bare `return` in an `Object`, `Integer`, `String`, or `Function` function.
+     (`?T` functions allow bare `return` and treat it as `return null`.)
+   - `echo` argument evaluates to a non-`String` value (argument-type runtime error).
+   - Writing or flushing standard output fails, including broken pipe, full device, or closed descriptor (output-write runtime error).
+   - Argument or return value not accepted by declared type.
+   - `Object` or `?T` function falls off the end without a `return`.
+   A lexical, syntax, or declaration error prevents evaluation, so stdout stays empty. After a runtime error, bytes already written by earlier `echo` calls remain on stdout.
+   ```
+
+   Preserve the authorized Plan 0003 phase, runtime-class, module-initialization, and nesting
+   additions; do not use them to replace earlier still-valid material.
+
+2. **High — `AGENTS.md:36`: restore the unauthorized Data Type Blueprint edit.** Plan §7/T11
+   names only the addition of `Boolean`, `Symbol`, and D11 equality in this subsection. It does
+   not authorize changing the separate remaining-numeric-semantics row. Restore the original line
+   exactly:
+
+   ```markdown
+   * Other numeric semantics are not yet specified: the `UnsignedInteger` bit width, division and remainder by zero, `min / -1`, shift behavior, mixed signed/unsigned/float operations, and conversions. Do not choose them during implementation. Implement them only after they are specified in `docs/language_rules.md` or an approved plan.
+   ```
+
+3. **Medium — `docs/end-users/src/reference/errors-and-limits.md:60`: add the omitted
+   `f() = 1` syntax condition and location.** Plan §5.2 includes the case where a statement-start
+   identifier forms a call and is then followed by `=`; it fails at that `=`. The current row only
+   covers an identifier immediately followed by a token other than `(` or `=` and gives `a == b`
+   and `a` as examples, so it does not cover this separate required shape. Add `f() = 1` with the
+   syntax class, exit status 65, and location at `=` (without replacing existing content), as
+   required by T3-DOC-1 and §9.13.
+
+The reserved-word list contains exactly the lexer’s 35 keywords. All documented Plan 0003 message
+strings were matched against `src/`; in particular the four runtime messages for
+`AssignmentType`, `OperandType`, `ConstantReassignment`, and `ConstantNullWrite` are exact. The
+accepted interpretations are reflected correctly: DR-4 uses the assignment target, malformed
+assignment forms identify the second `=`, `!` on a symbol uses `operand of ! must be Boolean`, and
+T3-CONST-11 uses target `z` with `cannot assign to constant`.
+
+### Scope and preservation audit
+
+Every `-` line in `git --no-pager diff HEAD -- AGENTS.md docs/` was inspected. The phase-list,
+runtime-class, nesting-limit, names, reserved words, punctuation, nullable-type, type-table, and
+`functions.md` replacements are minimal named Task 11 updates. Findings 1 and 2 identify the only
+unauthorized existing-line changes; Finding 3 is a coverage gap. No placeholder in
+`docs/end-users/src/index.md` moved or changed, and the two new links are the final Language
+Reference lines as DR-3 requires. The two sitemap entries use the existing format and are the only
+sitemap changes.
+
+The two new pages otherwise agree with plan §4 and DA1–DA7 on declarations, assignment, scope,
+name resolution, module initialization, equality, precedence, evaluation order, and the `!!`
+prohibition. `source-files.md`, `types.md`, and `functions.md` contain the named T11 updates. Aside
+from Finding 2, `AGENTS.md` has exactly the §7 updates: Document Precedence, the resolved D5 row,
+Boolean/Symbol/D11, and parser-nesting treatment of operators.
+
+No Task 11 change was made to `docs/language_rules.md`, an earlier plan, `plans/0003.md`,
+`plans/0003_review.md`, source, or tests. The source/test differences from `HEAD` are pre-existing
+Task 8–10 work and are not part of the declared Task 11 diff. No C++ API, RAII/lifetime, or
+const-correctness issue applies. Task 11 files use LF and final newlines; added lines have no
+trailing spaces, and sitemap tabs match the existing XML format.
+
+### Gate results
+
+- `cmake --build build`: passed, warning-free.
+- `ctest --test-dir build --output-on-failure`: 662/662 passed.
+- `git --no-pager diff HEAD --check`: passed.
+- No review-created temporary files remain.
+- **Tools used:** `multi_tool_use.parallel`, `functions.view`, `functions.rg`, and
+  `functions.bash`; file updates used Python 3 after the workspace had no file-edit/patch tool and
+  the attempted local `apply_patch` command was unavailable.
+
+### Verdict
+
+**NO-GO**
+
+## Task 11 — Documentation and AGENTS.md — Round 2
+
+- **Date:** 2026-11-28
+- **Confirmed plan ID:** `0003`
+- **Confirmed plan path:** `plans/0003.md`
+- **Task number:** `11` (Documentation and AGENTS.md, plan T11)
+- **Reviewed files:** `AGENTS.md`, `docs/end-users/src/index.md`,
+  `docs/end-users/src/reference/{source-files,types,functions,errors-and-limits}.md`, new
+  `docs/end-users/src/reference/{variables-and-constants,operators}.md`, and `docs/sitemap.xml`.
+
+### Findings
+
+No findings. Task 11 satisfies plan §7, §8 T11, §9.13 T3-DOC-1/T3-DOC-2, AC-4, and the applicable §4, §5, and DA1–DA7 documentation requirements.
+
+### Round 1 finding resolution
+
+1. **High — resolved.** `docs/end-users/src/reference/errors-and-limits.md` again contains the complete `## Plan 0002 conditions by class` section. A byte-for-byte comparison with `git show HEAD:docs/end-users/src/reference/errors-and-limits.md` passed. The Plan 0003 tables are in a separate section before `## Limits`; the original pseudo-call nesting sentence is unchanged and the expression-operator sentence is separately added.
+2. **High — resolved.** The AGENTS.md “Other numeric semantics” line is byte-identical to `HEAD`; the remaining AGENTS.md changes are only the four §7-authorized updates.
+3. **Medium — resolved.** The Plan 0003 syntax table now has a separate `f() = 1` row, class syntax, exit status 65, at the `=`.
+
+### Scope and preservation audit
+
+Every removed line in `git --no-pager diff HEAD -- AGENTS.md docs/` was inspected. All replacements are minimal changes required by T11 or §7. `docs/end-users/src/index.md` adds only the two DR-3 links at the end of Language Reference, all placeholders remain untouched, and `docs/sitemap.xml` adds only matching-format entries for the two new pages. No unauthorized deletion, move, rename, regrouping, re-indentation, or reformatting remains.
+
+The restored Plan 0002 and new Plan 0003 sections do not conflict: both state that lexical, syntax, and declaration errors leave stdout empty, while the Plan 0003 text accurately adds module initialization and its runtime behavior. The 35 documented reserved words exactly match the lexer keyword table. Every Plan 0003 §5 condition is documented with the required class, location, exit status, and specified message; message strings match `src/`. The new pages agree with plan §4 and DA1–DA7. The accepted interpretations for DR-4, the second `=`, a symbol operand of `!`, and T3-CONST-11 are represented accurately where documented.
+
+No C++ API-contract, RAII/lifetime, or const-correctness issue applies to this documentation task.
+
+### Gate results
+
+- `cmake --build build`: passed, warning-free.
+- `ctest --test-dir build --output-on-failure`: passed, 662/662.
+- `git --no-pager diff HEAD --check`: passed.
+- No review-created temporary files remain.
+- **Tools used:** `multi_tool_use.parallel`, `functions.view`, `functions.glob`, `functions.rg`, and `functions.bash`. File updates used Python 3.12 through `functions.bash` after the local `apply_patch` command was found unavailable. No Perl, Node.js, Ruby, or PHP was used.
+
+### Verdict
+
+**GO**
+
+## Task 11 — Documentation and AGENTS.md — Round 3
+
+- **Date:** 2026-11-28
+- **Confirmed plan ID:** `0003`
+- **Confirmed plan path:** `plans/0003.md`
+- **Task number:** `11` (Documentation and AGENTS.md, plan T11)
+- **Reviewed files:** `AGENTS.md`, `docs/end-users/src/index.md`,
+  `docs/end-users/src/reference/{source-files,types,functions,errors-and-limits}.md`, new
+  `docs/end-users/src/reference/{variables-and-constants,operators}.md`, and `docs/sitemap.xml`.
+
+### Findings
+
+No findings. Task 11 continues to satisfy plan §7, §8 T11, §9.13 T3-DOC-1/T3-DOC-2, AC-4, and DR-3.
+
+### Audit-item resolution
+
+1. **Orchestrator preservation item — resolved.** The evaluation-order row still begins its decision text with `Resolved by plan 0003 (D5)` and accurately states D5: operands evaluate strictly left to right, a failing left operand prevents right-operand evaluation, and assignment checks the target, evaluates the right-hand side, then stores.
+2. The restored sentences, `Call arguments: resolved by plan 0001 (D6), strictly left to right.` and `The C++ evaluator must sequence evaluation explicitly regardless of the choice (style guide, CERT EXP50)`, match the corresponding text in `HEAD` verbatim and remain in their original row.
+3. The row now has the required combined text. No unrelated `AGENTS.md` line changed: its diff remains limited to the four §7-authorized items—Document Precedence, the Boolean/Symbol/D11 addition, the evaluation-order row, and the recursion-limit row. The pre-existing trailing space on the POSIX line and missing final newline remain identical to `HEAD`.
+
+### Scope and preservation audit
+
+The rest of the Task 11 diff is unchanged from the state approved in Round 2. Every removed line in `git --no-pager diff HEAD -- AGENTS.md docs/` was rechecked. Each replacement is a minimal update expressly authorized by plan §7 or §8 T11: phases and limits, program contents and statements, names and 35 reserved words, punctuation and negative-literal contexts, and Boolean/Symbol/Object type documentation. The complete Plan 0002 conditions section and all documentation placeholders remain untouched.
+
+The two new reference pages still document the required declarations, assignment, module initialization, scope/name resolution, operators, evaluation order, precedence, and `!!` prohibition. `docs/end-users/src/index.md` adds only the two links at the end of the Language Reference list, and `docs/sitemap.xml` adds only their matching entries, as authorized by DR-3. No unauthorized deletion, move, rename, regrouping, re-indentation, or reformatting was found. No C++ API-contract, RAII/lifetime, or const-correctness issue applies.
+
+### Gate results
+
+- `cmake --build build`: passed.
+- `ctest --test-dir build --output-on-failure`: passed, 662/662.
+- `git --no-pager diff HEAD --check`: passed.
+- No review-created temporary files remain.
+- **Tools used:** `multi_tool_use.parallel`, `functions.view`, `functions.rg`, and `functions.bash`; file updates used Python 3.12 through `functions.bash` because no file-edit tool was available and the local `apply_patch` command was unavailable. No Perl, Node.js, Ruby, or PHP was used.
+
+### Verdict
+
+**GO**
+
+
+## Task 12 — Verification — Round 1
+
+- **Date:** 2026-11-29
+- **Confirmed plan ID:** `0003`
+- **Confirmed plan path:** `plans/0003.md`
+- **Task number:** `12` (Verification, plan T12)
+- **Reviewed artifacts:** `plans/0003-implementation_notes.md` Task 12 sections, build configurations, and verification outputs.
+
+### Findings
+
+No findings. Task 12 satisfies plan §8 T12, AC-3, and the sanitizer requirements in §6. The recorded verification notes are accurate and complete for AC-3.
+
+### Scope and preservation audit
+
+Task 12 declares commands only and no source, test, or documentation changes. The read-only Git diff confirms that its implementation added only the required verification record and progress metadata; no source or test line is attributable to Task 12. The pre-existing uncommitted Task 8–11 changes remain present. No deletion, move, rename, regrouping, re-indentation, reformatting, or documentation-placeholder removal is attributable to Task 12.
+
+The exact stem `0003` is consistent across `plans/0003.md`, `plans/0003_review.md`, `plans/0003-architecture_decisions.md`, `plans/0003-implementation-tasks.md`, `plans/0003-implementation_notes.md`, and this report. Task 12 exists, its `Implementation` field was `Done`, and dependencies 1–11 have Review `GO`.
+
+### Verification
+
+- `cmake --build build-asan --clean-first`: passed first as required, warning-free; `build-asan` is Debug with `PHILIOS_SANITIZE=ON` and `PHILIOS_CLANG_TIDY=ON`.
+- `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ctest --test-dir build-asan --output-on-failure`: 662/662 passed with no sanitizer diagnostic.
+- The same sanitizer environment with `./build-asan/philios_tests "*T3-ARCH-2*"`, `"*T3-ARCH-4*"`, `"*T3-ARCH-8*"`, `"*T3-ARCH-9*"`, and `"*T3-NEST-3*"`: passed with 13, 8, 30, 14, and 6 assertions respectively; no sanitizer diagnostic.
+- `cmake --build build --clean-first`: passed, warning-free. `CMakeLists.txt` applies `-Wall -Wextra -Wpedantic -Wconversion -Wshadow`; `build` is Debug with sanitizers off.
+- `ctest --test-dir build --output-on-failure`: 662/662 passed.
+- `cmake --build build-tidy --clean-first`: passed with no diagnostics. `build-tidy` has `PHILIOS_CLANG_TIDY=ON`; CMake applies `CXX_CLANG_TIDY` to every project target, and `.clang-tidy` enables `cert-*` and `bugprone-*` with warnings as errors.
+- Build-directory operations were sequential; no build directory was rebuilt concurrently.
+- `git --no-pager diff --check -- plans/0003-code_review.md plans/0003-implementation-tasks.md`: passed before this entry.
+- Review-created `/tmp` output files were removed.
+- **Tools used:** `multi_tool_use.parallel`, `functions.view`, `functions.rg`, and `functions.bash`. File updates used Python 3.12 through `functions.bash` after the local `apply_patch` command was attempted and found unavailable. No Perl, Node.js, Ruby, or PHP was used.
+
+### Verdict
+
+**GO**

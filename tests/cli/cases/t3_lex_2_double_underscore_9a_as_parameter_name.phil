@@ -1,0 +1,4 @@
+function f(__9a: Integer): null:
+    pass
+function main():
+    pass

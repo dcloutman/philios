@@ -1,0 +1,3 @@
+const s: null = echo("x")
+function main():
+    echo("M")

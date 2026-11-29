@@ -60,3 +60,5 @@ These pages describe features that currently work in Philios.
       - `Singleton` Interface
   - [Types](reference/types.md)
   - [Errors and Limits](reference/errors-and-limits.md)
+  - [Variables and Constants](reference/variables-and-constants.md)
+  - [Operators](reference/operators.md)

@@ -1,0 +1,4 @@
+function r(): ?Object:
+    return 1
+function main():
+    let o: Object = r()

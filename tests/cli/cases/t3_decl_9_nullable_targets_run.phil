@@ -1,0 +1,9 @@
+function q(): ?Integer:
+    return null
+function f(n: ?String): null:
+    let o: ?Object = n
+    echo(typeof(o))
+function main():
+    let j: ?Integer = q()
+    echo(typeof(j))
+    f("a")

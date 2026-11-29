@@ -1,0 +1,4 @@
+function g(): Integer:
+    return 1
+function main():
+    let b: Boolean = !g()

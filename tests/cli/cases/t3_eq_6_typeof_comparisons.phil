@@ -1,0 +1,3 @@
+function main():
+    echo(typeof(1 == 1))
+    echo(typeof(1 != 1))

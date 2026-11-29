@@ -1,0 +1,6 @@
+function s(): String:
+    return "a"
+function g(h: Function): null:
+    let b: Boolean = !h()
+function main():
+    g(s)

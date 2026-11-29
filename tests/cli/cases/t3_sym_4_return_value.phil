@@ -1,0 +1,5 @@
+symbol sym
+function r(): Symbol:
+    return sym
+function main():
+    pass

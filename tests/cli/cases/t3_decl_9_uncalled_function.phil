@@ -1,0 +1,6 @@
+function q(): ?Integer:
+    return 1
+function unused(): null:
+    let i: Integer = q()
+function main():
+    pass

@@ -1,0 +1,6 @@
+function z(): ?Integer:
+    return null
+function g(h: Function): null:
+    let i: Integer = h()
+function main():
+    g(z)

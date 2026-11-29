@@ -1,0 +1,5 @@
+function show(): null:
+    echo(typeof(k))
+const k: Integer = 1
+function main():
+    show()

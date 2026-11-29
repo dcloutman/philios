@@ -1,0 +1,5 @@
+function f(): Integer:
+    return 1
+const a: Integer = f()
+function main():
+    echo("M")

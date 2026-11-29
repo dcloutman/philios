@@ -1,0 +1,5 @@
+function k(): null:
+    pass
+symbol k
+function main():
+    pass

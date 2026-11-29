@@ -1,0 +1,5 @@
+function e(): null:
+    pass
+function main():
+    const n: ?String
+    n = e()

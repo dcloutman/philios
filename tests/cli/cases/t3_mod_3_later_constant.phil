@@ -1,0 +1,4 @@
+const a: Integer = b
+const b: Integer = 1
+function main():
+    pass

@@ -1,0 +1,4 @@
+function f(p: String): null:
+    p = null
+function main():
+    f("a")

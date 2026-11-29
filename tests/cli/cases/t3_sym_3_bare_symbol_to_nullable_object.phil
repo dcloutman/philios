@@ -1,0 +1,3 @@
+function main():
+    symbol philiosIsRad
+    let o: ?Object = philiosIsRad

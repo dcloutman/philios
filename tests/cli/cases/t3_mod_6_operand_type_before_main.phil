@@ -1,0 +1,4 @@
+const o: Object = 1
+const b: Boolean = !o
+function main():
+    echo("M")

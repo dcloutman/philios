@@ -1,0 +1,5 @@
+const k: Integer = 1
+function k(): null:
+    pass
+function main():
+    pass

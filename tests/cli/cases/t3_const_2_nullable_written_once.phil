@@ -1,0 +1,5 @@
+function main():
+    const n: ?String
+    echo(typeof(n))
+    n = "a"
+    echo(n)

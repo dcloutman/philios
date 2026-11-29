@@ -1,0 +1,4 @@
+function Boolean(): null:
+    pass
+function main():
+    pass

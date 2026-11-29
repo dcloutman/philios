@@ -1,0 +1,5 @@
+function f(p: Integer): null:
+    pass
+function main():
+    let a: Integer = 0
+    f(a = 1)

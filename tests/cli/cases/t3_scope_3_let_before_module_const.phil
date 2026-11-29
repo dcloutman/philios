@@ -1,0 +1,5 @@
+function f(): null:
+    let limit: Integer = 5
+const limit: Integer = 10
+function main():
+    f()

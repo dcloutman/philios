@@ -1,0 +1,9 @@
+symbol philiosIsRad
+function main():
+    let s: ?Symbol
+    echo(typeof(s))
+    s = philiosIsRad
+    echo(typeof(s))
+    const c: ?Symbol
+    c = philiosIsRad
+    echo(typeof(c))

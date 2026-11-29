@@ -1,0 +1,11 @@
+function helper(): null:
+    pass
+function main():
+    let o: Object = 1
+    let n: ?Object = true
+    let f2: Function = helper
+    let b: Boolean = 1 == 2
+    echo(typeof(o))
+    echo(typeof(n))
+    echo(typeof(f2))
+    echo(typeof(b))

@@ -9,9 +9,11 @@
 #include "runtime/evaluator/completion.hpp"
 #include "runtime/evaluator/execution_context.hpp"
 #include "runtime/evaluator/type_check.hpp"
+#include "runtime/object_model/boolean.hpp"
 #include "runtime/object_model/integer.hpp"
 #include "runtime/object_model/object.hpp"
 #include "runtime/object_model/string_object.hpp"
+#include "runtime/object_model/symbol.hpp"
 
 #include <memory>
 #include <optional>
@@ -292,42 +294,230 @@ Completion FunctionDecl::evaluate(ExecutionContext& context,
     throw InternalError("FunctionDecl::evaluate must not be called");
 }
 
-// Plan 0003 task 2 placeholders (DR-1 option a): compile-only `evaluate` definitions for the new
-// nodes, so the build links. Task 9 replaces each body with the documented behavior.
+Completion BooleanLiteral::evaluate(ExecutionContext& context,
+                                    const std::shared_ptr<Environment>& environment) const {
+    const EvaluationDepthGuard depthGuard(context, location());
+    if (environment == nullptr) {
+        throwInternal("BooleanLiteral::evaluate: null environment");
+    }
 
-Completion BooleanLiteral::evaluate(ExecutionContext& /*context*/,
-                                    const std::shared_ptr<Environment>& /*environment*/) const {
-    throwInternal("BooleanLiteral::evaluate: plan 0003 task 2 placeholder");
+    return Completion{CompletionKind::Normal, std::make_shared<Boolean>(value())};
 }
 
-Completion UnaryExpr::evaluate(ExecutionContext& /*context*/,
-                               const std::shared_ptr<Environment>& /*environment*/) const {
-    throwInternal("UnaryExpr::evaluate: plan 0003 task 2 placeholder");
+Completion UnaryExpr::evaluate(ExecutionContext& context,
+                               const std::shared_ptr<Environment>& environment) const {
+    const EvaluationDepthGuard depthGuard(context, location());
+    if (environment == nullptr) {
+        throwInternal("UnaryExpr::evaluate: null environment");
+    }
+
+    const Completion operandCompletion = operand().evaluate(context, environment);
+    if (operandCompletion.kind != CompletionKind::Normal) {
+        throwInternal("UnaryExpr::evaluate: operand completion must be Normal");
+    }
+    if (operandCompletion.value == nullptr) {
+        throwInternal("UnaryExpr::evaluate: null operand value");
+    }
+
+    switch (op()) {
+    case UnaryOperator::Not:
+        if (operandCompletion.value->objectType() != ObjectType::Boolean) {
+            throw RuntimeError(RuntimeErrorKind::OperandType, operand().location(),
+                               "operand type does not match operator");
+        }
+        return Completion{CompletionKind::Normal,
+                          std::make_shared<Boolean>(
+                              !static_cast<const Boolean&>(*operandCompletion.value).value())};
+    }
+    throwInternal("UnaryExpr::evaluate: unknown operator");
 }
 
-Completion BinaryExpr::evaluate(ExecutionContext& /*context*/,
-                                const std::shared_ptr<Environment>& /*environment*/) const {
-    throwInternal("BinaryExpr::evaluate: plan 0003 task 2 placeholder");
+Completion BinaryExpr::evaluate(ExecutionContext& context,
+                                const std::shared_ptr<Environment>& environment) const {
+    const EvaluationDepthGuard depthGuard(context, location());
+    if (environment == nullptr) {
+        throwInternal("BinaryExpr::evaluate: null environment");
+    }
+    // Owning copy (§6.3): an operand may run code that resets the handle `environment` aliases.
+    const std::shared_ptr<Environment> ownedEnvironment = environment;
+
+    const Completion leftCompletion = left().evaluate(context, ownedEnvironment);
+    if (leftCompletion.kind != CompletionKind::Normal) {
+        throwInternal("BinaryExpr::evaluate: left completion must be Normal");
+    }
+    if (leftCompletion.value == nullptr) {
+        throwInternal("BinaryExpr::evaluate: null left value");
+    }
+
+    const Completion rightCompletion = right().evaluate(context, ownedEnvironment);
+    if (rightCompletion.kind != CompletionKind::Normal) {
+        throwInternal("BinaryExpr::evaluate: right completion must be Normal");
+    }
+    if (rightCompletion.value == nullptr) {
+        throwInternal("BinaryExpr::evaluate: null right value");
+    }
+
+    const bool equal = valuesEqual(*leftCompletion.value, *rightCompletion.value);
+    switch (op()) {
+    case BinaryOperator::Equal:
+        return Completion{CompletionKind::Normal, std::make_shared<Boolean>(equal)};
+    case BinaryOperator::NotEqual:
+        return Completion{CompletionKind::Normal, std::make_shared<Boolean>(!equal)};
+    }
+    throwInternal("BinaryExpr::evaluate: unknown operator");
 }
 
-Completion LetDecl::evaluate(ExecutionContext& /*context*/,
-                             const std::shared_ptr<Environment>& /*environment*/) const {
-    throwInternal("LetDecl::evaluate: plan 0003 task 2 placeholder");
+Completion LetDecl::evaluate(ExecutionContext& context,
+                             const std::shared_ptr<Environment>& environment) const {
+    const EvaluationDepthGuard depthGuard(context, location());
+    if (environment == nullptr) {
+        throwInternal("LetDecl::evaluate: null environment");
+    }
+    // Owning copy (§6.3): the initializer may run code that resets the handle `environment`
+    // aliases.
+    const std::shared_ptr<Environment> ownedEnvironment = environment;
+
+    std::shared_ptr<Object> boundValue = context.nullObject();
+    if (initializer() != nullptr) {
+        const Completion initializerCompletion =
+            initializer()->evaluate(context, ownedEnvironment);
+        if (initializerCompletion.kind != CompletionKind::Normal) {
+            throwInternal("LetDecl::evaluate: initializer completion must be Normal");
+        }
+        if (initializerCompletion.value == nullptr) {
+            throwInternal("LetDecl::evaluate: null initializer value");
+        }
+        if (!matchesDeclaredType(*initializerCompletion.value, type())) {
+            throw RuntimeError(RuntimeErrorKind::AssignmentType, initializer()->location(),
+                               "assignment value type does not match target type");
+        }
+        boundValue = initializerCompletion.value;
+    }
+
+    if (boundValue == nullptr) {
+        throwInternal("LetDecl::evaluate: null bound value");
+    }
+
+    ownedEnvironment->define(name(), boundValue, BindingKind::Variable, type());
+    return Completion{CompletionKind::Normal, context.nullObject()};
 }
 
-Completion ConstDecl::evaluate(ExecutionContext& /*context*/,
-                               const std::shared_ptr<Environment>& /*environment*/) const {
-    throwInternal("ConstDecl::evaluate: plan 0003 task 2 placeholder");
+Completion ConstDecl::evaluate(ExecutionContext& context,
+                               const std::shared_ptr<Environment>& environment) const {
+    const EvaluationDepthGuard depthGuard(context, location());
+    if (environment == nullptr) {
+        throwInternal("ConstDecl::evaluate: null environment");
+    }
+    // Owning copy (§6.3): the initializer may run code that resets the handle `environment`
+    // aliases.
+    const std::shared_ptr<Environment> ownedEnvironment = environment;
+
+    const ASTNode* initializerNode = initializer();
+    std::shared_ptr<Object> boundValue;
+    if (type().nullable &&
+        (initializerNode == nullptr || initializerNode->kind() == NodeKind::NullLiteral)) {
+        boundValue = context.nullObject();
+    } else {
+        if (initializerNode == nullptr) {
+            throwInternal("ConstDecl::evaluate: missing initializer");
+        }
+
+        const Completion initializerCompletion =
+            initializerNode->evaluate(context, ownedEnvironment);
+        if (initializerCompletion.kind != CompletionKind::Normal) {
+            throwInternal("ConstDecl::evaluate: initializer completion must be Normal");
+        }
+        if (initializerCompletion.value == nullptr) {
+            throwInternal("ConstDecl::evaluate: null initializer value");
+        }
+
+        if (type().nullable && initializerCompletion.value->objectType() == ObjectType::Null) {
+            throw RuntimeError(RuntimeErrorKind::ConstantNullWrite, initializerNode->location(),
+                               "constant value must not be null");
+        }
+        if (!matchesDeclaredType(*initializerCompletion.value, type())) {
+            throw RuntimeError(RuntimeErrorKind::AssignmentType, initializerNode->location(),
+                               "assignment value type does not match target type");
+        }
+        boundValue = initializerCompletion.value;
+    }
+
+    if (boundValue == nullptr) {
+        throwInternal("ConstDecl::evaluate: null bound value");
+    }
+
+    ownedEnvironment->define(name(), boundValue, BindingKind::Constant, type());
+    return Completion{CompletionKind::Normal, context.nullObject()};
 }
 
-Completion SymbolDecl::evaluate(ExecutionContext& /*context*/,
-                                const std::shared_ptr<Environment>& /*environment*/) const {
-    throwInternal("SymbolDecl::evaluate: plan 0003 task 2 placeholder");
+Completion SymbolDecl::evaluate(ExecutionContext& context,
+                                const std::shared_ptr<Environment>& environment) const {
+    const EvaluationDepthGuard depthGuard(context, location());
+    if (environment == nullptr) {
+        throwInternal("SymbolDecl::evaluate: null environment");
+    }
+
+    environment->define(name(), std::make_shared<Symbol>(), BindingKind::Symbol,
+                        DeclaredType{TypeName::Symbol, false});
+    return Completion{CompletionKind::Normal, context.nullObject()};
 }
 
-Completion AssignStmt::evaluate(ExecutionContext& /*context*/,
-                                const std::shared_ptr<Environment>& /*environment*/) const {
-    throwInternal("AssignStmt::evaluate: plan 0003 task 2 placeholder");
+Completion AssignStmt::evaluate(ExecutionContext& context,
+                                const std::shared_ptr<Environment>& environment) const {
+    const EvaluationDepthGuard depthGuard(context, location());
+    if (environment == nullptr) {
+        throwInternal("AssignStmt::evaluate: null environment");
+    }
+    // Owning copy of the target environment, held from step 1 to step 4 (§6.3): the right-hand
+    // side may run code that resets the handle `environment` aliases.
+    const std::shared_ptr<Environment> ownedEnvironment = environment;
+
+    const std::optional<BindingInfo> info = ownedEnvironment->bindingInfo(name());
+    if (!info.has_value()) {
+        throwInternal("AssignStmt::evaluate: unbound target");
+    }
+    if (info->kind == BindingKind::Function || info->kind == BindingKind::Symbol) {
+        throwInternal("AssignStmt::evaluate: target is not assignable");
+    }
+    if (!info->declaredType.has_value()) {
+        throwInternal("AssignStmt::evaluate: assignable target has no declared type");
+    }
+
+    if (info->kind == BindingKind::Constant) {
+        const std::optional<std::shared_ptr<Object>> currentValue =
+            ownedEnvironment->lookup(name());
+        if (!currentValue.has_value()) {
+            throwInternal("AssignStmt::evaluate: missing constant target binding");
+        }
+        if (*currentValue == nullptr) {
+            throwInternal("AssignStmt::evaluate: null current target value");
+        }
+        if ((*currentValue)->objectType() != ObjectType::Null) {
+            throw RuntimeError(RuntimeErrorKind::ConstantReassignment, location(),
+                               "cannot assign to constant");
+        }
+    }
+
+    const Completion valueCompletion = value().evaluate(context, ownedEnvironment);
+    if (valueCompletion.kind != CompletionKind::Normal) {
+        throwInternal("AssignStmt::evaluate: right-hand side completion must be Normal");
+    }
+    if (valueCompletion.value == nullptr) {
+        throwInternal("AssignStmt::evaluate: null right-hand side value");
+    }
+
+    if (info->kind == BindingKind::Constant &&
+        valueCompletion.value->objectType() == ObjectType::Null) {
+        throw RuntimeError(RuntimeErrorKind::ConstantNullWrite, value().location(),
+                           "constant value must not be null");
+    }
+    if (!matchesDeclaredType(*valueCompletion.value, *info->declaredType)) {
+        throw RuntimeError(RuntimeErrorKind::AssignmentType, value().location(),
+                           "assignment value type does not match target type");
+    }
+
+    ownedEnvironment->assign(name(), valueCompletion.value, location());
+    return Completion{CompletionKind::Normal, context.nullObject()};
 }
 
 } // namespace philios

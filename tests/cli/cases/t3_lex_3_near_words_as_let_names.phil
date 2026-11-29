@@ -1,0 +1,8 @@
+function main(): Integer:
+    let Let: Integer = 1
+    let TRUE: Integer = 2
+    let symbols: Integer = 3
+    let boolean: Integer = 4
+    let letx: Integer = 5
+    let _true: Integer = 6
+    return _true

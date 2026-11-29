@@ -1,0 +1,7 @@
+const n: ?String
+const k: Integer = 1
+function w(): null:
+    n = "a"
+function main():
+    echo("M")
+    w()

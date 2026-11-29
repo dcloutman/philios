@@ -1053,3 +1053,672 @@ philios_cli_test(t_sec_2_mutual_recursion FIXTURE sec_2_mutual_recursion.phil ST
 # identifier of the 229th `g` call in the 39th `f` frame, at line 4, column 468.
 philios_cli_test(t_sec_4_evaluation_depth MODE eval_depth STATUS 70 KIND located
     CLASS runtime LINE 4 COLUMN 468 MESSAGE "evaluation nested too deeply")
+
+# ----------------------------------------------------------------------------------------------
+# Plan 0003 task 10: the `t3_*` CLI cases of plan 0003 §9 (§5 errors, AC-1). Lexical, syntax, and
+# declaration errors exit 65 and runtime errors exit 70. A case checks the message text only
+# where plan 0003 gives it. Cases without STDOUT_HEX require empty stdout, so every error found
+# before execution also checks that nothing was written, including the `echo("M")` in `main`.
+# The plan 0001 cases t_decl_2_parameter_named_like_function and t_decl_2_parameter_named_main
+# above are unchanged (§3 C12, DA3). Boolean values are checked by unit tests (§9 observability
+# note); unit-only IDs are listed in plans/0003-implementation_notes.md (task 10).
+# ----------------------------------------------------------------------------------------------
+
+# T3-LEX-1 (§4.2.1): the valid names as function, parameter, `let`, `const`, and `symbol` names.
+philios_cli_test(t3_lex_1_function_names FIXTURE t3_lex_1_function_names.phil STATUS 7 KIND empty)
+philios_cli_test(t3_lex_1_parameter_names FIXTURE t3_lex_1_parameter_names.phil STATUS 7 KIND empty)
+philios_cli_test(t3_lex_1_let_names FIXTURE t3_lex_1_let_names.phil STATUS 7 KIND empty)
+philios_cli_test(t3_lex_1_const_names FIXTURE t3_lex_1_const_names.phil STATUS 7 KIND empty)
+philios_cli_stdout_test(t3_lex_1_symbol_names FIXTURE t3_lex_1_symbol_names.phil STATUS 7 KIND empty
+    STDOUT_HEX 53796d626f6c)
+
+# T3-LEX-2 (§4.2.1, §5.1): `_`, `__`, `_1count`, and `__9a` are lexical errors at the word's first
+# byte: as a function name (1:10), a parameter name (1:12), a `let` name (2:9), and an operand (2:10).
+philios_cli_test(t3_lex_2_underscore_as_function_name FIXTURE t3_lex_2_underscore_as_function_name.phil STATUS 65 KIND located
+    CLASS lexical LINE 1 COLUMN 10 MESSAGE "invalid identifier")
+philios_cli_test(t3_lex_2_double_underscore_as_function_name FIXTURE t3_lex_2_double_underscore_as_function_name.phil STATUS 65 KIND located
+    CLASS lexical LINE 1 COLUMN 10 MESSAGE "invalid identifier")
+philios_cli_test(t3_lex_2_underscore_1count_as_function_name FIXTURE t3_lex_2_underscore_1count_as_function_name.phil STATUS 65 KIND located
+    CLASS lexical LINE 1 COLUMN 10 MESSAGE "invalid identifier")
+philios_cli_test(t3_lex_2_double_underscore_9a_as_function_name FIXTURE t3_lex_2_double_underscore_9a_as_function_name.phil STATUS 65 KIND located
+    CLASS lexical LINE 1 COLUMN 10 MESSAGE "invalid identifier")
+philios_cli_test(t3_lex_2_underscore_as_parameter_name FIXTURE t3_lex_2_underscore_as_parameter_name.phil STATUS 65 KIND located
+    CLASS lexical LINE 1 COLUMN 12 MESSAGE "invalid identifier")
+philios_cli_test(t3_lex_2_double_underscore_as_parameter_name FIXTURE t3_lex_2_double_underscore_as_parameter_name.phil STATUS 65 KIND located
+    CLASS lexical LINE 1 COLUMN 12 MESSAGE "invalid identifier")
+philios_cli_test(t3_lex_2_underscore_1count_as_parameter_name FIXTURE t3_lex_2_underscore_1count_as_parameter_name.phil STATUS 65 KIND located
+    CLASS lexical LINE 1 COLUMN 12 MESSAGE "invalid identifier")
+philios_cli_test(t3_lex_2_double_underscore_9a_as_parameter_name FIXTURE t3_lex_2_double_underscore_9a_as_parameter_name.phil STATUS 65 KIND located
+    CLASS lexical LINE 1 COLUMN 12 MESSAGE "invalid identifier")
+philios_cli_test(t3_lex_2_underscore_as_let_name FIXTURE t3_lex_2_underscore_as_let_name.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 9 MESSAGE "invalid identifier")
+philios_cli_test(t3_lex_2_double_underscore_as_let_name FIXTURE t3_lex_2_double_underscore_as_let_name.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 9 MESSAGE "invalid identifier")
+philios_cli_test(t3_lex_2_underscore_1count_as_let_name FIXTURE t3_lex_2_underscore_1count_as_let_name.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 9 MESSAGE "invalid identifier")
+philios_cli_test(t3_lex_2_double_underscore_9a_as_let_name FIXTURE t3_lex_2_double_underscore_9a_as_let_name.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 9 MESSAGE "invalid identifier")
+philios_cli_test(t3_lex_2_underscore_as_operand FIXTURE t3_lex_2_underscore_as_operand.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 10 MESSAGE "invalid identifier")
+philios_cli_test(t3_lex_2_double_underscore_as_operand FIXTURE t3_lex_2_double_underscore_as_operand.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 10 MESSAGE "invalid identifier")
+philios_cli_test(t3_lex_2_underscore_1count_as_operand FIXTURE t3_lex_2_underscore_1count_as_operand.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 10 MESSAGE "invalid identifier")
+philios_cli_test(t3_lex_2_double_underscore_9a_as_operand FIXTURE t3_lex_2_double_underscore_9a_as_operand.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 10 MESSAGE "invalid identifier")
+
+# T3-LEX-3 (§4.2.2, §5.2): each new reserved word where a name is required is a syntax error at
+# the word: function name (1:10), parameter name (1:12), `let` name (2:9), `const` name (2:11),
+# and `symbol` name (2:12). The near words are ordinary names.
+philios_cli_test(t3_lex_3_let_as_function_name FIXTURE t3_lex_3_let_as_function_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 10)
+philios_cli_test(t3_lex_3_const_as_function_name FIXTURE t3_lex_3_const_as_function_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 10)
+philios_cli_test(t3_lex_3_true_as_function_name FIXTURE t3_lex_3_true_as_function_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 10)
+philios_cli_test(t3_lex_3_false_as_function_name FIXTURE t3_lex_3_false_as_function_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 10)
+philios_cli_test(t3_lex_3_symbol_as_function_name FIXTURE t3_lex_3_symbol_as_function_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 10)
+philios_cli_test(t3_lex_3_Boolean_as_function_name FIXTURE t3_lex_3_Boolean_as_function_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 10)
+philios_cli_test(t3_lex_3_Symbol_as_function_name FIXTURE t3_lex_3_Symbol_as_function_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 10)
+philios_cli_test(t3_lex_3_let_as_parameter_name FIXTURE t3_lex_3_let_as_parameter_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 12)
+philios_cli_test(t3_lex_3_const_as_parameter_name FIXTURE t3_lex_3_const_as_parameter_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 12)
+philios_cli_test(t3_lex_3_true_as_parameter_name FIXTURE t3_lex_3_true_as_parameter_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 12)
+philios_cli_test(t3_lex_3_false_as_parameter_name FIXTURE t3_lex_3_false_as_parameter_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 12)
+philios_cli_test(t3_lex_3_symbol_as_parameter_name FIXTURE t3_lex_3_symbol_as_parameter_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 12)
+philios_cli_test(t3_lex_3_Boolean_as_parameter_name FIXTURE t3_lex_3_Boolean_as_parameter_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 12)
+philios_cli_test(t3_lex_3_Symbol_as_parameter_name FIXTURE t3_lex_3_Symbol_as_parameter_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 12)
+philios_cli_test(t3_lex_3_let_as_let_name FIXTURE t3_lex_3_let_as_let_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 9)
+philios_cli_test(t3_lex_3_const_as_let_name FIXTURE t3_lex_3_const_as_let_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 9)
+philios_cli_test(t3_lex_3_true_as_let_name FIXTURE t3_lex_3_true_as_let_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 9)
+philios_cli_test(t3_lex_3_false_as_let_name FIXTURE t3_lex_3_false_as_let_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 9)
+philios_cli_test(t3_lex_3_symbol_as_let_name FIXTURE t3_lex_3_symbol_as_let_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 9)
+philios_cli_test(t3_lex_3_Boolean_as_let_name FIXTURE t3_lex_3_Boolean_as_let_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 9)
+philios_cli_test(t3_lex_3_Symbol_as_let_name FIXTURE t3_lex_3_Symbol_as_let_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 9)
+philios_cli_test(t3_lex_3_let_as_const_name FIXTURE t3_lex_3_let_as_const_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 11)
+philios_cli_test(t3_lex_3_const_as_const_name FIXTURE t3_lex_3_const_as_const_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 11)
+philios_cli_test(t3_lex_3_true_as_const_name FIXTURE t3_lex_3_true_as_const_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 11)
+philios_cli_test(t3_lex_3_false_as_const_name FIXTURE t3_lex_3_false_as_const_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 11)
+philios_cli_test(t3_lex_3_symbol_as_const_name FIXTURE t3_lex_3_symbol_as_const_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 11)
+philios_cli_test(t3_lex_3_Boolean_as_const_name FIXTURE t3_lex_3_Boolean_as_const_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 11)
+philios_cli_test(t3_lex_3_Symbol_as_const_name FIXTURE t3_lex_3_Symbol_as_const_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 11)
+philios_cli_test(t3_lex_3_let_as_symbol_name FIXTURE t3_lex_3_let_as_symbol_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12)
+philios_cli_test(t3_lex_3_const_as_symbol_name FIXTURE t3_lex_3_const_as_symbol_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12)
+philios_cli_test(t3_lex_3_true_as_symbol_name FIXTURE t3_lex_3_true_as_symbol_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12)
+philios_cli_test(t3_lex_3_false_as_symbol_name FIXTURE t3_lex_3_false_as_symbol_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12)
+philios_cli_test(t3_lex_3_symbol_as_symbol_name FIXTURE t3_lex_3_symbol_as_symbol_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12)
+philios_cli_test(t3_lex_3_Boolean_as_symbol_name FIXTURE t3_lex_3_Boolean_as_symbol_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12)
+philios_cli_test(t3_lex_3_Symbol_as_symbol_name FIXTURE t3_lex_3_Symbol_as_symbol_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12)
+philios_cli_test(t3_lex_3_near_words_as_function_names FIXTURE t3_lex_3_near_words_as_function_names.phil STATUS 6 KIND empty)
+philios_cli_test(t3_lex_3_near_words_as_parameter_names FIXTURE t3_lex_3_near_words_as_parameter_names.phil STATUS 6 KIND empty)
+philios_cli_test(t3_lex_3_near_words_as_let_names FIXTURE t3_lex_3_near_words_as_let_names.phil STATUS 6 KIND empty)
+philios_cli_test(t3_lex_3_near_words_as_const_names FIXTURE t3_lex_3_near_words_as_const_names.phil STATUS 6 KIND empty)
+philios_cli_stdout_test(t3_lex_3_near_words_as_symbol_names FIXTURE t3_lex_3_near_words_as_symbol_names.phil STATUS 6 KIND empty
+    STDOUT_HEX 53796d626f6c)
+
+# T3-LEX-5 (§4.2.4): negative literals after `=`, `==`, and `!=` run; `!-1` lexes and is then the
+# T3-OP-2 declaration error at `-1` (2:23); `x = - 1` is a syntax error at `-`; `x = -0` and
+# `a == -007` are the plan 0002 lexical errors at the `-`.
+philios_cli_stdout_test(t3_lex_5_negative_literals_accepted FIXTURE t3_lex_5_negative_literals_accepted.phil STATUS 0 KIND empty
+    STDOUT_HEX 496e7465676572)
+philios_cli_test(t3_lex_5_bang_minus_1 FIXTURE t3_lex_5_bang_minus_1.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 23 MESSAGE "operand of ! must be Boolean")
+philios_cli_test(t3_lex_5_assign_minus_space_1 FIXTURE t3_lex_5_assign_minus_space_1.phil STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 9)
+philios_cli_test(t3_lex_5_assign_minus_0 FIXTURE t3_lex_5_assign_minus_0.phil STATUS 65 KIND located
+    CLASS lexical LINE 3 COLUMN 9)
+philios_cli_test(t3_lex_5_equal_minus_007 FIXTURE t3_lex_5_equal_minus_007.phil STATUS 65 KIND located
+    CLASS lexical LINE 3 COLUMN 27)
+
+# T3-LEX-6 (§4.2.3): a `;` continuation after `=`, after `==`, and between `let y:` and the type.
+philios_cli_stdout_test(t3_lex_6_continuations_accepted FIXTURE t3_lex_6_continuations_accepted.phil STATUS 0 KIND empty
+    STDOUT_HEX 426f6f6c65616e)
+
+# T3-PARSE-1 (§4.5, §5.2): `let` at module level is a syntax error at `let`. `return 1` at module
+# level keeps its plan 0001 error (t_parse_2_module_level_return).
+philios_cli_test(t3_parse_1_let_at_module_level FIXTURE t3_parse_1_let_at_module_level.phil STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 1)
+philios_cli_test(t3_parse_1_let_after_function FIXTURE t3_parse_1_let_after_function.phil STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 1)
+
+# T3-PARSE-2 (D7, §5.2): `=` inside an expression or a second `=` is a syntax error at that `=`.
+# Statement `a === b` and `a !== b` fail at the second `=` (developer decision, 2026-11-22).
+philios_cli_test(t3_parse_2_assign_in_echo_argument FIXTURE t3_parse_2_assign_in_echo_argument.phil STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 12)
+philios_cli_test(t3_parse_2_assign_in_call_argument FIXTURE t3_parse_2_assign_in_call_argument.phil STATUS 65 KIND located
+    CLASS syntax LINE 5 COLUMN 9)
+philios_cli_test(t3_parse_2_assign_in_return FIXTURE t3_parse_2_assign_in_return.phil STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 14)
+philios_cli_test(t3_parse_2_chained_assignment FIXTURE t3_parse_2_chained_assignment.phil STATUS 65 KIND located
+    CLASS syntax LINE 4 COLUMN 11)
+philios_cli_test(t3_parse_2_assign_in_initializer FIXTURE t3_parse_2_assign_in_initializer.phil STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 24)
+philios_cli_test(t3_parse_2_double_assign FIXTURE t3_parse_2_double_assign.phil STATUS 65 KIND located
+    CLASS syntax LINE 4 COLUMN 9)
+philios_cli_test(t3_parse_2_triple_equal_statement FIXTURE t3_parse_2_triple_equal_statement.phil STATUS 65 KIND located
+    CLASS syntax LINE 4 COLUMN 9)
+philios_cli_test(t3_parse_2_bang_equal_equal_statement FIXTURE t3_parse_2_bang_equal_equal_statement.phil STATUS 65 KIND located
+    CLASS syntax LINE 4 COLUMN 9)
+
+# T3-PARSE-3 (§4.4, §5.2): operator expressions, a name, and literals alone are not statements.
+# `a` alone fails at the line end (3:6).
+philios_cli_test(t3_parse_3_equality_statement FIXTURE t3_parse_3_equality_statement.phil STATUS 65 KIND located
+    CLASS syntax LINE 4 COLUMN 7)
+philios_cli_test(t3_parse_3_inequality_statement FIXTURE t3_parse_3_inequality_statement.phil STATUS 65 KIND located
+    CLASS syntax LINE 4 COLUMN 7)
+philios_cli_test(t3_parse_3_bang_statement FIXTURE t3_parse_3_bang_statement.phil STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 5)
+philios_cli_test(t3_parse_3_name_statement FIXTURE t3_parse_3_name_statement.phil STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 6)
+philios_cli_test(t3_parse_3_true_statement FIXTURE t3_parse_3_true_statement.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 5)
+philios_cli_test(t3_parse_3_literal_statement FIXTURE t3_parse_3_literal_statement.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 5)
+
+# T3-PARSE-4 (§5.2): missing declaration parts and operands fail where the part is expected; a
+# missing part at the end of a line fails at the line end.
+philios_cli_test(t3_parse_4_let_missing_colon FIXTURE t3_parse_4_let_missing_colon.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 11)
+philios_cli_test(t3_parse_4_let_missing_name FIXTURE t3_parse_4_let_missing_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 9)
+philios_cli_test(t3_parse_4_let_missing_type FIXTURE t3_parse_4_let_missing_type.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12)
+philios_cli_test(t3_parse_4_let_missing_initializer FIXTURE t3_parse_4_let_missing_initializer.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 21)
+philios_cli_test(t3_parse_4_const_missing_initializer FIXTURE t3_parse_4_const_missing_initializer.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 23)
+philios_cli_test(t3_parse_4_symbol_missing_name FIXTURE t3_parse_4_symbol_missing_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 11)
+philios_cli_test(t3_parse_4_symbol_with_initializer FIXTURE t3_parse_4_symbol_with_initializer.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 14)
+philios_cli_test(t3_parse_4_symbol_with_type FIXTURE t3_parse_4_symbol_with_type.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 13)
+philios_cli_test(t3_parse_4_equality_missing_operand FIXTURE t3_parse_4_equality_missing_operand.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 16)
+philios_cli_test(t3_parse_4_bang_missing_operand FIXTURE t3_parse_4_bang_missing_operand.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 13)
+philios_cli_test(t3_parse_4_bang_before_right_paren FIXTURE t3_parse_4_bang_before_right_paren.phil STATUS 65 KIND located
+    CLASS syntax LINE 4 COLUMN 8)
+
+# T3-PARSE-5 (§4.12): the AST shapes are unit tests; here the four expressions validate and run.
+philios_cli_stdout_test(t3_parse_5_operator_shapes_run FIXTURE t3_parse_5_operator_shapes_run.phil STATUS 0 KIND empty
+    STDOUT_HEX 426f6f6c65616e426f6f6c65616e426f6f6c65616e426f6f6c65616e)
+
+# T3-PARSE-10 (DA5): `!` directly followed by `!` is a syntax error at the second `!`.
+philios_cli_test(t3_parse_10_return_bang_bang FIXTURE t3_parse_10_return_bang_bang.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 13 MESSAGE "repeated ! is not allowed")
+philios_cli_test(t3_parse_10_return_bang_space_bang FIXTURE t3_parse_10_return_bang_space_bang.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 14 MESSAGE "repeated ! is not allowed")
+philios_cli_test(t3_parse_10_let_bang_bang FIXTURE t3_parse_10_let_bang_bang.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 23 MESSAGE "repeated ! is not allowed")
+philios_cli_test(t3_parse_10_argument_bang_bang FIXTURE t3_parse_10_argument_bang_bang.phil STATUS 65 KIND located
+    CLASS syntax LINE 5 COLUMN 8 MESSAGE "repeated ! is not allowed")
+philios_cli_test(t3_parse_10_equality_bang_bang FIXTURE t3_parse_10_equality_bang_bang.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 18 MESSAGE "repeated ! is not allowed")
+
+# T3-PARSE-6 (§4.3, §5.2): `?Boolean`, `?Symbol`, and `Boolean`/`Symbol` parameter and return
+# types; `? Boolean` fails at `?`, `?null` at `null`, and `Float` at the word.
+philios_cli_stdout_test(t3_parse_6_boolean_symbol_types_run FIXTURE t3_parse_6_boolean_symbol_types_run.phil STATUS 0 KIND empty
+    STDOUT_HEX 6e756c6c6e756c6c53796d626f6c426f6f6c65616e)
+philios_cli_test(t3_parse_6_question_space_boolean FIXTURE t3_parse_6_question_space_boolean.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12)
+philios_cli_test(t3_parse_6_question_null FIXTURE t3_parse_6_question_null.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 13)
+philios_cli_test(t3_parse_6_float_type FIXTURE t3_parse_6_float_type.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12)
+
+# T3-PARSE-7 (§4.4): `f() = 1` fails at `=`; `1 = x` fails at `1`.
+philios_cli_test(t3_parse_7_assign_to_call FIXTURE t3_parse_7_assign_to_call.phil STATUS 65 KIND located
+    CLASS syntax LINE 4 COLUMN 9)
+philios_cli_test(t3_parse_7_assign_to_literal FIXTURE t3_parse_7_assign_to_literal.phil STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 5)
+
+# T3-PARSE-8 (§4.11.5): `echo(true)` and `echo(false)` fail at the argument; `typeof(true)` runs.
+philios_cli_test(t3_parse_8_echo_true FIXTURE t3_parse_8_echo_true.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 10)
+philios_cli_test(t3_parse_8_echo_false FIXTURE t3_parse_8_echo_false.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 10)
+philios_cli_stdout_test(t3_parse_8_typeof_true_accepted FIXTURE t3_parse_8_typeof_true_accepted.phil STATUS 0 KIND empty
+    STDOUT_HEX 426f6f6c65616e)
+
+# T3-PARSE-9 (§4.4): `const` and `symbol` mixed with functions in any order (exit 1).
+philios_cli_stdout_test(t3_parse_9_mixed_module_items FIXTURE t3_parse_9_mixed_module_items.phil STATUS 1 KIND empty
+    STDOUT_HEX 53796d626f6c)
+
+# T3-NEST-1 (§6.1): in a function body, 255 `==` operators are accepted; 256 fail at the 256th
+# operator (2:778).
+philios_cli_stdout_test(t3_nest_1_chain_255_accepted FIXTURE t3_nest_1_chain_255_accepted.phil STATUS 0 KIND empty
+    STDOUT_HEX 426f6f6c65616e)
+philios_cli_test(t3_nest_1_chain_256_rejected FIXTURE t3_nest_1_chain_256_rejected.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 778)
+
+# T3-NEST-2 (§6.1): `!` through call argument lists. The innermost `!` at level 256 is accepted;
+# level 257 fails at its opening `(` (4:395) or `!` (4:395).
+philios_cli_stdout_test(t3_nest_2_bang_calls_256_accepted FIXTURE t3_nest_2_bang_calls_256_accepted.phil STATUS 0 KIND empty
+    STDOUT_HEX 426f6f6c65616e)
+philios_cli_test(t3_nest_2_paren_opens_257_rejected FIXTURE t3_nest_2_paren_opens_257_rejected.phil STATUS 65 KIND located
+    CLASS syntax LINE 4 COLUMN 395)
+philios_cli_test(t3_nest_2_bang_opens_257_rejected FIXTURE t3_nest_2_bang_opens_257_rejected.phil STATUS 65 KIND located
+    CLASS syntax LINE 4 COLUMN 395)
+
+# T3-NEST-4 (§6.1): 200 nested calls plus a 55-operator chain reach exactly 256; a 56th operator
+# fails at that operator (4:578).
+philios_cli_stdout_test(t3_nest_4_calls_and_chain_256_accepted FIXTURE t3_nest_4_calls_and_chain_256_accepted.phil STATUS 0 KIND empty
+    STDOUT_HEX 426f6f6c65616e)
+philios_cli_test(t3_nest_4_calls_and_chain_257_rejected FIXTURE t3_nest_4_calls_and_chain_257_rejected.phil STATUS 65 KIND located
+    CLASS syntax LINE 4 COLUMN 578)
+
+# T3-NEST-6 (§6.1): a module-level initializer starts at level 0: 256 operators are accepted; 257
+# fail at the 257th operator (1:789).
+philios_cli_stdout_test(t3_nest_6_module_chain_256_accepted FIXTURE t3_nest_6_module_chain_256_accepted.phil STATUS 0 KIND empty
+    STDOUT_HEX 426f6f6c65616e)
+philios_cli_test(t3_nest_6_module_chain_257_rejected FIXTURE t3_nest_6_module_chain_257_rejected.phil STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 789)
+
+# T3-DECL-1 (§4.6): `let` forms run; the uninitialized nullable `name` is `null`.
+philios_cli_stdout_test(t3_decl_1_let_forms_run FIXTURE t3_decl_1_let_forms_run.phil STATUS 0 KIND empty
+    STDOUT_HEX 6e756c6c)
+
+# T3-DECL-2 (§4.6, §4.7, §5.3): a non-nullable `let`/`const` without an initializer fails at the
+# keyword (2:5), also in an uncalled function.
+philios_cli_test(t3_decl_2_let_string_without_initializer FIXTURE t3_decl_2_let_string_without_initializer.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 5 MESSAGE "initializer required")
+philios_cli_test(t3_decl_2_let_integer_without_initializer FIXTURE t3_decl_2_let_integer_without_initializer.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 5 MESSAGE "initializer required")
+philios_cli_test(t3_decl_2_let_function_without_initializer FIXTURE t3_decl_2_let_function_without_initializer.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 5 MESSAGE "initializer required")
+philios_cli_test(t3_decl_2_let_object_without_initializer FIXTURE t3_decl_2_let_object_without_initializer.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 5 MESSAGE "initializer required")
+philios_cli_test(t3_decl_2_let_boolean_without_initializer FIXTURE t3_decl_2_let_boolean_without_initializer.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 5 MESSAGE "initializer required")
+philios_cli_test(t3_decl_2_let_symbol_without_initializer FIXTURE t3_decl_2_let_symbol_without_initializer.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 5 MESSAGE "initializer required")
+philios_cli_test(t3_decl_2_let_null_without_initializer FIXTURE t3_decl_2_let_null_without_initializer.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 5 MESSAGE "initializer required")
+philios_cli_test(t3_decl_2_const_integer_without_initializer FIXTURE t3_decl_2_const_integer_without_initializer.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 5 MESSAGE "initializer required")
+philios_cli_test(t3_decl_2_uncalled_function FIXTURE t3_decl_2_uncalled_function.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 5 MESSAGE "initializer required")
+
+# T3-DECL-3 (D19): same-scope duplicates of any kinds fail at the second name, in a function scope
+# and at module level in either order. These also cover T3-SCOPE-6.
+philios_cli_test(t3_decl_3_let_let FIXTURE t3_decl_3_let_let.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 9 MESSAGE "duplicate declaration")
+philios_cli_test(t3_decl_3_let_const FIXTURE t3_decl_3_let_const.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 11 MESSAGE "duplicate declaration")
+philios_cli_test(t3_decl_3_const_symbol FIXTURE t3_decl_3_const_symbol.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 12 MESSAGE "duplicate declaration")
+philios_cli_test(t3_decl_3_symbol_let FIXTURE t3_decl_3_symbol_let.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 9 MESSAGE "duplicate declaration")
+philios_cli_test(t3_decl_3_parameter_let FIXTURE t3_decl_3_parameter_let.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 9 MESSAGE "duplicate declaration")
+philios_cli_test(t3_decl_3_parameter_symbol FIXTURE t3_decl_3_parameter_symbol.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 12 MESSAGE "duplicate declaration")
+philios_cli_test(t3_decl_3_module_function_const FIXTURE t3_decl_3_module_function_const.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 7 MESSAGE "duplicate declaration")
+philios_cli_test(t3_decl_3_module_const_function FIXTURE t3_decl_3_module_const_function.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 10 MESSAGE "duplicate declaration")
+philios_cli_test(t3_decl_3_module_const_symbol FIXTURE t3_decl_3_module_const_symbol.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 8 MESSAGE "duplicate declaration")
+philios_cli_test(t3_decl_3_module_symbol_const FIXTURE t3_decl_3_module_symbol_const.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 7 MESSAGE "duplicate declaration")
+philios_cli_test(t3_decl_3_module_symbol_function FIXTURE t3_decl_3_module_symbol_function.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 10 MESSAGE "duplicate declaration")
+philios_cli_test(t3_decl_3_module_function_symbol FIXTURE t3_decl_3_module_function_symbol.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 8 MESSAGE "duplicate declaration")
+
+# T3-DECL-4 (§4.5): a use or assignment before the declaration, including in its own initializer.
+# t3_decl_4_echo_before_let also covers the second part of T3-SCOPE-4.
+philios_cli_test(t3_decl_4_echo_before_let FIXTURE t3_decl_4_echo_before_let.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 10 MESSAGE "used before declaration")
+philios_cli_test(t3_decl_4_assign_before_let FIXTURE t3_decl_4_assign_before_let.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 5 MESSAGE "used before declaration")
+philios_cli_test(t3_decl_4_own_initializer FIXTURE t3_decl_4_own_initializer.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 22 MESSAGE "used before declaration")
+
+# T3-DECL-5 (§4.5): `main` as a `let`, `const`, or `symbol` name or an assignment target fails at
+# `main` with the existing message. t3_decl_5_assign_main also covers the `main` part of
+# T3-ASSIGN-5.
+philios_cli_test(t3_decl_5_let_main FIXTURE t3_decl_5_let_main.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 9 MESSAGE "main may be used only as its declaration name")
+philios_cli_test(t3_decl_5_const_main FIXTURE t3_decl_5_const_main.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 11 MESSAGE "main may be used only as its declaration name")
+philios_cli_test(t3_decl_5_symbol_main FIXTURE t3_decl_5_symbol_main.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 12 MESSAGE "main may be used only as its declaration name")
+philios_cli_test(t3_decl_5_assign_main FIXTURE t3_decl_5_assign_main.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 5 MESSAGE "main may be used only as its declaration name")
+
+# T3-DECL-6 (§4.10 rule 4): a static type disjoint from the declared type fails at the initializer.
+philios_cli_test(t3_decl_6_integer_from_string FIXTURE t3_decl_6_integer_from_string.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 22 MESSAGE "type mismatch")
+philios_cli_test(t3_decl_6_integer_from_null FIXTURE t3_decl_6_integer_from_null.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 22 MESSAGE "type mismatch")
+philios_cli_test(t3_decl_6_boolean_from_integer FIXTURE t3_decl_6_boolean_from_integer.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 22 MESSAGE "type mismatch")
+philios_cli_test(t3_decl_6_object_from_null FIXTURE t3_decl_6_object_from_null.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 21 MESSAGE "type mismatch")
+philios_cli_test(t3_decl_6_string_from_integer_call FIXTURE t3_decl_6_string_from_integer_call.phil STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 21 MESSAGE "type mismatch")
+philios_cli_test(t3_decl_6_integer_from_true FIXTURE t3_decl_6_integer_from_true.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 22 MESSAGE "type mismatch")
+
+# T3-DECL-7 (§4.10 rule 3): accepted subtypes run (`?Object` target renamed `n`, see the task 9
+# notes); stdout `IntegerBooleanFunctionBoolean`.
+philios_cli_stdout_test(t3_decl_7_accepted_subtypes FIXTURE t3_decl_7_accepted_subtypes.phil STATUS 0 KIND empty
+    STDOUT_HEX 496e7465676572426f6f6c65616e46756e6374696f6e426f6f6c65616e)
+
+# T3-DECL-8 (§4.10 rules 2 and 5, §5.4 AssignmentType): runtime-checked initializers; a failure is
+# a runtime error at the initializer's first byte.
+philios_cli_test(t3_decl_8_object_holding_integer FIXTURE t3_decl_8_object_holding_integer.phil STATUS 1 KIND empty)
+philios_cli_test(t3_decl_8_object_holding_string FIXTURE t3_decl_8_object_holding_string.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 22)
+philios_cli_test(t3_decl_8_dynamic_call_returns_string FIXTURE t3_decl_8_dynamic_call_returns_string.phil STATUS 70 KIND located
+    CLASS runtime LINE 4 COLUMN 22)
+
+# T3-DECL-9 (DA6): a statically nullable value for a non-nullable target fails at the right-hand
+# side's first byte, also in an uncalled function; nullable targets run; a dynamic call that
+# returns `null` is the runtime AssignmentType error at the callee.
+philios_cli_test(t3_decl_9_let_from_nullable_call FIXTURE t3_decl_9_let_from_nullable_call.phil STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 22 MESSAGE "nullable value for non-nullable target")
+philios_cli_test(t3_decl_9_const_from_nullable_call FIXTURE t3_decl_9_const_from_nullable_call.phil STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 24 MESSAGE "nullable value for non-nullable target")
+philios_cli_test(t3_decl_9_object_from_nullable_object_call FIXTURE t3_decl_9_object_from_nullable_object_call.phil STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 21 MESSAGE "nullable value for non-nullable target")
+philios_cli_test(t3_decl_9_object_from_nullable_parameter FIXTURE t3_decl_9_object_from_nullable_parameter.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 21 MESSAGE "nullable value for non-nullable target")
+philios_cli_test(t3_decl_9_assign_from_nullable_call FIXTURE t3_decl_9_assign_from_nullable_call.phil STATUS 65 KIND located
+    CLASS declaration LINE 5 COLUMN 9 MESSAGE "nullable value for non-nullable target")
+philios_cli_test(t3_decl_9_assign_parameter_from_nullable_call FIXTURE t3_decl_9_assign_parameter_from_nullable_call.phil STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 9 MESSAGE "nullable value for non-nullable target")
+philios_cli_test(t3_decl_9_uncalled_function FIXTURE t3_decl_9_uncalled_function.phil STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 22 MESSAGE "nullable value for non-nullable target")
+philios_cli_stdout_test(t3_decl_9_nullable_targets_run FIXTURE t3_decl_9_nullable_targets_run.phil STATUS 0 KIND empty
+    STDOUT_HEX 6e756c6c537472696e67)
+philios_cli_test(t3_decl_9_dynamic_call_returns_null FIXTURE t3_decl_9_dynamic_call_returns_null.phil STATUS 70 KIND located
+    CLASS runtime LINE 4 COLUMN 22)
+
+# T3-CONST-1 to T3-CONST-11 (§4.7, D8, D12, D15): constants. T3-CONST-5's second case is reported
+# at the target `n` with `cannot assign to constant` (DR-4 resolution "target", 2026-11-21).
+philios_cli_test(t3_const_1_reassign_non_nullable FIXTURE t3_const_1_reassign_non_nullable.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 5 MESSAGE "cannot assign to constant")
+philios_cli_stdout_test(t3_const_2_nullable_written_once FIXTURE t3_const_2_nullable_written_once.phil STATUS 0 KIND empty
+    STDOUT_HEX 6e756c6c61)
+philios_cli_test(t3_const_2_nullable_written_twice FIXTURE t3_const_2_nullable_written_twice.phil STATUS 65 KIND located
+    CLASS declaration LINE 6 COLUMN 5 MESSAGE "cannot assign to constant")
+philios_cli_stdout_test(t3_const_3_null_initializer_then_write FIXTURE t3_const_3_null_initializer_then_write.phil STATUS 0 KIND empty
+    STDOUT_HEX 61)
+philios_cli_test(t3_const_4_initialized_nullable_reassigned FIXTURE t3_const_4_initialized_nullable_reassigned.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 5 MESSAGE "cannot assign to constant")
+philios_cli_test(t3_const_5_null_to_unassigned FIXTURE t3_const_5_null_to_unassigned.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 9 MESSAGE "constant value must not be null")
+philios_cli_test(t3_const_5_null_after_assignment FIXTURE t3_const_5_null_after_assignment.phil STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 5 MESSAGE "cannot assign to constant")
+philios_cli_test(t3_const_6_write_nullable_call FIXTURE t3_const_6_write_nullable_call.phil STATUS 65 KIND located
+    CLASS declaration LINE 5 COLUMN 9 MESSAGE "constant value must not be null")
+philios_cli_test(t3_const_6_write_null_call FIXTURE t3_const_6_write_null_call.phil STATUS 65 KIND located
+    CLASS declaration LINE 5 COLUMN 9 MESSAGE "constant value must not be null")
+philios_cli_test(t3_const_6_write_echo FIXTURE t3_const_6_write_echo.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 9 MESSAGE "constant value must not be null")
+philios_cli_test(t3_const_6_initializer_nullable_call FIXTURE t3_const_6_initializer_nullable_call.phil STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 24 MESSAGE "constant value must not be null")
+philios_cli_stdout_test(t3_const_6_write_object_holding_string FIXTURE t3_const_6_write_object_holding_string.phil STATUS 0 KIND empty
+    STDOUT_HEX 73)
+philios_cli_test(t3_const_7_write_object_holding_integer FIXTURE t3_const_7_write_object_holding_integer.phil STATUS 70 KIND located
+    CLASS runtime LINE 3 COLUMN 9)
+philios_cli_test(t3_const_8_dynamic_call_returns_null FIXTURE t3_const_8_dynamic_call_returns_null.phil STATUS 70 KIND located
+    CLASS runtime LINE 5 COLUMN 9)
+philios_cli_stdout_test(t3_const_10_fresh_constant_per_call FIXTURE t3_const_10_fresh_constant_per_call.phil STATUS 0 KIND empty
+    STDOUT_HEX 7676)
+philios_cli_stdout_test(t3_const_11_null_constant_run FIXTURE t3_const_11_null_constant_run.phil STATUS 0 KIND empty
+    STDOUT_HEX 6e756c6c)
+philios_cli_test(t3_const_11_null_constant_reassigned FIXTURE t3_const_11_null_constant_reassigned.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 5 MESSAGE "cannot assign to constant")
+
+# T3-ASSIGN-1 to T3-ASSIGN-7 (§4.8, D5, DA2): assignment. T3-ASSIGN-6 writes `R` and then fails
+# at the right-hand side (exit 70). The `main` target of T3-ASSIGN-5 is t3_decl_5_assign_main.
+philios_cli_stdout_test(t3_assign_1_reassign_let FIXTURE t3_assign_1_reassign_let.phil STATUS 0 KIND empty
+    STDOUT_HEX 63)
+philios_cli_stdout_test(t3_assign_2_reassign_nullable_let FIXTURE t3_assign_2_reassign_nullable_let.phil STATUS 0 KIND empty
+    STDOUT_HEX 62)
+philios_cli_test(t3_assign_3_string_to_integer FIXTURE t3_assign_3_string_to_integer.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 9 MESSAGE "type mismatch")
+philios_cli_test(t3_assign_3_integer_to_boolean FIXTURE t3_assign_3_integer_to_boolean.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 9 MESSAGE "type mismatch")
+philios_cli_test(t3_assign_5_undefined_target FIXTURE t3_assign_5_undefined_target.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 5 MESSAGE "undefined identifier")
+philios_cli_test(t3_assign_5_function_target FIXTURE t3_assign_5_function_target.phil STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 5 MESSAGE "cannot assign to this name")
+philios_cli_test(t3_assign_5_module_symbol_target FIXTURE t3_assign_5_module_symbol_target.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 5 MESSAGE "cannot assign to this name")
+philios_cli_stdout_test(t3_assign_6_right_side_before_check FIXTURE t3_assign_6_right_side_before_check.phil STATUS 70 KIND located
+    CLASS runtime LINE 6 COLUMN 9 STDOUT_HEX 52)
+philios_cli_stdout_test(t3_assign_7_parameters_run FIXTURE t3_assign_7_parameters_run.phil STATUS 0 KIND empty
+    STDOUT_HEX 62616e756c6c)
+philios_cli_test(t3_assign_7_integer_to_string_parameter FIXTURE t3_assign_7_integer_to_string_parameter.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 9 MESSAGE "type mismatch")
+philios_cli_test(t3_assign_7_null_to_string_parameter FIXTURE t3_assign_7_null_to_string_parameter.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 9 MESSAGE "type mismatch")
+philios_cli_test(t3_assign_7_object_holding_integer_to_parameter FIXTURE t3_assign_7_object_holding_integer_to_parameter.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 9)
+
+# T3-SYM-1 to T3-SYM-5 (§4.9, D14, D17, D18): symbols. `!sym` checks the location only, because
+# §5.3 lists both `operand of ! must be Boolean` and `symbol not allowed here` for it. The
+# function-scope `symbol x = 1` is t3_parse_4_symbol_with_initializer.
+philios_cli_stdout_test(t3_sym_1_symbol_variable FIXTURE t3_sym_1_symbol_variable.phil STATUS 0 KIND empty
+    STDOUT_HEX 53796d626f6c)
+philios_cli_stdout_test(t3_sym_2_nullable_symbol_targets FIXTURE t3_sym_2_nullable_symbol_targets.phil STATUS 0 KIND empty
+    STDOUT_HEX 6e756c6c53796d626f6c53796d626f6c)
+philios_cli_test(t3_sym_3_bare_symbol_to_object FIXTURE t3_sym_3_bare_symbol_to_object.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 21 MESSAGE "symbol not allowed here")
+philios_cli_test(t3_sym_3_bare_symbol_to_nullable_object FIXTURE t3_sym_3_bare_symbol_to_nullable_object.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 22 MESSAGE "symbol not allowed here")
+philios_cli_stdout_test(t3_sym_3_symbol_variable_to_object FIXTURE t3_sym_3_symbol_variable_to_object.phil STATUS 0 KIND empty
+    STDOUT_HEX 53796d626f6c)
+philios_cli_test(t3_sym_4_echo_argument FIXTURE t3_sym_4_echo_argument.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 10 MESSAGE "symbol not allowed here")
+philios_cli_test(t3_sym_4_typeof_argument FIXTURE t3_sym_4_typeof_argument.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 12 MESSAGE "symbol not allowed here")
+philios_cli_test(t3_sym_4_return_value FIXTURE t3_sym_4_return_value.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 12 MESSAGE "symbol not allowed here")
+philios_cli_test(t3_sym_4_call_argument FIXTURE t3_sym_4_call_argument.phil STATUS 65 KIND located
+    CLASS declaration LINE 5 COLUMN 7 MESSAGE "symbol not allowed here")
+philios_cli_test(t3_sym_4_bang_operand FIXTURE t3_sym_4_bang_operand.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 23)
+philios_cli_test(t3_sym_4_callee FIXTURE t3_sym_4_callee.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 5 MESSAGE "symbol not allowed here")
+philios_cli_test(t3_sym_4_integer_initializer FIXTURE t3_sym_4_integer_initializer.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 22 MESSAGE "symbol not allowed here")
+philios_cli_test(t3_sym_5_assign_integer_to_symbol FIXTURE t3_sym_5_assign_integer_to_symbol.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 5 MESSAGE "cannot assign to this name")
+philios_cli_test(t3_sym_5_assign_symbol_to_itself FIXTURE t3_sym_5_assign_symbol_to_itself.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 5 MESSAGE "cannot assign to this name")
+philios_cli_test(t3_sym_5_module_symbol_with_initializer FIXTURE t3_sym_5_module_symbol_with_initializer.phil STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 10)
+
+# T3-OP-2 (§4.11.1): a `!` operand that is not statically `Boolean` fails at the operand's first
+# byte, also in an uncalled function. `!-1` is t3_lex_5_bang_minus_1 and `!sym` is
+# t3_sym_4_bang_operand.
+philios_cli_test(t3_op_2_bang_integer FIXTURE t3_op_2_bang_integer.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 23 MESSAGE "operand of ! must be Boolean")
+philios_cli_test(t3_op_2_bang_string FIXTURE t3_op_2_bang_string.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 23 MESSAGE "operand of ! must be Boolean")
+philios_cli_test(t3_op_2_bang_null FIXTURE t3_op_2_bang_null.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 23 MESSAGE "operand of ! must be Boolean")
+philios_cli_test(t3_op_2_bang_nullable_boolean_call FIXTURE t3_op_2_bang_nullable_boolean_call.phil STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 23 MESSAGE "operand of ! must be Boolean")
+philios_cli_test(t3_op_2_bang_nullable_boolean_parameter FIXTURE t3_op_2_bang_nullable_boolean_parameter.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 23 MESSAGE "operand of ! must be Boolean")
+philios_cli_test(t3_op_2_bang_nullable_object_parameter FIXTURE t3_op_2_bang_nullable_object_parameter.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 23 MESSAGE "operand of ! must be Boolean")
+philios_cli_test(t3_op_2_bang_integer_call FIXTURE t3_op_2_bang_integer_call.phil STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 23 MESSAGE "operand of ! must be Boolean")
+philios_cli_test(t3_op_2_uncalled_function FIXTURE t3_op_2_uncalled_function.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 23 MESSAGE "operand of ! must be Boolean")
+
+# T3-OP-3 (§4.11.1, §5.4 OperandType): runtime-checked `!` operands.
+philios_cli_stdout_test(t3_op_3_object_holding_true FIXTURE t3_op_3_object_holding_true.phil STATUS 0 KIND empty
+    STDOUT_HEX 426f6f6c65616e)
+philios_cli_test(t3_op_3_object_holding_integer FIXTURE t3_op_3_object_holding_integer.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 23)
+philios_cli_test(t3_op_3_dynamic_call_returns_string FIXTURE t3_op_3_dynamic_call_returns_string.phil STATUS 70 KIND located
+    CLASS runtime LINE 4 COLUMN 23)
+
+# T3-EQ-5 (D5): the left operand is evaluated first (`LR`); when it fails, the right operand is not
+# evaluated, so stdout has no `R`. T3-EQ-6: comparisons are `Boolean`.
+philios_cli_stdout_test(t3_eq_5_left_before_right FIXTURE t3_eq_5_left_before_right.phil STATUS 0 KIND empty
+    STDOUT_HEX 4c52)
+philios_cli_test(t3_eq_5_left_error_skips_right FIXTURE t3_eq_5_left_error_skips_right.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 17)
+philios_cli_stdout_test(t3_eq_6_typeof_comparisons FIXTURE t3_eq_6_typeof_comparisons.phil STATUS 0 KIND empty
+    STDOUT_HEX 426f6f6c65616e426f6f6c65616e)
+
+# T3-TYPE-1 to T3-TYPE-3 (§4.3): `Boolean` and `Symbol` parameters, returns, and `Object`; the
+# existing argument-type (at the argument) and return-type (at the `return`) runtime errors.
+philios_cli_stdout_test(t3_type_1_boolean_symbol_parameters_and_returns FIXTURE t3_type_1_boolean_symbol_parameters_and_returns.phil STATUS 0 KIND empty
+    STDOUT_HEX 426f6f6c65616e426f6f6c65616e6e756c6c53796d626f6c53796d626f6c6e756c6c)
+philios_cli_test(t3_type_1_boolean_to_integer_parameter FIXTURE t3_type_1_boolean_to_integer_parameter.phil STATUS 70 KIND located
+    CLASS runtime LINE 4 COLUMN 7)
+philios_cli_stdout_test(t3_type_2_object_parameters FIXTURE t3_type_2_object_parameters.phil STATUS 0 KIND empty
+    STDOUT_HEX 426f6f6c65616e53796d626f6c)
+philios_cli_test(t3_type_3_echo_boolean FIXTURE t3_type_3_echo_boolean.phil STATUS 70 KIND located
+    CLASS runtime LINE 3 COLUMN 10)
+philios_cli_test(t3_type_3_main_returns_boolean FIXTURE t3_type_3_main_returns_boolean.phil STATUS 70 KIND located
+    CLASS runtime LINE 3 COLUMN 5)
+
+# T3-SCOPE-1 to T3-SCOPE-5 (DA3, §4.5): function-scope names must not match any module-level name,
+# wherever it is declared, also in uncalled functions; checked before the body. The existing
+# fixtures decl_2_parameter_named_like_function.phil and decl_2_parameter_named_main.phil are
+# reused unchanged to also check the message. T3-SCOPE-5's parameter/`let` case is
+# t3_decl_3_parameter_let; T3-SCOPE-6 is covered by t3_decl_3_*.
+philios_cli_test(t3_scope_1_parameter_named_like_function FIXTURE decl_2_parameter_named_like_function.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 12 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_1_parameter_named_own_function FIXTURE t3_scope_1_parameter_named_own_function.phil STATUS 65 KIND located
+    CLASS declaration LINE 1 COLUMN 12 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_parameter_g FIXTURE t3_scope_2_parameter_g.phil STATUS 65 KIND located
+    CLASS declaration LINE 5 COLUMN 12 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_parameter_k FIXTURE t3_scope_2_parameter_k.phil STATUS 65 KIND located
+    CLASS declaration LINE 5 COLUMN 12 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_parameter_s FIXTURE t3_scope_2_parameter_s.phil STATUS 65 KIND located
+    CLASS declaration LINE 5 COLUMN 12 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_let_g FIXTURE t3_scope_2_let_g.phil STATUS 65 KIND located
+    CLASS declaration LINE 6 COLUMN 9 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_let_k FIXTURE t3_scope_2_let_k.phil STATUS 65 KIND located
+    CLASS declaration LINE 6 COLUMN 9 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_let_s FIXTURE t3_scope_2_let_s.phil STATUS 65 KIND located
+    CLASS declaration LINE 6 COLUMN 9 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_const_g FIXTURE t3_scope_2_const_g.phil STATUS 65 KIND located
+    CLASS declaration LINE 6 COLUMN 11 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_const_k FIXTURE t3_scope_2_const_k.phil STATUS 65 KIND located
+    CLASS declaration LINE 6 COLUMN 11 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_const_s FIXTURE t3_scope_2_const_s.phil STATUS 65 KIND located
+    CLASS declaration LINE 6 COLUMN 11 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_symbol_g FIXTURE t3_scope_2_symbol_g.phil STATUS 65 KIND located
+    CLASS declaration LINE 6 COLUMN 12 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_symbol_k FIXTURE t3_scope_2_symbol_k.phil STATUS 65 KIND located
+    CLASS declaration LINE 6 COLUMN 12 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_symbol_s FIXTURE t3_scope_2_symbol_s.phil STATUS 65 KIND located
+    CLASS declaration LINE 6 COLUMN 12 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_parameter_g_uncalled FIXTURE t3_scope_2_parameter_g_uncalled.phil STATUS 65 KIND located
+    CLASS declaration LINE 5 COLUMN 12 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_parameter_k_uncalled FIXTURE t3_scope_2_parameter_k_uncalled.phil STATUS 65 KIND located
+    CLASS declaration LINE 5 COLUMN 12 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_parameter_s_uncalled FIXTURE t3_scope_2_parameter_s_uncalled.phil STATUS 65 KIND located
+    CLASS declaration LINE 5 COLUMN 12 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_let_g_uncalled FIXTURE t3_scope_2_let_g_uncalled.phil STATUS 65 KIND located
+    CLASS declaration LINE 6 COLUMN 9 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_let_k_uncalled FIXTURE t3_scope_2_let_k_uncalled.phil STATUS 65 KIND located
+    CLASS declaration LINE 6 COLUMN 9 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_let_s_uncalled FIXTURE t3_scope_2_let_s_uncalled.phil STATUS 65 KIND located
+    CLASS declaration LINE 6 COLUMN 9 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_const_g_uncalled FIXTURE t3_scope_2_const_g_uncalled.phil STATUS 65 KIND located
+    CLASS declaration LINE 6 COLUMN 11 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_const_k_uncalled FIXTURE t3_scope_2_const_k_uncalled.phil STATUS 65 KIND located
+    CLASS declaration LINE 6 COLUMN 11 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_const_s_uncalled FIXTURE t3_scope_2_const_s_uncalled.phil STATUS 65 KIND located
+    CLASS declaration LINE 6 COLUMN 11 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_symbol_g_uncalled FIXTURE t3_scope_2_symbol_g_uncalled.phil STATUS 65 KIND located
+    CLASS declaration LINE 6 COLUMN 12 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_symbol_k_uncalled FIXTURE t3_scope_2_symbol_k_uncalled.phil STATUS 65 KIND located
+    CLASS declaration LINE 6 COLUMN 12 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_2_symbol_s_uncalled FIXTURE t3_scope_2_symbol_s_uncalled.phil STATUS 65 KIND located
+    CLASS declaration LINE 6 COLUMN 12 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_3_let_before_module_const FIXTURE t3_scope_3_let_before_module_const.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 9 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_3_parameter_before_module_symbol FIXTURE t3_scope_3_parameter_before_module_symbol.phil STATUS 65 KIND located
+    CLASS declaration LINE 1 COLUMN 12 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_3_symbol_before_module_function FIXTURE t3_scope_3_symbol_before_module_function.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 12 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_4_name_error_before_type_error FIXTURE t3_scope_4_name_error_before_type_error.phil STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 9 MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t3_scope_5_parameter_named_main FIXTURE decl_2_parameter_named_main.phil STATUS 65 KIND located
+    CLASS declaration LINE 1 COLUMN 12 MESSAGE "main may be used only as its declaration name")
+philios_cli_test(t3_scope_5_duplicate_parameters_named_like_function FIXTURE t3_scope_5_duplicate_parameters_named_like_function.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 12 MESSAGE "name must not match a module-level declaration")
+
+# T3-MOD-2 to T3-MOD-9 (DA1, §4.5.1): module-level declarations. A runtime failure while module
+# initializers run exits 70 before `main`, so `main`'s `echo("M")` never writes.
+philios_cli_stdout_test(t3_mod_2_function_before_constant FIXTURE t3_mod_2_function_before_constant.phil STATUS 0 KIND empty
+    STDOUT_HEX 496e7465676572)
+philios_cli_test(t3_mod_3_later_constant FIXTURE t3_mod_3_later_constant.phil STATUS 65 KIND located
+    CLASS declaration LINE 1 COLUMN 20 MESSAGE "used before declaration")
+philios_cli_test(t3_mod_3_own_name FIXTURE t3_mod_3_own_name.phil STATUS 65 KIND located
+    CLASS declaration LINE 1 COLUMN 20 MESSAGE "used before declaration")
+philios_cli_test(t3_mod_4_call FIXTURE t3_mod_4_call.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 20 MESSAGE "not allowed in a module-level initializer")
+philios_cli_test(t3_mod_4_echo FIXTURE t3_mod_4_echo.phil STATUS 65 KIND located
+    CLASS declaration LINE 1 COLUMN 17 MESSAGE "not allowed in a module-level initializer")
+philios_cli_test(t3_mod_4_typeof FIXTURE t3_mod_4_typeof.phil STATUS 65 KIND located
+    CLASS declaration LINE 1 COLUMN 19 MESSAGE "not allowed in a module-level initializer")
+philios_cli_test(t3_mod_4_function_value FIXTURE t3_mod_4_function_value.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 21 MESSAGE "not allowed in a module-level initializer")
+philios_cli_test(t3_mod_4_call_in_equality FIXTURE t3_mod_4_call_in_equality.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 20 MESSAGE "not allowed in a module-level initializer")
+philios_cli_test(t3_mod_5_nullable_constant_uncalled FIXTURE t3_mod_5_nullable_constant_uncalled.phil STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 5 MESSAGE "cannot assign to constant")
+philios_cli_test(t3_mod_5_integer_constant_uncalled FIXTURE t3_mod_5_integer_constant_uncalled.phil STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 5 MESSAGE "cannot assign to constant")
+philios_cli_test(t3_mod_5_nullable_constant_called FIXTURE t3_mod_5_nullable_constant_called.phil STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 5 MESSAGE "cannot assign to constant")
+philios_cli_test(t3_mod_6_operand_type_before_main FIXTURE t3_mod_6_operand_type_before_main.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 21)
+philios_cli_test(t3_mod_6_assignment_type_before_main FIXTURE t3_mod_6_assignment_type_before_main.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 20)
+philios_cli_stdout_test(t3_mod_8_unassigned_module_constant FIXTURE t3_mod_8_unassigned_module_constant.phil STATUS 0 KIND empty
+    STDOUT_HEX 6e756c6c)
+philios_cli_test(t3_mod_9_type_mismatch FIXTURE t3_mod_9_type_mismatch.phil STATUS 65 KIND located
+    CLASS declaration LINE 1 COLUMN 20 MESSAGE "type mismatch")
+philios_cli_test(t3_mod_9_bare_symbol_to_object FIXTURE t3_mod_9_bare_symbol_to_object.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 19 MESSAGE "symbol not allowed here")
+philios_cli_test(t3_mod_9_bang_integer FIXTURE t3_mod_9_bang_integer.phil STATUS 65 KIND located
+    CLASS declaration LINE 1 COLUMN 21 MESSAGE "operand of ! must be Boolean")

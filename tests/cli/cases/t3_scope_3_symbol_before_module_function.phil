@@ -1,0 +1,6 @@
+function f(): null:
+    symbol h
+function h(): null:
+    pass
+function main():
+    f()

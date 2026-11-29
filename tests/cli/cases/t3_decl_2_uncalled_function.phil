@@ -1,0 +1,4 @@
+function helper(): null:
+    let label: String
+function main():
+    pass

@@ -515,10 +515,10 @@ message.
   - All listed tests pass; existing environment and call tests pass unchanged.
   - Every-task gates pass (subject to DR-1: `ConstantReassignment` is added by task 9 per the
     plan).
-- **Stub and tests:** In progress
-- **Implementation:** Pending
-- **Review:** Pending
-- **Revision:** Not required
+- **Stub and tests:** Done
+- **Implementation:** Done
+- **Review:** GO
+- **Revision:** Done
 
 ## Task 9: Errors and evaluator
 - **Plan references:**
@@ -566,10 +566,10 @@ message.
   - All listed tests pass under Debug and ASan/UBSan (no heap-use-after-free, no leak).
   - Existing evaluator, module, and error tests pass unchanged.
   - Every-task gates pass.
-- **Stub and tests:** Pending
-- **Implementation:** Pending
-- **Review:** Pending
-- **Revision:** Not required
+- **Stub and tests:** Done
+- **Implementation:** Done
+- **Review:** GO
+- **Revision:** Done
 
 ## Task 10: CLI cases
 - **Plan references:**
@@ -594,9 +594,9 @@ message.
 - **Acceptance criteria:**
   - All new and existing CLI cases pass in Debug and ASan builds.
   - Every-task gates pass.
-- **Stub and tests:** Pending
-- **Implementation:** Pending
-- **Review:** Pending
+- **Stub and tests:** Done
+- **Implementation:** Done
+- **Review:** GO
 - **Revision:** Not required
 
 ## Task 11: Documentation and AGENTS.md
@@ -633,10 +633,10 @@ message.
 - **Acceptance criteria:**
   - T3-DOC-1, T3-DOC-2, AC-4.
   - No existing line is deleted, reordered, regrouped, or reformatted beyond the named updates.
-- **Stub and tests:** Pending
-- **Implementation:** Pending
-- **Review:** Pending
-- **Revision:** Not required
+- **Stub and tests:** Done
+- **Implementation:** Done
+- **Review:** GO
+- **Revision:** Done
 
 ## Task 12: Verification
 - **Plan references:**
@@ -656,9 +656,9 @@ message.
   - None.
 - **Acceptance criteria:**
   - AC-3. Results recorded in `plans/0003-implementation_notes.md`.
-- **Stub and tests:** Pending
-- **Implementation:** Pending
-- **Review:** Pending
+- **Stub and tests:** Done
+- **Implementation:** Done
+- **Review:** GO
 - **Revision:** Not required
 
 ## Traceability: plan §9 test IDs to tasks
@@ -726,3 +726,4 @@ message.
 - **2026-11-22 (implementation-loop):** Developer directed that the stale `ImmutableObject` doc comment in `src/runtime/object_model/object.hpp` be fixed under plan 0003 as a comment-only correction (adds `Boolean`). Applied as a Task 4 revision; Task 4 Revision set to Done.
 - **2026-11-24 (implementation-loop):** Recorded developer decision (2026-11-22) on Task 3 review Round 1 finding 1: statement-position `a === b` and `a !== b` are reported at the second `=` (the "second `=`" row of plan §5.2 wins, consistent with T3-PARSE-2). Task 3 revision authorized to set that location and add statement-position tests for both forms. Developer also approved continuing with Task 5 and then Tasks 6–12 in dependency order.
 - **2026-11-24 (implementation-loop):** Recorded developer decision (2026-11-22) for Task 5, option (b): add `[[nodiscard]] bool Integer::equals(const Integer&) const noexcept` to `src/runtime/object_model/integer.hpp`/`.cpp`. Integer storage stays private; no value accessor is added. Task 5 file scope is extended to those two files and to a focused test in `tests/unit/runtime/object_model/object_test.cpp` (including boundary values such as `INT64_MIN` vs `0`, which share an exit status).
+- **2026-11-27 (implementation-loop):** Recorded developer decision (2026-11-26): the developer does not accept the Task 9 Round 2 recording workaround, in which the implementation-reviser copied the implementation-reviewer's verdict into `plans/0003-code_review.md` and set Task 9 `Review: GO`. Task 9 `Review` reset to Pending. A fresh Task 9 review by the implementation-reviewer, which records its own entry and sets its own `Review` field, is required. Earlier Task 9 review entries stay in the log as history. The Task 9 code is kept unless the new review finds problems. Developer also confirmed the non-blocking Task 10 interpretations: the `!sym` message stays `operand of ! must be Boolean`; T3-CONST-11's second case stays at the target `z` with `cannot assign to constant`; the `module.hpp` `load()` and `environment()` comments stay unchanged.

@@ -1,0 +1,3 @@
+function main():
+    symbol x
+    let x: Integer = 1

@@ -1,0 +1,3 @@
+const x: Integer = "a"
+function main():
+    pass

@@ -1,6 +1,6 @@
 # Language Reference: Functions
 
-A Philios program is currently a set of function declarations.
+A Philios program is currently a set of module-level function declarations, module-level `const` declarations, and module-level `symbol` declarations.
 
 ## Declaring a Function
 A function declaration has this form:
@@ -11,7 +11,7 @@ function name (parameter: Type, other: Type): ReturnType:
 ```
 
 - Every function except `main` must declare a return type.
-- Available declared types are `Integer`, `String`, `Function`, `Object`, `null`, `?Integer`, `?String`, `?Function`, and `?Object`.
+- Available declared types are `Integer`, `String`, `Function`, `Boolean`, `Symbol`, `Object`, `null`, `?Integer`, `?String`, `?Function`, `?Boolean`, `?Symbol`, and `?Object`.
 
 ## Statements
 A function body must contain at least one statement.
@@ -20,16 +20,20 @@ A function body must contain at least one statement.
 |---|---|---|
 | `return` | `return value` | Ends the function and returns a value. |
 | `pass` | `pass` | Does nothing. Use it for an empty body. |
+| `let` declaration | `let count: Integer = 1` | Declares a mutable local variable. |
+| `const` declaration | `const label: ?String` | Declares a local constant. |
+| `symbol` declaration | `symbol marker` | Declares a local symbol name. |
+| Assignment | `count = 2` | Assigns to a parameter, `let`, or an unassigned nullable function-scope constant. |
 | Call | `helper(1)` | Calls a function and discards its result. |
 | Pseudo-call | `echo("x")` | Calls a built-in pseudo-function. |
 
 ## Return Rules (D29)
 - `null` functions: `return`, `return null`, and falling off the end all return `null`.
-- `?T` functions (`?Integer`, `?String`, `?Function`, `?Object`):
+- `?T` functions (`?Integer`, `?String`, `?Function`, `?Boolean`, `?Symbol`, `?Object`):
   - `return` is allowed and behaves exactly as `return null`.
   - `return null` is allowed.
   - Falling off the end is a runtime error (missing return).
-- `Integer`, `String`, `Function`, and `Object` functions:
+- `Integer`, `String`, `Function`, `Boolean`, `Symbol`, and `Object` functions:
   - must use `return <expr>`;
   - bare `return` is a declaration error;
   - falling off the end is a runtime error.
@@ -48,6 +52,7 @@ Every program must have exactly one `main` function.
 - Arguments are evaluated left to right.
 - Argument count and types are checked at runtime.
 - A call target that is not a `Function` is a runtime not-callable error.
+- Parameters are assignable and checked against their declared types on assignment.
 
 ## Pseudo-functions
 Philios currently provides two pseudo-functions, `echo` and `typeof`. A pseudo-function is a built-in part of the language, not a `Function` value.
@@ -62,14 +67,14 @@ Philios currently provides two pseudo-functions, `echo` and `typeof`. A pseudo-f
 
 ### `echo(String str): null`
 - The argument is evaluated exactly once.
-- If the argument is an integer literal, such as `echo(42)` or `echo(-1)`, or the `null` literal, the program is rejected with a syntax error at the argument before it runs. A string literal is accepted.
+- If the argument is an integer literal, such as `echo(42)` or `echo(-1)`, the `null` literal, or a Boolean literal (`echo(true)` or `echo(false)`), the program is rejected with a syntax error at the argument before it runs. A string literal is accepted.
 - Any other argument, such as a name or a call, is checked when it is evaluated. If its value is not a `String`, evaluation raises a runtime argument-type error at the argument, and nothing is written.
 - On success, `echo` writes the string's bytes exactly to standard output, with no line break added, flushes, and returns `null`.
 - If writing or flushing fails, for example because of a broken pipe, a full device, or a closed standard output, evaluation raises a runtime output-write error at the `echo` keyword. Its message contains `standard output`.
 
 ### `typeof(expr): String`
 - `typeof` takes exactly one argument of any type, including `null`. It accepts integer and `null` literals.
-- It returns one of the script-level names: `Integer`, `String`, `Function`, or `null`.
+- It returns one of the script-level names: `Integer`, `String`, `Function`, `Boolean`, `Symbol`, or `null`.
 - It reports the runtime type, not the declared type. For a parameter `x: Object` holding `1`, `typeof(x)` returns `"Integer"`.
 - `typeof` has no runtime error of its own. At runtime it can raise only errors from evaluating its argument and the evaluation depth limit error.
 
@@ -88,7 +93,7 @@ function main():
 |---|---|---|---|---|
 | `echo` or `typeof` not followed by `(`, or used as a function or parameter name | before the program runs (parsing) | syntax | the word | 65 |
 | A pseudo-call with no arguments or more than one | before the program runs (parsing) | syntax | the `echo` or `typeof` keyword | 65 |
-| `echo` with an integer literal (positive or negative) or the `null` literal as its argument | before the program runs (parsing) | syntax | the argument's first character | 65 |
+| `echo` with an integer literal (positive or negative), a Boolean literal, or the `null` literal as its argument | before the program runs (parsing) | syntax | the argument's first character | 65 |
 | Argument lists nested more than 256 deep, counting pseudo-call argument lists | before the program runs (parsing) | syntax | the `(` that opens level 257 | 65 |
 | An undefined name, or any use of `main`, in the argument | before the program runs (validation) | declaration | the name | 65 |
 | `echo`'s argument evaluates to a value that is not a `String` | while the program runs | runtime (argument type) | the argument's first character | 70 |

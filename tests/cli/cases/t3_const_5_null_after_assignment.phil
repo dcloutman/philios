@@ -1,0 +1,4 @@
+function main():
+    const n: ?String
+    n = "a"
+    n = null

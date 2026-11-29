@@ -1,0 +1,8 @@
+function g(): null:
+    pass
+const k: Integer = 1
+symbol s
+function h(s: Integer): null:
+    pass
+function main():
+    echo("M")

@@ -1,0 +1,20 @@
+function Let(): null:
+    pass
+function TRUE(): null:
+    pass
+function symbols(): null:
+    pass
+function boolean(): null:
+    pass
+function letx(): null:
+    pass
+function _true(): null:
+    pass
+function main(): Integer:
+    Let()
+    TRUE()
+    symbols()
+    boolean()
+    letx()
+    _true()
+    return 6

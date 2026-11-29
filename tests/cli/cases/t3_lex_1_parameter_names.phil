@@ -1,0 +1,4 @@
+function f(count: Integer, _count: Integer, __count: Integer, count_2: Integer, a1b2: Integer, A: Integer, _a: Integer): Integer:
+    return _a
+function main(): Integer:
+    return f(1, 2, 3, 4, 5, 6, 7)

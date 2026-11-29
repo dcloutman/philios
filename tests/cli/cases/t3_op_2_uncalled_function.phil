@@ -1,0 +1,4 @@
+function unused(): null:
+    let b: Boolean = !1
+function main():
+    pass

@@ -1,0 +1,4 @@
+function f(Let: Integer, TRUE: Integer, symbols: Integer, boolean: Integer, letx: Integer, _true: Integer): Integer:
+    return _true
+function main(): Integer:
+    return f(1, 2, 3, 4, 5, 6)

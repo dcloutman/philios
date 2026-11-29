@@ -1,0 +1,6 @@
+function main():
+    let s: ?String
+    s = "a"
+    s = null
+    s = "b"
+    echo(s)

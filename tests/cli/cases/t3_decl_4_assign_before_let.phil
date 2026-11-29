@@ -1,0 +1,3 @@
+function main():
+    x = "a"
+    let x: ?String

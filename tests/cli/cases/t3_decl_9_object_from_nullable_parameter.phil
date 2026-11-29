@@ -1,0 +1,4 @@
+function f(n: ?String): null:
+    let o: Object = n
+function main():
+    f("a")

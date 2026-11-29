@@ -1,0 +1,4 @@
+function f(x: Integer): null:
+    let x: Integer = 1
+function main():
+    pass

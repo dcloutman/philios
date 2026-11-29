@@ -1,0 +1,6 @@
+function q(): ?Integer:
+    return 1
+function f(p: Integer): null:
+    p = q()
+function main():
+    f(1)

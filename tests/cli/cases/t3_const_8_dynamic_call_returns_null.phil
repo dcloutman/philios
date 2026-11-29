@@ -1,0 +1,7 @@
+function z(): ?String:
+    return null
+function g(h: Function): null:
+    const n: ?String
+    n = h()
+function main():
+    g(z)

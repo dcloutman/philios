@@ -1,0 +1,6 @@
+function g(p: Object): null:
+    const n: ?String
+    n = p
+    echo(n)
+function main():
+    g(1)

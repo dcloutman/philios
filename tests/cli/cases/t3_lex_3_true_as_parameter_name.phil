@@ -1,0 +1,4 @@
+function f(true: Integer): null:
+    pass
+function main():
+    pass

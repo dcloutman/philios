@@ -1,0 +1,6 @@
+const x: String = "a"
+function f(): null:
+    let y: Integer = x
+    let x: Integer = 2
+function main():
+    f()

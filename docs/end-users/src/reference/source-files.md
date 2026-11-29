@@ -44,10 +44,15 @@ Indentation defines blocks.
 - Blank lines and comment-only lines do not affect indentation.
 
 ## Names
-A name, or identifier, starts with an ASCII letter or underscore. The remaining characters may be ASCII letters, digits, or underscores. Names are case-sensitive.
+A name, or identifier, is lexed as a maximal word matching `[A-Za-z_][A-Za-z0-9_]*`.
+
+- A reserved word is never an identifier.
+- Every non-reserved word must match `_*[A-Za-z][A-Za-z0-9_]*`.
+- Words such as `_`, `__`, `_1count`, and `__9a` are lexical errors with the message `invalid identifier`.
+- Names are case-sensitive.
 
 ## Reserved Words
-These 28 words are reserved. A reserved word cannot be used as a function name or parameter name.
+These 35 words are reserved. A reserved word cannot be used as a function name or parameter name.
 
 | | | | | |
 |---|---|---|---|---|
@@ -56,9 +61,10 @@ These 28 words are reserved. A reserved word cannot be used as a function name o
 | `UnsignedInteger` | `Float` | `if` | `elseif` | `else` |
 | `class` | `extends` | `implements` | `interface` | `mixin` |
 | `with` | `export` | `import` | `not` | `goto` |
-| `isa` | `echo` | `typeof` | | |
+| `isa` | `echo` | `typeof` | `let` | `const` |
+| `true` | `false` | `symbol` | `Boolean` | `Symbol` |
 
-These words currently have language meaning: `function`, `return`, `null`, `pass`, `Integer`, `String`, `Function`, `Object`, `echo`, and `typeof`.
+These words currently have language meaning: `function`, `return`, `null`, `pass`, `Integer`, `String`, `Function`, `Object`, `Boolean`, `Symbol`, `let`, `const`, `true`, `false`, `symbol`, `echo`, and `typeof`.
 
 `not`, `goto`, and `isa` are reserved but have no meaning yet. `ImmutableObject`, `NullObject`, `UnsignedInteger`, and `Float` are also reserved and not valid as declared types.
 
@@ -70,7 +76,7 @@ Reserved words match whole names only, and matching is case-sensitive.
 - A positive integer literal is a sequence of decimal digits, such as `0` or `42`.
 - Positive literals may not have a leading zero (`007` is an error).
 - The largest positive literal is `9223372036854775807`.
-- A negative integer literal is allowed only where an expression starts: after `return`, after `(`, or after `,`.
+- A negative integer literal is allowed only where an expression starts: after `return`, after `(`, after `,`, after `=`, after `==`, after `!=`, or after `!`.
 - In those contexts, `-` must be immediately followed by a digit from `1` to `9`.
 - `-0`, `-00`, `-007`, and `-0abc` are lexical errors.
 - The smallest literal is `-9223372036854775808`; a larger magnitude is a lexical error.
@@ -96,6 +102,8 @@ Reserved words match whole names only, and matching is case-sensitive.
 `null` is the single value of the `null` type. See [Types](types.md).
 
 ## Punctuation
-The only punctuation characters outside strings and comments are `(`, `)`, `:`, `,`, `;`, `-`, and `?`.
+The punctuation characters outside strings and comments are `(`, `)`, `:`, `,`, `;`, `-`, `?`, `!`, `=`, `==`, and `!=`.
 
-`?` is valid only as part of a nullable type name (`?Integer`, `?String`, `?Function`, or `?Object`). Any other use of `?` is a syntax error.
+Tokenization uses maximal munch for `==` and `!=`: `===` lexes as `==` then `=`, and `!==` lexes as `!=` then `=`.
+
+`?` is valid only as part of a nullable type name (`?Integer`, `?String`, `?Function`, `?Object`, `?Boolean`, or `?Symbol`). Any other use of `?` is a syntax error.

@@ -1,0 +1,8 @@
+function g(): null:
+    pass
+const k: Integer = 1
+symbol s
+function h(): null:
+    let k: Integer = 1
+function main():
+    echo("M")
