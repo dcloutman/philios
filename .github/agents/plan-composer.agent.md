@@ -3,7 +3,7 @@ name: plan-composer
 description: "Revise a Philios plan using its grill record and review findings, then call plan-reviewer. Edits only the plan and never writes code. Use when revising a plan or applying planning-loop feedback."
 argument-hint: "Exact plan filename stem, e.g. 0001 or 00010, and the component of the plan to revise. If no component is specified, the entire plan will be in scope."
 model: Claude Opus 5.5
-tools: [read, search, edit, agent]
+tools: [read, search, edit, create, apply_patch, agent]
 agents: [plan-reviewer]
 user-invocable: false
 disable-model-invocation: false
@@ -81,7 +81,7 @@ Keep the draft's content but organize it under these headings. Omit a heading on
 7. **AGENTS.md impact**: any Open Decisions entry this plan depends on or settles. If it settles one, include updating AGENTS.md as an implementation task.
 8. **Implementation tasks**: small, ordered steps for the execution agents, with the files each affects.
 9. **Acceptance criteria and tests**: concrete, checkable criteria and test cases, including failure, boundary, malformed, and deeply nested input.
-10. **Open Questions**: each with why it is blocking, or not.
+10. **Open Questions**: each with why it is blocking, or not. Never adopt a default in place of a developer decision without listing it here. Every open question, blocking or not, must be answered by the developer before the plan can be approved.
 11. **Review Disposition**:
 
     | Reviewer (plan / architecture / security) | Finding | Disposition | Justification / plan section changed |

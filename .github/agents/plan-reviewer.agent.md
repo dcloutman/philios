@@ -69,7 +69,7 @@ Check each area:
 9. **Implementation tasks.** Tasks are small and ordered, list the files they affect and their dependencies, and are concrete enough to assign to execution agents.
 10. **Acceptance criteria and tests.** Every requirement maps to at least one checkable acceptance criterion and test case, including failure, boundary, malformed, and deeply nested input where relevant.
 11. **Handling of earlier feedback.** Every open finding from every reviewer's latest rounds has an entry in the plan's Review Disposition table (Accepted, Rejected, or Needs developer). Rejections have specific justifications. Needs-developer items appear in Open Questions. Do not judge whether a secondary reviewer's finding is actually fixed; that reviewer decides. Only check that it was dispositioned.
-12. **Open questions.** Each says whether it blocks implementation. Any blocking question prevents a Go.
+12. **Open questions.** Each says whether it blocks implementation. Any open question prevents a Go, including a non-blocking one and a default that awaits the developer's confirmation.
 
 ## Severity
 - **Critical:** the plan cannot be implemented as written, or it contradicts a developer decision or AGENTS.md.
@@ -129,7 +129,7 @@ If the `## Plan Review` section already has rounds:
    ```
 
    Order findings by severity. If there are none, say so.
-3. **Plan verdict:** No-go if any Critical or High finding is unresolved, or an open question blocks implementation. Otherwise Go; Medium and Low findings remain as recommendations.
+3. **Plan verdict:** No-go if any Critical or High finding is unresolved, or any open question remains. Otherwise Go; Medium and Low findings remain as recommendations.
 4. **Overall verdict:** If your verdict is No-go, set the overall verdict to `No-go`. If it is Go, set it to `Pending architecture review`, even if earlier secondary rounds were Go, because the plan has changed since then. Never set it to `Go`; only the security reviewer does that.
 
 ## Report

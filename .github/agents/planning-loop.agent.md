@@ -3,7 +3,7 @@ name: planning-loop
 description: "Orchestrate the Philios Planning Loop from developer clarification through final approval. Use when starting or resuming planning for a plan in plans/."
 argument-hint: "Exact plan filename stem, e.g. 0001 or 00010"
 model: claude-sonnet-5.5
-tools: [read, search, agent]
+tools: [read, search, edit, create, apply_patch, agent]
 agents: [plan-grill-me, plan-composer, plan-reviewer-architecture, plan-reviewer-security]
 user-invocable: true
 disable-model-invocation: false
@@ -98,8 +98,10 @@ Before any delegation, confirm that the plan exists and pass the exact `Plan ID`
    expected plan, grill, and review paths. It revises the plan from the developer's decisions and
    existing findings, then calls `plan-reviewer` with the same exact ID and paths. Wait for their
    reports and verify their identity confirmations before inspecting the latest verdict in
-   `plans/<plan-id>_review.md`. If the plan is
-   blocked on a developer decision, report the questions and stop.
+   `plans/<plan-id>_review.md`. If the plan has any open question, including a default that
+   awaits the developer's confirmation, report the questions and stop. When the developer
+   answers, invoke `plan-composer` with the answers verbatim and repeat the review sequence from
+   the primary reviewer.
 3. **Run secondary reviews in order.** Only after the latest primary review is Go, invoke
    `plan-reviewer-architecture` with the same exact plan ID and expected plan and review paths. Only after its latest verdict is Go,
    invoke `plan-reviewer-security` with those same values. Verify each returned ID and path, inspect the review document after each call, and respect each reviewer's
@@ -109,9 +111,13 @@ Before any delegation, confirm that the plan exists and pass the exact `Plan ID`
    its earlier feedback against the revision and append a new round to its own section. Do not
    treat a primary or architecture Go as final approval.
 5. **Stop on final approval.** The planning loop is complete only when the latest security review
-   gives the final Go. Summarize the approved plan, key decisions, changes, and remaining
-   considerations for the developer. Stop there; implementation requires the developer's separate,
-   explicit confirmation.
+   gives the final Go and the plan has no open questions. A question is open if the plan lists it
+   as unanswered, or if the plan adopts a default that the developer has not confirmed. Every
+   reviewer finding must also have a disposition in the plan. If any question is open, relay it to
+   the developer, pass the answers to `plan-composer`, and repeat the review sequence from the
+   primary reviewer. Never report approval with open questions or with work deferred to a later
+   revision. Summarize the approved plan, key decisions, and changes for the developer. Stop
+   there; implementation requires the developer's separate, explicit confirmation.
 
 ## Report
 
