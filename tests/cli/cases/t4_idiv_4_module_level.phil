@@ -1,0 +1,3 @@
+const D: Integer = intdiv(1, 2)
+function main():
+    return D

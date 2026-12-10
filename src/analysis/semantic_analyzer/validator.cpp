@@ -65,6 +65,9 @@ enum class StaticTypeKind {
     Declared,
     Dynamic,
     SymbolName,
+    /// The internal, non-declarable static type of an arithmetic result whose class is known
+    /// only at runtime: non-nullable, with the runtime classes `Integer` and `Float`.
+    IntegerOrFloat,
 };
 
 struct StaticType {
@@ -95,11 +98,13 @@ enum class CheckMode {
         return 1U << 3U;
     case TypeName::Object:
         return static_cast<std::uint8_t>((1U << 0U) | (1U << 1U) | (1U << 2U) | (1U << 4U) |
-                                         (1U << 5U));
+                                         (1U << 5U) | (1U << 6U));
     case TypeName::Boolean:
         return 1U << 4U;
     case TypeName::Symbol:
         return 1U << 5U;
+    case TypeName::Float:
+        return 1U << 6U;
     }
     throw InternalError("Validator: invalid TypeName");
 }
@@ -160,6 +165,8 @@ enum class CheckMode {
     case NodeKind::BooleanLiteral:
     case NodeKind::UnaryExpr:
     case NodeKind::BinaryExpr:
+    case NodeKind::FloatLiteral:
+    case NodeKind::NumericCall:
         throw InternalError("Validator: invalid module item node kind");
     }
     throw InternalError("Validator: invalid module item node kind");
@@ -190,6 +197,8 @@ enum class CheckMode {
     case NodeKind::BooleanLiteral:
     case NodeKind::UnaryExpr:
     case NodeKind::BinaryExpr:
+    case NodeKind::FloatLiteral:
+    case NodeKind::NumericCall:
         throw InternalError("Validator: invalid module item node kind");
     }
     throw InternalError("Validator: invalid module item node kind");
@@ -244,6 +253,8 @@ void collectModuleNames(const Program& program, ModuleNames& names) {
         case NodeKind::BooleanLiteral:
         case NodeKind::UnaryExpr:
         case NodeKind::BinaryExpr:
+        case NodeKind::FloatLiteral:
+        case NodeKind::NumericCall:
             throw InternalError("Validator: invalid module item node kind");
         }
     }
@@ -322,6 +333,8 @@ void collectFunctionScopeNames(const FunctionDecl& function, const ModuleNames& 
         case NodeKind::BooleanLiteral:
         case NodeKind::UnaryExpr:
         case NodeKind::BinaryExpr:
+        case NodeKind::FloatLiteral:
+        case NodeKind::NumericCall:
             throw InternalError("Validator: invalid statement node kind");
         }
     }
@@ -403,6 +416,24 @@ void checkTypeAgainstDeclared(const StaticType& sourceType, SourceLocation sourc
         return;
     }
 
+    if (sourceType.kind == StaticTypeKind::IntegerOrFloat) {
+        const std::uint8_t sourceMask =
+            static_cast<std::uint8_t>(runtimeTypeMask(TypeName::Integer) |
+                                      runtimeTypeMask(TypeName::Float));
+        const std::uint8_t expectedMask = declaredTypeMask(expectedType);
+
+        if ((sourceMask & static_cast<std::uint8_t>(~expectedMask)) == 0) {
+            return;
+        }
+        if ((sourceMask & expectedMask) == 0) {
+            if (mode == CheckMode::NotOperand) {
+                throw DeclarationError(sourceLocation, std::string(kNotOperandBoolean));
+            }
+            throw DeclarationError(sourceLocation, std::string(kTypeMismatch));
+        }
+        return;
+    }
+
     DeclaredType effectiveSource{TypeName::Null, false};
     if (sourceType.kind == StaticTypeKind::SymbolName) {
         if (!allowBareSymbol) {
@@ -454,6 +485,189 @@ void checkTypeAgainstDeclared(const StaticType& sourceType, SourceLocation sourc
 StaticType validateExpressionInFunction(const ASTNode& expression,
                                         FunctionContext& context, bool allowBareSymbol);
 
+/// Checks one operand of the arithmetic operator @p op against the operator's accepted classes:
+/// `Integer` and `Float` for `+`, `-`, `*`, `/`, and `**`; only `Integer` for `%`.
+///
+/// A dynamic operand, and an operand whose static type is wider than the accepted set but not
+/// nullable (`Object`; for `%`, also *Integer or Float*), is left to the runtime check. An
+/// operand whose static type is disjoint from the accepted set, is nullable, or is a bare symbol
+/// name is rejected.
+///
+/// @param op An arithmetic operator (`Add`, `Subtract`, `Multiply`, `Divide`, `Remainder`, or
+///        `Power`).
+/// @param operandType The operand's static type.
+/// @param operandLocation The operand's first byte, where a violation is reported.
+/// @throws DeclarationError at @p operandLocation with `operand of <op> must be Integer or
+///         Float` (`<op>` is the operator's text), or `operand of % must be Integer` for
+///         `Remainder`; InternalError if @p op is not an arithmetic operator; std::bad_alloc.
+void checkArithmeticOperand(BinaryOperator op, const StaticType& operandType,
+                            SourceLocation operandLocation) {
+    std::string message;
+    std::uint8_t acceptedMask = 0;
+    switch (op) {
+    case BinaryOperator::Add:
+        message = "operand of + must be Integer or Float";
+        acceptedMask = static_cast<std::uint8_t>(runtimeTypeMask(TypeName::Integer) |
+                                                 runtimeTypeMask(TypeName::Float));
+        break;
+    case BinaryOperator::Subtract:
+        message = "operand of - must be Integer or Float";
+        acceptedMask = static_cast<std::uint8_t>(runtimeTypeMask(TypeName::Integer) |
+                                                 runtimeTypeMask(TypeName::Float));
+        break;
+    case BinaryOperator::Multiply:
+        message = "operand of * must be Integer or Float";
+        acceptedMask = static_cast<std::uint8_t>(runtimeTypeMask(TypeName::Integer) |
+                                                 runtimeTypeMask(TypeName::Float));
+        break;
+    case BinaryOperator::Divide:
+        message = "operand of / must be Integer or Float";
+        acceptedMask = static_cast<std::uint8_t>(runtimeTypeMask(TypeName::Integer) |
+                                                 runtimeTypeMask(TypeName::Float));
+        break;
+    case BinaryOperator::Remainder:
+        message = "operand of % must be Integer";
+        acceptedMask = runtimeTypeMask(TypeName::Integer);
+        break;
+    case BinaryOperator::Power:
+        message = "operand of ** must be Integer or Float";
+        acceptedMask = static_cast<std::uint8_t>(runtimeTypeMask(TypeName::Integer) |
+                                                 runtimeTypeMask(TypeName::Float));
+        break;
+    case BinaryOperator::Equal:
+    case BinaryOperator::NotEqual:
+        throw InternalError("Validator: invalid arithmetic operator");
+    }
+
+    switch (operandType.kind) {
+    case StaticTypeKind::Dynamic:
+    case StaticTypeKind::IntegerOrFloat:
+        return;
+    case StaticTypeKind::SymbolName:
+        throw DeclarationError(operandLocation, message);
+    case StaticTypeKind::Declared:
+        break;
+    }
+
+    const std::uint8_t operandMask = declaredTypeMask(operandType.declared);
+    if ((operandMask & static_cast<std::uint8_t>(~acceptedMask)) == 0) {
+        return;
+    }
+    if ((operandMask & acceptedMask) == 0 || operandType.declared.nullable) {
+        throw DeclarationError(operandLocation, message);
+    }
+}
+
+/// The static type of the arithmetic operation @p op on operands of static types @p lhs and
+/// @p rhs, both already accepted by checkArithmeticOperand.
+///
+/// `/` is `Float` and `%` is `Integer`. `+`, `-`, and `*` are `Integer` when both operands are
+/// `Integer`, `Float` when either operand is `Float`, and *Integer or Float* otherwise. `**` is
+/// `Float` when either operand is `Float` and *Integer or Float* otherwise, because the class of
+/// `Integer ** Integer` depends on the sign of the exponent at runtime.
+///
+/// @param op An arithmetic operator.
+/// @param lhs The left operand's static type.
+/// @param rhs The right operand's static type.
+/// @return The result's static type; never a bare symbol name.
+/// @throws InternalError if @p op is not an arithmetic operator.
+[[nodiscard]] StaticType arithmeticResultType(BinaryOperator op, const StaticType& lhs,
+                                              const StaticType& rhs) {
+    switch (op) {
+    case BinaryOperator::Divide:
+        return staticTypeFromDeclared(DeclaredType{TypeName::Float, false});
+    case BinaryOperator::Remainder:
+        return staticTypeFromDeclared(DeclaredType{TypeName::Integer, false});
+    case BinaryOperator::Add:
+    case BinaryOperator::Subtract:
+    case BinaryOperator::Multiply:
+    case BinaryOperator::Power:
+        break;
+    case BinaryOperator::Equal:
+    case BinaryOperator::NotEqual:
+        throw InternalError("Validator: invalid arithmetic operator");
+    }
+
+    const bool lhsDeclaredInteger = lhs.kind == StaticTypeKind::Declared &&
+                                    !lhs.declared.nullable &&
+                                    lhs.declared.base == TypeName::Integer;
+    const bool rhsDeclaredInteger = rhs.kind == StaticTypeKind::Declared &&
+                                    !rhs.declared.nullable &&
+                                    rhs.declared.base == TypeName::Integer;
+    if (op != BinaryOperator::Power && lhsDeclaredInteger && rhsDeclaredInteger) {
+        return staticTypeFromDeclared(DeclaredType{TypeName::Integer, false});
+    }
+
+    const bool lhsDeclaredFloat = lhs.kind == StaticTypeKind::Declared &&
+                                  !lhs.declared.nullable &&
+                                  lhs.declared.base == TypeName::Float;
+    const bool rhsDeclaredFloat = rhs.kind == StaticTypeKind::Declared &&
+                                  !rhs.declared.nullable &&
+                                  rhs.declared.base == TypeName::Float;
+    if (lhsDeclaredFloat || rhsDeclaredFloat) {
+        return staticTypeFromDeclared(DeclaredType{TypeName::Float, false});
+    }
+
+    return StaticType{StaticTypeKind::IntegerOrFloat, DeclaredType{TypeName::Null, false}};
+}
+
+/// Checks the operand of a unary minus against its accepted classes, `Integer` and `Float`.
+///
+/// A dynamic operand, an *Integer or Float* operand, and an operand whose static type is wider
+/// than the accepted set but not nullable (`Object`) are left to the runtime check. An operand
+/// whose static type is disjoint from the accepted set, is nullable, or is a bare symbol name is
+/// rejected.
+///
+/// @param operandType The operand's static type.
+/// @param operandLocation The operand's first byte, where a violation is reported.
+/// @throws DeclarationError at @p operandLocation with `operand of unary - must be Integer or
+///         Float`; std::bad_alloc.
+void checkNegateOperand(const StaticType& operandType, SourceLocation operandLocation) {
+    constexpr std::string_view message = "operand of unary - must be Integer or Float";
+    const std::uint8_t acceptedMask = static_cast<std::uint8_t>(runtimeTypeMask(TypeName::Integer) |
+                                                                 runtimeTypeMask(TypeName::Float));
+
+    switch (operandType.kind) {
+    case StaticTypeKind::Dynamic:
+    case StaticTypeKind::IntegerOrFloat:
+        return;
+    case StaticTypeKind::SymbolName:
+        throw DeclarationError(operandLocation, std::string(message));
+    case StaticTypeKind::Declared:
+        break;
+    }
+
+    const std::uint8_t operandMask = declaredTypeMask(operandType.declared);
+    if ((operandMask & static_cast<std::uint8_t>(~acceptedMask)) == 0) {
+        return;
+    }
+    if ((operandMask & acceptedMask) == 0 || operandType.declared.nullable) {
+        throw DeclarationError(operandLocation, std::string(message));
+    }
+}
+
+/// The static type of a unary minus whose operand, of static type @p operand, was accepted by
+/// checkNegateOperand.
+///
+/// The result has the operand's class: `Integer` for a non-nullable `Integer` operand, `Float`
+/// for a non-nullable `Float` operand, and the internal *Integer or Float* type otherwise (an
+/// *Integer or Float*, dynamic, or runtime-checked `Object` operand).
+///
+/// @param operand The operand's static type.
+/// @return The result's static type; never a bare symbol name.
+/// @throws Nothing.
+[[nodiscard]] StaticType negateResultType(const StaticType& operand) noexcept {
+    if (operand.kind == StaticTypeKind::Declared && !operand.declared.nullable) {
+        if (operand.declared.base == TypeName::Integer) {
+            return staticTypeFromDeclared(DeclaredType{TypeName::Integer, false});
+        }
+        if (operand.declared.base == TypeName::Float) {
+            return staticTypeFromDeclared(DeclaredType{TypeName::Float, false});
+        }
+    }
+    return StaticType{StaticTypeKind::IntegerOrFloat, DeclaredType{TypeName::Null, false}};
+}
+
 [[nodiscard]] StaticType validateCallInFunction(const CallExpr& call, FunctionContext& context) {
     const ResolvedIdentifier callee =
         resolveIdentifierInFunction(call.callee(), context, false);
@@ -484,6 +698,8 @@ StaticType validateExpressionInFunction(const ASTNode& expression,
         return staticTypeFromDeclared(DeclaredType{TypeName::Null, false});
     case NodeKind::BooleanLiteral:
         return staticTypeFromDeclared(DeclaredType{TypeName::Boolean, false});
+    case NodeKind::FloatLiteral:
+        return staticTypeFromDeclared(DeclaredType{TypeName::Float, false});
     case NodeKind::Identifier:
         return resolveIdentifierInFunction(static_cast<const Identifier&>(expression), context,
                                            allowBareSymbol)
@@ -498,6 +714,25 @@ StaticType validateExpressionInFunction(const ASTNode& expression,
         validateExpressionInFunction(static_cast<const TypeofCall&>(expression).argument(),
                                      context, false);
         return staticTypeFromDeclared(DeclaredType{TypeName::String, false});
+    case NodeKind::NumericCall: {
+        const auto& call = static_cast<const NumericCall&>(expression);
+        validateExpressionInFunction(call.firstArgument(), context, false);
+        if (call.secondArgument() != nullptr) {
+            validateExpressionInFunction(*call.secondArgument(), context, false);
+        }
+        switch (call.function()) {
+        case NumericFunction::Round:
+        case NumericFunction::RoundBanker:
+        case NumericFunction::Floor:
+        case NumericFunction::Ceil:
+        case NumericFunction::IntDiv:
+            return staticTypeFromDeclared(DeclaredType{TypeName::Integer, false});
+        case NumericFunction::RoundFloat:
+        case NumericFunction::RoundFloatBanker:
+            return staticTypeFromDeclared(DeclaredType{TypeName::Float, false});
+        }
+        throw InternalError("Validator: invalid numeric function");
+    }
     case NodeKind::UnaryExpr: {
         const auto& unary = static_cast<const UnaryExpr&>(expression);
         switch (unary.op()) {
@@ -507,6 +742,12 @@ StaticType validateExpressionInFunction(const ASTNode& expression,
                 unary.operand().location(), DeclaredType{TypeName::Boolean, false},
                 CheckMode::NotOperand, false);
             return staticTypeFromDeclared(DeclaredType{TypeName::Boolean, false});
+        case UnaryOperator::Negate: {
+            const StaticType operandType =
+                validateExpressionInFunction(unary.operand(), context, true);
+            checkNegateOperand(operandType, unary.operand().location());
+            return negateResultType(operandType);
+        }
         }
         throw InternalError("Validator: invalid unary operator");
     }
@@ -518,6 +759,19 @@ StaticType validateExpressionInFunction(const ASTNode& expression,
             validateExpressionInFunction(binary.left(), context, true);
             validateExpressionInFunction(binary.right(), context, true);
             return staticTypeFromDeclared(DeclaredType{TypeName::Boolean, false});
+        case BinaryOperator::Add:
+        case BinaryOperator::Subtract:
+        case BinaryOperator::Multiply:
+        case BinaryOperator::Divide:
+        case BinaryOperator::Remainder:
+        case BinaryOperator::Power: {
+            const StaticType leftType = validateExpressionInFunction(binary.left(), context, true);
+            checkArithmeticOperand(binary.op(), leftType, binary.left().location());
+            const StaticType rightType =
+                validateExpressionInFunction(binary.right(), context, true);
+            checkArithmeticOperand(binary.op(), rightType, binary.right().location());
+            return arithmeticResultType(binary.op(), leftType, rightType);
+        }
         }
         throw InternalError("Validator: invalid binary operator");
     }
@@ -717,6 +971,8 @@ void validateStatements(const Block& block, FunctionContext& context) {
         case NodeKind::BooleanLiteral:
         case NodeKind::UnaryExpr:
         case NodeKind::BinaryExpr:
+        case NodeKind::FloatLiteral:
+        case NodeKind::NumericCall:
             throw InternalError("Validator: invalid statement node kind");
         }
     }
@@ -789,6 +1045,8 @@ StaticType validateModuleInitializerExpression(
         return staticTypeFromDeclared(DeclaredType{TypeName::Null, false});
     case NodeKind::BooleanLiteral:
         return staticTypeFromDeclared(DeclaredType{TypeName::Boolean, false});
+    case NodeKind::FloatLiteral:
+        return staticTypeFromDeclared(DeclaredType{TypeName::Float, false});
     case NodeKind::Identifier:
         return resolveIdentifierInModuleInitializer(static_cast<const Identifier&>(expression),
                                                     moduleNames, visibleModuleValues,
@@ -803,6 +1061,12 @@ StaticType validateModuleInitializerExpression(
                 unary.operand().location(), DeclaredType{TypeName::Boolean, false},
                 CheckMode::NotOperand, false);
             return staticTypeFromDeclared(DeclaredType{TypeName::Boolean, false});
+        case UnaryOperator::Negate: {
+            const StaticType operandType = validateModuleInitializerExpression(
+                unary.operand(), moduleNames, visibleModuleValues, true);
+            checkNegateOperand(operandType, unary.operand().location());
+            return negateResultType(operandType);
+        }
         }
         throw InternalError("Validator: invalid unary operator");
     }
@@ -816,12 +1080,27 @@ StaticType validateModuleInitializerExpression(
             validateModuleInitializerExpression(binary.right(), moduleNames, visibleModuleValues,
                                                 true);
             return staticTypeFromDeclared(DeclaredType{TypeName::Boolean, false});
+        case BinaryOperator::Add:
+        case BinaryOperator::Subtract:
+        case BinaryOperator::Multiply:
+        case BinaryOperator::Divide:
+        case BinaryOperator::Remainder:
+        case BinaryOperator::Power: {
+            const StaticType leftType = validateModuleInitializerExpression(
+                binary.left(), moduleNames, visibleModuleValues, true);
+            checkArithmeticOperand(binary.op(), leftType, binary.left().location());
+            const StaticType rightType = validateModuleInitializerExpression(
+                binary.right(), moduleNames, visibleModuleValues, true);
+            checkArithmeticOperand(binary.op(), rightType, binary.right().location());
+            return arithmeticResultType(binary.op(), leftType, rightType);
+        }
         }
         throw InternalError("Validator: invalid binary operator");
     }
     case NodeKind::CallExpr:
     case NodeKind::EchoCall:
     case NodeKind::TypeofCall:
+    case NodeKind::NumericCall:
         throw DeclarationError(expression.location(), std::string(kNotAllowedInModuleInitializer));
     case NodeKind::FunctionDecl:
     case NodeKind::Param:
@@ -908,6 +1187,8 @@ void validateProgram(const Program& program) {
         case NodeKind::BooleanLiteral:
         case NodeKind::UnaryExpr:
         case NodeKind::BinaryExpr:
+        case NodeKind::FloatLiteral:
+        case NodeKind::NumericCall:
             throw InternalError("Validator: invalid module item node kind");
         }
     }

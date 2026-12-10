@@ -1,0 +1,5 @@
+function main():
+    let n: Integer = 3
+    let o: Object = 2 ** n
+    let i: Integer = o
+    return i

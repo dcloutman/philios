@@ -1,0 +1,11 @@
+function f(): Integer:
+    echo("f")
+    return 10
+function g(): Integer:
+    echo("g")
+    return 3
+function h(): Integer:
+    echo("h")
+    return 2
+function main():
+    return f() - g() - h()

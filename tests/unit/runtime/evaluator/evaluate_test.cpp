@@ -9,6 +9,53 @@
 // Plan 0003 task 9 (§4.6–§4.9, §4.11, §4.14.1, §4.14.3, §5.4): T3-ARCH-6, T3-CONST-9 (first
 // part), T3-ASSIGN-4, and the runtime and Boolean-result parts of T3-DECL, T3-CONST, T3-ASSIGN,
 // T3-SYM, T3-OP, T3-EQ, T3-TYPE, T3-MOD, T3-SCOPE-7, and T3-NEST-5.
+//
+// Plan 0004 task 2 (sections 4.3, 5.4): runtime ArgumentType, ReturnType, and AssignmentType
+// checks of `Float` and `?Float` declared types against values that are not Float
+// (T4-FLT-TYPE-1, -2 parts without a Float value).
+//
+// Plan 0004 task 3 (sections 4.3, 4.5, 4.6; P1-T8): FloatLiteral evaluation through
+// Float::create, literal values compared bit-exactly, `typeof` of a Float, `echo` of a Float
+// value, and Float equality (T4-FLT-EQ-U-1 except the `round_float` case).
+//
+// Plan 0004 task 6 (sections 4.7.1 to 4.7.3, 5.4; P1-T8): NumericCall evaluation of `round` and
+// `round_banker` (T4-RND-I-1 to -4 values and IntegerRange, T4-RND-A-1 ArgumentType at the
+// argument, evaluation order, and the evaluation-depth guard).
+//
+// Plan 0004 task 8 (sections 4.6, 4.7.1, 4.7.4, 5.4; P1-T8): NumericCall evaluation of
+// `round_float` and `round_float_banker` (T4-RND-F-1 to -6 and -9 values and NonFiniteResult,
+// T4-RND-A-1 and T4-RND-A-2, and the `round_float` case of T4-FLT-EQ-U-1).
+//
+// Plan 0004 task 11 (sections 4.5, 4.8.8; DQ-8, DQ-15 to DQ-17): groups evaluate to the value
+// inside them (T4-GRP-1), `echo((s))` writes `s` (T4-GRP-4), and `echo(typeof((1.5)))` writes
+// `Float` (T4-GRP-3).
+//
+// Plan 0004 task 12 (sections 4.8.3, 4.8.4, 4.8.6, 4.8.7, 5.4, 6.2, 6.3; P2-T6 parts):
+// evaluation of `+`, `-`, `*`, `/`, and `%` (T4-OP-INT-1, T4-OP-FLT-1, -2, T4-OP-DIV-1, -2,
+// T4-OP-MOD-1, -2, T4-OP-EQ-1, the values of T4-OP-PARSE-1 without `**`), runtime operand checks
+// and order (T4-OP-TYPE-2, -3, -4, -5, T4-OP-CTX-1 to -3), the arithmetic parts of T4-GRP-1 to
+// -3, DivisionByZero and NonFiniteResult at the operator, and the evaluation-depth bound for the
+// deepest accepted inputs of T4-OP-N-4 and T4-GRP-N-3.
+//
+// Plan 0004 task 14 (sections 4.8.3, 4.8.5, 4.8.6, 4.8.7, 5.4, 6.2, 6.3; P2-T6 parts): evaluation
+// of `**` (T4-OP-POW-1 to -5, the `**` values of T4-OP-PARSE-1 and T4-OP-PARSE-3), the `**` parts
+// of T4-OP-TYPE-3 and T4-OP-TYPE-4, the source order of T4-OP-CTX-2 for `**`, the `**` parts of
+// T4-GRP-1, DivisionByZero and NonFiniteResult at the `**`, and the evaluation-depth bound for
+// the deepest accepted `**` chain.
+//
+// Plan 0004 task 15 (sections 4.6, 4.8.3, 4.8.6, 4.8.7, 4.8.9, 5.4, 6.2, 6.3; P2-T6 parts):
+// evaluation of unary minus (`Negate`): the values, Boolean results, and runtime errors of
+// T4-NEG-1, -2, -3, -5, -6, -8, -9, and -10, the `INT64_MIN` cases of T4-NEG-7, OperandType at
+// the operand, the `-g()` order and stdout, and the evaluation-depth bound for the deepest
+// accepted unary-minus inputs.
+//
+// Plan 0004 task 17 (sections 4.7.1, 4.7.3, 4.9, 5.4; P3-T1): NumericCall evaluation of `floor`
+// and `ceil` (T4-FC-1 and T4-FC-2 values and IntegerRange, the T4-FC-3 runtime ArgumentType and
+// `typeof` cases, evaluation order, and the evaluation-depth guard).
+// Plan 0004 task 18 (sections 4.7.1, 4.10, 5.4; P4-T1): NumericCall evaluation of `intdiv`
+// (T4-IDIV-1 values, T4-IDIV-2, the T4-IDIV-3 DivisionByZero and IntegerRange errors at the
+// keyword, the T4-IDIV-4 runtime ArgumentType cases and evaluation order, and the
+// evaluation-depth guard).
 
 #include "common/errors.hpp"
 #include "frontend/ast/ast.hpp"
@@ -18,6 +65,7 @@
 #include "runtime/evaluator/interpreter.hpp"
 #include "runtime/evaluator/module.hpp"
 #include "runtime/object_model/boolean.hpp"
+#include "runtime/object_model/float_object.hpp"
 #include "runtime/object_model/integer.hpp"
 #include "runtime/object_model/object.hpp"
 #include "runtime/object_model/string_object.hpp"
@@ -29,6 +77,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
+#include <bit>
+#include <charconv>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -1826,6 +1878,3070 @@ TEST_CASE("Plan 0003 §6.3 AssignStmt stores after the right-hand side resets th
         CHECK(handle == nullptr);
         CHECK(observer.expired());
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 2: runtime checks of `Float` and `?Float` declared types (sections 4.3, 5.4;
+// CH1;
+// T4-FLT-TYPE-1 and T4-FLT-TYPE-2 parts without a Float value). No implicit conversion: an
+// Integer never satisfies `Float`. Each error is checked at its plan location.
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("T4-FLT-TYPE-2 an Integer argument for a Float parameter is ArgumentType") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, std::string("function g(x: Float): null:\n"   // 1
+                                        "    pass\n"                      // 2
+                                        "function u(): null:\n"           // 3
+                                        "    g(1)\n"                      // 4
+                                        "function n(x: ?Float): null:\n"  // 5
+                                        "    pass\n"                      // 6
+                                        "function v(): null:\n"           // 7
+                                        "    n(2)\n"                      // 8
+                                        "function w(): null:\n"           // 9
+                                        "    let o: Object = 3\n"         // 10
+                                        "    g(o)\n") +                   // 11
+                                std::string(kTrailingMain));
+    checkRuntimeError(runtimeErrorOfCall(context, *module, "u"), RuntimeErrorKind::ArgumentType,
+                      SourceLocation{4, 7});
+    checkRuntimeError(runtimeErrorOfCall(context, *module, "v"), RuntimeErrorKind::ArgumentType,
+                      SourceLocation{8, 7});
+    checkRuntimeError(runtimeErrorOfCall(context, *module, "w"), RuntimeErrorKind::ArgumentType,
+                      SourceLocation{11, 7});
+    CHECK(output.callCount() == 0);
+}
+
+TEST_CASE("T4-FLT-TYPE-2 a Float function returning an Integer is ReturnType") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, std::string("function f(): Float:\n"     // 1
+                                        "    return 1\n"             // 2
+                                        "function n(): ?Float:\n"    // 3
+                                        "    return 0\n"             // 4
+                                        "function o(p: Object): Float:\n" // 5
+                                        "    return p\n"             // 6
+                                        "function t(): Float:\n"     // 7
+                                        "    return o(1)\n") +       // 8
+                                std::string(kTrailingMain));
+    checkRuntimeError(runtimeErrorOfCall(context, *module, "f"), RuntimeErrorKind::ReturnType,
+                      SourceLocation{2, 5});
+    checkRuntimeError(runtimeErrorOfCall(context, *module, "n"), RuntimeErrorKind::ReturnType,
+                      SourceLocation{4, 5});
+    checkRuntimeError(runtimeErrorOfCall(context, *module, "t"), RuntimeErrorKind::ReturnType,
+                      SourceLocation{6, 5});
+}
+
+TEST_CASE("T4-FLT-TYPE-2 let f: Float = o with o: Object holding 1 is AssignmentType") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, std::string("function h(): null:\n"         // 1
+                                        "    let o: Object = 1\n"       // 2
+                                        "    let f: Float = o\n"        // 3
+                                        "function k(p: Object): null:\n" // 4
+                                        "    let f: ?Float = p\n"       // 5
+                                        "function m(): null:\n"         // 6
+                                        "    k(1)\n"                    // 7
+                                        "function c(): null:\n"         // 8
+                                        "    let o: Object = 1\n"       // 9
+                                        "    const f: Float = o\n") +   // 10
+                                std::string(kTrailingMain));
+    checkRuntimeError(runtimeErrorOfCall(context, *module, "h"), RuntimeErrorKind::AssignmentType,
+                      SourceLocation{3, 20});
+    checkRuntimeError(runtimeErrorOfCall(context, *module, "m"), RuntimeErrorKind::AssignmentType,
+                      SourceLocation{5, 21});
+    checkRuntimeError(runtimeErrorOfCall(context, *module, "c"), RuntimeErrorKind::AssignmentType,
+                      SourceLocation{10, 22});
+}
+
+TEST_CASE("T4-FLT-TYPE-1 ?Float declarations accept null at runtime") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, std::string("function id(x: ?Float): ?Float:\n" // 1
+                                        "    return x\n"                    // 2
+                                        "function t(): Boolean:\n"          // 3
+                                        "    let n: ?Float = null\n"        // 4
+                                        "    let m: ?Float = id(n)\n"       // 5
+                                        "    let unset: ?Float\n"           // 6
+                                        "    echo(typeof(m))\n"             // 7
+                                        "    return m == unset\n") +        // 8
+                                std::string(kTrailingMain));
+    CHECK(requireBoolean(callNoArguments(context, *module, "t")));
+    CHECK(output.writes() == std::vector<std::string>{"null"});
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 3: `Float` literal evaluation (sections 4.3, 4.5, 4.6, 6.3; P1-T8; T4-FLT-LEX-1,
+// -7, -8, -11 accepted values, T4-FLT-TYPE-1 `typeof`, T4-FLT-TYPE-4 `echo(f)`, and
+// T4-FLT-EQ-U-1 except the `round_float` case). Values are read through Float::value() and
+// compared bit-exactly (plan 0004 section 9 "Observability note"): every zero is `+0.0`.
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// The bit pattern of @p value, for bit-exact comparison.
+[[nodiscard]] std::uint64_t floatBits(double value) noexcept {
+    return std::bit_cast<std::uint64_t>(value);
+}
+
+/// The value of @p object, which must be a Float.
+[[nodiscard]] double requireFloat(const std::shared_ptr<Object>& object) {
+    REQUIRE(object != nullptr);
+    REQUIRE(object->objectType() == ObjectType::Float);
+    return static_cast<const Float&>(*object).value();
+}
+
+/// The Float returned by `function t(): Float: return <expression>` (plus the trailing `main`).
+[[nodiscard]] double floatOf(std::string_view expression) {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module = loadSource(
+        context, "function t(): Float:\n    return " + std::string(expression) + "\n" +
+                     std::string(kTrailingMain));
+    return requireFloat(callNoArguments(context, *module, "t"));
+}
+
+/// The shortest fixed-notation decimal of @p value that converts back to it, followed by `.0`
+/// when it has no fraction (a Float literal needs a `.` and a fraction digit, section 4.4).
+[[nodiscard]] std::string shortestFixedLiteral(double value) {
+    std::array<char, 1100> buffer{};
+    const std::to_chars_result result =
+        std::to_chars(buffer.data(), buffer.data() + buffer.size(), value,
+                      std::chars_format::fixed);
+    REQUIRE(result.ec == std::errc{});
+    std::string text(buffer.data(), result.ptr);
+    if (text.find('.') == std::string::npos) {
+        text += ".0";
+    }
+    return text;
+}
+
+/// The exact decimal of the integral @p value followed by `.0`. For `DBL_MAX` this is the plan
+/// 0004 section 9 `DBL_MAX` literal: its exact 309-digit decimal value and `.0`.
+[[nodiscard]] std::string exactIntegralLiteral(double value) {
+    std::array<char, 400> buffer{};
+    const std::to_chars_result result = std::to_chars(
+        buffer.data(), buffer.data() + buffer.size(), value, std::chars_format::fixed, 0);
+    REQUIRE(result.ec == std::errc{});
+    return std::string(buffer.data(), result.ptr) + ".0";
+}
+
+/// T4-FLT-LEX-7: one unit in the last fraction digit below the overflow midpoint
+/// 2^1024 - 2^970 (whose exact decimal ends in `...497792`).
+constexpr std::string_view kBelowOverflowMidpoint =
+    "17976931348623158079372897140530341507993413271003782693617377898044496829276475"
+    "09466490179775872070963302864166928879109465555478519404026306574886715058206819"
+    "08902000708383676273854845817711531764475730270069855571366959622842914819860834"
+    "936475292719074168444365510704342711559699508093042880177904174497791.9";
+
+} // namespace
+
+TEST_CASE("T4-FLT-LEX-1 each Float literal evaluates to a Float holding its value") {
+    struct LiteralCase {
+        std::string_view text;
+        double value;
+    };
+    constexpr std::array<LiteralCase, 12> cases{{
+        {"0.0", 0.0},
+        {"1.0", 1.0},
+        {"1.1", 1.1},
+        {"3.14159", 3.14159},
+        {"0.5", 0.5},
+        {"1.000", 1.0},
+        {"100.25", 100.25},
+        {"-4.0", -4.0},
+        {"-0.5", -0.5},
+        {"0.1", 0.1},
+        {"0.30000000000000004", 0.30000000000000004},
+        {"9007199254740993.0", 9007199254740992.0},
+    }};
+    for (const LiteralCase& literalCase : cases) {
+        CAPTURE(literalCase.text);
+        CHECK(floatBits(floatOf(literalCase.text)) == floatBits(literalCase.value));
+    }
+    SECTION("0.0 and 0.000 are +0.0") {
+        CHECK(floatBits(floatOf("0.0")) == floatBits(0.0));
+        CHECK(floatBits(floatOf("0.000")) == floatBits(0.0));
+    }
+}
+
+TEST_CASE("T4-FLT-LEX-7 T4-FLT-LEX-8 accepted boundary literals evaluate to their values") {
+    constexpr double kMax = std::numeric_limits<double>::max();
+    constexpr double kSmallestSubnormal = std::numeric_limits<double>::denorm_min();
+    SECTION("DBL_MAX and -DBL_MAX") {
+        const std::string literal = exactIntegralLiteral(kMax);
+        REQUIRE(literal.size() == 311U); // 309 digits and ".0"
+        CHECK(floatBits(floatOf(literal)) == floatBits(kMax));
+        CHECK(floatBits(floatOf("-" + literal)) == floatBits(-kMax));
+    }
+    SECTION("one unit in the last fraction digit below the overflow midpoint is DBL_MAX") {
+        const std::string literal(kBelowOverflowMidpoint);
+        CHECK(floatBits(floatOf(literal)) == floatBits(kMax));
+        CHECK(floatBits(floatOf("-" + literal)) == floatBits(-kMax));
+    }
+    SECTION("the smallest subnormal's shortest fixed decimal and its negation") {
+        const std::string literal = "0." + std::string(323, '0') + "5";
+        REQUIRE(literal == shortestFixedLiteral(kSmallestSubnormal));
+        CHECK(floatBits(floatOf(literal)) == floatBits(kSmallestSubnormal));
+        CHECK(floatBits(floatOf("-" + literal)) == floatBits(-kSmallestSubnormal));
+    }
+    SECTION("0. followed by 400 zeros is +0.0") {
+        CHECK(floatBits(floatOf("0." + std::string(400, '0'))) == floatBits(0.0));
+    }
+}
+
+TEST_CASE("T4-FLT-LEX-11 a 1 MiB fraction evaluates to its correctly rounded value") {
+    constexpr std::size_t kMebibyte = std::size_t{1} << 20U;
+    const std::string literal = "1." + std::string(kMebibyte, '5');
+    // 1.555... (a million 5s) and 14/9 round to the same double.
+    CHECK(floatBits(floatOf(literal)) == floatBits(14.0 / 9.0));
+}
+
+TEST_CASE("T4-FLT-LEX-1 a module-level Float constant holds its literal's value") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, std::string("const PI: Float = 3.14159\n"
+                                        "const O: Object = -0.5\n"
+                                        "function pi(): Float:\n    return PI\n"
+                                        "function o(): Object:\n    return O\n") +
+                                std::string(kTrailingMain));
+    CHECK(floatBits(requireFloat(callNoArguments(context, *module, "pi"))) ==
+          floatBits(3.14159));
+    CHECK(floatBits(requireFloat(callNoArguments(context, *module, "o"))) == floatBits(-0.5));
+}
+
+TEST_CASE("T4-FLT-TYPE-1 typeof of a Float is Float") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, std::string("function a(): String:\n    return typeof(1.5)\n"
+                                        "function b(): String:\n    return typeof(-0.5)\n"
+                                        "function c(): String:\n"
+                                        "    let o: Object = 1.5\n"
+                                        "    return typeof(o)\n"
+                                        "function d(): String:\n"
+                                        "    let f: Float = 1.0\n"
+                                        "    return typeof(f)\n") +
+                                std::string(kTrailingMain));
+    for (const std::string_view name : {"a", "b", "c", "d"}) {
+        CAPTURE(name);
+        CHECK(holdsStringValue(callNoArguments(context, *module, name), "Float"));
+    }
+}
+
+TEST_CASE("T4-FLT-TYPE-1 Float values pass Float, ?Float, Object, and ?Object runtime checks") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, std::string("function id(x: Float): Float:\n"
+                                        "    return x\n"
+                                        "function t(): ?Float:\n"
+                                        "    let o: Object = 2.5\n"
+                                        "    let q: ?Object = o\n"
+                                        "    let f: Float = o\n"
+                                        "    let n: ?Float = q\n"
+                                        "    f = id(n)\n"
+                                        "    return f\n") +
+                                std::string(kTrailingMain));
+    CHECK(floatBits(requireFloat(callNoArguments(context, *module, "t"))) == floatBits(2.5));
+}
+
+TEST_CASE("T4-FLT-TYPE-2 a Float value for an Integer target is a runtime type error") {
+    // Not statically known (an Object-held Float, an argument, a return value): the existing
+    // runtime errors at their plan locations (section 4.3 "No implicit conversion").
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, std::string("function h(): null:\n"            // 1
+                                        "    let o: Object = 1.0\n"        // 2
+                                        "    let i: Integer = o\n"         // 3
+                                        "function g(x: Integer): null:\n"  // 4
+                                        "    pass\n"                       // 5
+                                        "function u(): null:\n"            // 6
+                                        "    g(1.5)\n"                     // 7
+                                        "function r(): Integer:\n"         // 8
+                                        "    return 1.0\n") +              // 9
+                                std::string(kTrailingMain));
+    checkRuntimeError(runtimeErrorOfCall(context, *module, "h"), RuntimeErrorKind::AssignmentType,
+                      SourceLocation{3, 22});
+    checkRuntimeError(runtimeErrorOfCall(context, *module, "u"), RuntimeErrorKind::ArgumentType,
+                      SourceLocation{7, 7});
+    checkRuntimeError(runtimeErrorOfCall(context, *module, "r"), RuntimeErrorKind::ReturnType,
+                      SourceLocation{9, 5});
+}
+
+TEST_CASE("T4-FLT-TYPE-4 echo of a Float value is the argument-type error at the argument") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, std::string("function e(): null:\n"      // 1
+                                        "    let f: Float = 1.5\n"   // 2
+                                        "    echo(f)\n"              // 3
+                                        "function p(f: Float): null:\n" // 4
+                                        "    echo(f)\n"              // 5
+                                        "function q(): null:\n"      // 6
+                                        "    p(-2.5)\n"              // 7
+                                        "function w(): null:\n"      // 8
+                                        "    let o: Object = 0.5\n"  // 9
+                                        "    echo(o)\n") +           // 10
+                                std::string(kTrailingMain));
+    checkRuntimeError(runtimeErrorOfCall(context, *module, "e"), RuntimeErrorKind::ArgumentType,
+                      SourceLocation{3, 10});
+    checkRuntimeError(runtimeErrorOfCall(context, *module, "q"), RuntimeErrorKind::ArgumentType,
+                      SourceLocation{5, 10});
+    checkRuntimeError(runtimeErrorOfCall(context, *module, "w"), RuntimeErrorKind::ArgumentType,
+                      SourceLocation{10, 10});
+    CHECK(output.callCount() == 0);
+}
+
+TEST_CASE("T4-FLT-EQ-U-1 Float equality by IEEE-754 == within the runtime-class rule") {
+    CHECK(booleanOf("1.5 == 1.5"));
+    CHECK(booleanOf("1.5 != 2.5"));
+    CHECK_FALSE(booleanOf("1.5 == 2.5"));
+    CHECK_FALSE(booleanOf("1.5 != 1.5"));
+    CHECK(booleanOf("0.0 == 0.0"));
+    CHECK(booleanOf("-0.5 == -0.5"));
+    CHECK_FALSE(booleanOf("1 == 1.0"));
+    CHECK_FALSE(booleanOf("1.0 == 1"));
+    CHECK(booleanOf("1 != 1.0"));
+    CHECK_FALSE(booleanOf("1.0 == \"1.0\""));
+    CHECK_FALSE(booleanOf("1.0 == null"));
+    CHECK_FALSE(booleanOf("0.0 == false"));
+    CHECK(booleanOf("0.1 == 0.1000000000000000055511151231257827"));
+    CHECK(LoadedProgram(withMain("function t(): Boolean:\n"
+                                 "    let o: Object = 1.5\n"
+                                 "    return o == 1.5\n"))
+              .booleanFrom("t"));
+}
+
+TEST_CASE("Plan 0004 FloatLiteral evaluation creates a new Float through Float::create") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+
+    SECTION("each evaluation returns a new object holding the value") {
+        const FloatLiteral literal(SourceLocation{2, 12}, 1.5);
+        const Completion first = literal.evaluate(context, environment);
+        const Completion second = literal.evaluate(context, environment);
+        CHECK(first.kind == CompletionKind::Normal);
+        CHECK(second.kind == CompletionKind::Normal);
+        CHECK(floatBits(requireFloat(first.value)) == floatBits(1.5));
+        CHECK(floatBits(requireFloat(second.value)) == floatBits(1.5));
+        CHECK(first.value != second.value);
+    }
+    SECTION("boundary values are kept bit-exactly") {
+        for (const double value :
+             {std::numeric_limits<double>::max(), -std::numeric_limits<double>::max(),
+              std::numeric_limits<double>::denorm_min(), -0.5}) {
+            CAPTURE(value);
+            const FloatLiteral literal(SourceLocation{}, value);
+            CHECK(floatBits(requireFloat(literal.evaluate(context, environment).value)) ==
+                  floatBits(value));
+        }
+    }
+    SECTION("a hand-built -0.0 evaluates to +0.0 (the factory normalizes zero)") {
+        const FloatLiteral literal(SourceLocation{}, -0.0);
+        const double value = requireFloat(literal.evaluate(context, environment).value);
+        CHECK(floatBits(value) == floatBits(0.0));
+        CHECK_FALSE(std::signbit(value));
+    }
+    SECTION("a hand-built non-finite value is an InternalError (the factory's check)") {
+        for (const double value : {std::numeric_limits<double>::infinity(),
+                                   -std::numeric_limits<double>::infinity(),
+                                   std::numeric_limits<double>::quiet_NaN()}) {
+            CAPTURE(value);
+            const FloatLiteral literal(SourceLocation{}, value);
+            CHECK_THROWS_AS(evaluateAndDiscard(context, environment, literal), InternalError);
+        }
+    }
+    SECTION("a null environment is an InternalError") {
+        const FloatLiteral literal(SourceLocation{}, 1.5);
+        CHECK_THROWS_AS(evaluateAndDiscard(context, nullptr, literal), InternalError);
+    }
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("Plan 0004 FloatLiteral is bounded by the evaluation-depth guard") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    const std::vector<std::unique_ptr<EvaluationDepthGuard>> guards = fillEvaluationDepth(context);
+    const FloatLiteral literal(SourceLocation{4, 7}, 1.5);
+    const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, literal));
+    checkRuntimeError(error, RuntimeErrorKind::EvaluationDepthExceeded, SourceLocation{4, 7});
+    CHECK(context.evaluationDepth() == ExecutionContext::kMaxEvalDepth);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 6: evaluation of `round` and `round_banker` (sections 4.7.1, 4.7.2, 4.7.3, 5.4,
+// 6.2; P1-T8; T4-RND-I-1 to -4 and the T4-RND-A-1 cases for these two words). Each value runs
+// through the whole pipeline as `function t(): Integer: return <call>` and is compared exactly.
+// IntegerRange is raised at the keyword with the message `result out of Integer range`;
+// ArgumentType at the argument's first byte. The build-asan run of these cases is the UBSan
+// check that no out-of-range `double` to `std::int64_t` conversion happens (CERT FLP34).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// The Integer value of `function t(): Integer: return <expression>` (plus the trailing `main`).
+[[nodiscard]] std::shared_ptr<Object> integerResultOf(std::string_view expression) {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module = loadSource(
+        context, "function t(): Integer:\n    return " + std::string(expression) + "\n" +
+                     std::string(kTrailingMain));
+    return callNoArguments(context, *module, "t");
+}
+
+/// The RuntimeError raised by calling `t()` in @p declarations (plus the trailing `main`).
+[[nodiscard]] RuntimeError runtimeErrorOfT(std::string_view declarations) {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module = loadSource(context, withMain(declarations));
+    return runtimeErrorOfCall(context, *module, "t");
+}
+
+/// One rounding case: the argument's literal text and the expected Integer.
+struct RoundCase {
+    std::string_view argument;
+    std::int64_t expected;
+};
+
+/// T4-RND-I-1: `round` (half away from zero).
+constexpr std::array<RoundCase, 13> kRoundCases{{
+    {"2.5", 3},
+    {"-2.5", -3},
+    {"2.4", 2},
+    {"2.6", 3},
+    {"-2.6", -3},
+    {"0.5", 1},
+    {"-0.5", -1},
+    {"0.49999999999999994", 0},
+    {"0.0", 0},
+    {"-0.4", 0},
+    {"4503599627370497.0", 4503599627370497},
+    {"1.5", 2},
+    {"-1.5", -2},
+}};
+
+/// T4-RND-I-2: `round_banker` (ties to even).
+constexpr std::array<RoundCase, 11> kRoundBankerCases{{
+    {"2.5", 2},
+    {"3.5", 4},
+    {"-2.5", -2},
+    {"-3.5", -4},
+    {"0.5", 0},
+    {"1.5", 2},
+    {"2.6", 3},
+    {"0.49999999999999994", 0},
+    {"-0.5", 0},
+    {"0.0", 0},
+    {"4503599627370497.0", 4503599627370497},
+}};
+
+/// T4-RND-I-3: in-range boundaries, the same for both functions.
+constexpr std::array<RoundCase, 3> kRoundBoundaryCases{{
+    {"9223372036854774784.0", 9223372036854774784},             // largest double below 2^63
+    {"-9223372036854775808.0", std::numeric_limits<std::int64_t>::min()},
+    {"-9223372036854774784.0", -9223372036854774784},
+}};
+
+/// `1` followed by @p zeros zeros and `.0`, optionally negative (T4-RND-I-3 `1e300` scale).
+[[nodiscard]] std::string powerOfTenLiteral(std::size_t zeros, bool negative) {
+    return std::string(negative ? "-" : "") + "1" + std::string(zeros, '0') + ".0";
+}
+
+} // namespace
+
+TEST_CASE("T4-RND-I-1 round rounds half away from zero") {
+    for (const RoundCase& roundCase : kRoundCases) {
+        CAPTURE(roundCase.argument);
+        CHECK(holdsInteger(integerResultOf("round(" + std::string(roundCase.argument) + ")"),
+                           roundCase.expected));
+    }
+}
+
+TEST_CASE("T4-RND-I-2 round_banker rounds half to even") {
+    for (const RoundCase& roundCase : kRoundBankerCases) {
+        CAPTURE(roundCase.argument);
+        CHECK(holdsInteger(
+            integerResultOf("round_banker(" + std::string(roundCase.argument) + ")"),
+            roundCase.expected));
+    }
+}
+
+TEST_CASE("T4-RND-I-3 values at the Integer range boundaries") {
+    for (const std::string_view word : {"round", "round_banker"}) {
+        for (const RoundCase& roundCase : kRoundBoundaryCases) {
+            CAPTURE(word, roundCase.argument);
+            CHECK(holdsInteger(integerResultOf(std::string(word) + "(" +
+                                               std::string(roundCase.argument) + ")"),
+                               roundCase.expected));
+        }
+    }
+}
+
+TEST_CASE("T4-RND-I-3 a rounded value outside the Integer range is IntegerRange at the keyword") {
+    const std::array<std::string, 6> arguments{
+        "9223372036854775807.0",  // value 2^63
+        "9223372036854775808.0",  // 2^63
+        "-9223372036854777856.0", // next double below -2^63
+        powerOfTenLiteral(300, false),
+        powerOfTenLiteral(300, true),
+        "18446744073709551616.0", // 2^64
+    };
+    for (const std::string_view word : {"round", "round_banker"}) {
+        for (const std::string& argument : arguments) {
+            CAPTURE(word, argument);
+            const RuntimeError error =
+                runtimeErrorOfT("function t(): Integer:\n    return " + std::string(word) + "(" +
+                                argument + ")\n");
+            checkRuntimeError(error, RuntimeErrorKind::IntegerRange, SourceLocation{2, 12});
+            CHECK(std::string_view(error.what()) == "result out of Integer range");
+        }
+    }
+    SECTION("the error is at the keyword in a nested position, after the argument ran") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module = loadSource(
+            context, withMain("function big(): Float:\n"                   // 1
+                              "    echo(\"big\")\n"                         // 2
+                              "    return 9223372036854775807.0\n"          // 3
+                              "function t(): String:\n"                     // 4
+                              "    return typeof(round_banker(big()))\n")); // 5
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "t"),
+                          RuntimeErrorKind::IntegerRange, SourceLocation{5, 19});
+        CHECK(output.writes() == std::vector<std::string>{"big"});
+    }
+}
+
+TEST_CASE("T4-RND-I-4 echo(typeof(round(1.5))) writes Integer and the result is an Integer") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, withMain("function e(): null:\n"
+                                     "    echo(typeof(round(1.5)))\n"
+                                     "    echo(typeof(round_banker(2.5)))\n"
+                                     "function t(): Integer:\n"
+                                     "    let i: Integer = round(1.5)\n"
+                                     "    return i\n"));
+    [[maybe_unused]] const std::shared_ptr<Object> none = callNoArguments(context, *module, "e");
+    CHECK(output.writes() == std::vector<std::string>{"Integer", "Integer"});
+    CHECK(holdsInteger(callNoArguments(context, *module, "t"), 2));
+}
+
+TEST_CASE("T4-RND-A-1 an argument that is not a Float is ArgumentType at the argument") {
+    struct ArgumentCase {
+        std::string_view call;
+        std::size_t column;
+    };
+    // `    return ` puts the keyword at column 12.
+    constexpr std::array<ArgumentCase, 8> cases{{
+        {"round(1)", 18},
+        {"round(null)", 18},
+        {"round(\"a\")", 18},
+        {"round_banker(true)", 25},
+        {"round_banker(-7)", 25},
+        {"round(o)", 18},
+        {"round_banker(n)", 25},
+        {"round(round(1.5))", 18},
+    }};
+    for (const ArgumentCase& argumentCase : cases) {
+        CAPTURE(argumentCase.call);
+        const RuntimeError error = runtimeErrorOfT("function t(): Integer:\n"
+                                                   "    let o: Object = 1\n"
+                                                   "    let n: ?Float = null\n"
+                                                   "    return " +
+                                                   std::string(argumentCase.call) + "\n");
+        checkRuntimeError(error, RuntimeErrorKind::ArgumentType,
+                          SourceLocation{4, argumentCase.column});
+    }
+}
+
+TEST_CASE("Plan 0004 numeric pseudo-call evaluation order (plan 0003 D5)") {
+    SECTION("the argument is evaluated once, completely, before the Float check") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function f(): Integer:\n"          // 1
+                                         "    echo(\"f\")\n"                  // 2
+                                         "    return 1\n"                     // 3
+                                         "function t(): Integer:\n"           // 4
+                                         "    return round(f())\n"));         // 5
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "t"),
+                          RuntimeErrorKind::ArgumentType, SourceLocation{5, 18});
+        CHECK(output.writes() == std::vector<std::string>{"f"});
+    }
+    SECTION("an error raised by the argument propagates unchanged") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function g(): Float:\n"            // 1
+                                         "    let o: Object = 1\n"           // 2
+                                         "    return o\n"                    // 3
+                                         "function t(): Integer:\n"          // 4
+                                         "    return round_banker(g())\n")); // 5
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "t"), RuntimeErrorKind::ReturnType,
+                          SourceLocation{3, 5});
+    }
+    SECTION("a numeric pseudo-call statement is evaluated and its result discarded") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function s(): null:\n"             // 1
+                                         "    round(2.5)\n"                  // 2
+                                         "    round_banker(1)\n"));          // 3
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "s"),
+                          RuntimeErrorKind::ArgumentType, SourceLocation{3, 18});
+    }
+}
+
+TEST_CASE("Plan 0004 NumericCall evaluation creates a new Integer through the rounding core") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+
+    SECTION("Round and RoundBanker on a hand-built Float argument") {
+        const NumericCall round(SourceLocation{2, 12}, NumericFunction::Round,
+                                std::make_unique<FloatLiteral>(SourceLocation{2, 18}, 2.5),
+                                nullptr);
+        const Completion first = round.evaluate(context, environment);
+        const Completion second = round.evaluate(context, environment);
+        CHECK(first.kind == CompletionKind::Normal);
+        CHECK(holdsInteger(first.value, 3));
+        CHECK(holdsInteger(second.value, 3));
+        CHECK(first.value != second.value);
+
+        const NumericCall banker(SourceLocation{2, 12}, NumericFunction::RoundBanker,
+                                 std::make_unique<FloatLiteral>(SourceLocation{2, 25}, 2.5),
+                                 nullptr);
+        CHECK(holdsInteger(banker.evaluate(context, environment).value, 2));
+    }
+    SECTION("the argument is evaluated exactly once and checked after it completes") {
+        auto log = std::make_shared<std::vector<std::string>>();
+        const NumericCall round(SourceLocation{3, 5}, NumericFunction::Round,
+                                std::make_unique<RecordingNode>(log, "value", false), nullptr);
+        const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, round));
+        checkRuntimeError(error, RuntimeErrorKind::ArgumentType, SourceLocation{});
+        CHECK(*log == std::vector<std::string>{"value"});
+    }
+    SECTION("a second argument for a one-argument function is an InternalError") {
+        for (const NumericFunction function :
+             {NumericFunction::Round, NumericFunction::RoundBanker}) {
+            const NumericCall call(SourceLocation{}, function,
+                                   std::make_unique<FloatLiteral>(SourceLocation{}, 1.5),
+                                   makeIntegerLiteral(2));
+            CHECK_THROWS_AS(evaluateAndDiscard(context, environment, call), InternalError);
+        }
+    }
+    SECTION("a null environment is an InternalError") {
+        const NumericCall call(SourceLocation{}, NumericFunction::Round,
+                               std::make_unique<FloatLiteral>(SourceLocation{}, 1.5), nullptr);
+        CHECK_THROWS_AS(evaluateAndDiscard(context, nullptr, call), InternalError);
+    }
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("Plan 0004 NumericCall is bounded by the evaluation-depth guard at the keyword") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    const std::vector<std::unique_ptr<EvaluationDepthGuard>> guards = fillEvaluationDepth(context);
+    auto log = std::make_shared<std::vector<std::string>>();
+    const NumericCall call(SourceLocation{4, 7}, NumericFunction::RoundBanker,
+                           std::make_unique<RecordingNode>(log, "value", false), nullptr);
+    const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, call));
+    checkRuntimeError(error, RuntimeErrorKind::EvaluationDepthExceeded, SourceLocation{4, 7});
+    CHECK(log->empty());
+    CHECK(context.evaluationDepth() == ExecutionContext::kMaxEvalDepth);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 8: evaluation of `round_float` and `round_float_banker` (sections 4.6, 4.7.1,
+// 4.7.2, 4.7.4, 5.4, 6.2, 6.3; P1-T8; T4-RND-F-1 to -6 and -9, the T4-RND-A-1 cases for these
+// two words, T4-RND-A-2, and the `round_float` case of T4-FLT-EQ-U-1). Each value runs through
+// the whole pipeline as `function t(): Float: return <call>` and is compared bit-exactly; every
+// zero result is `+0.0`. NonFiniteResult is raised at the keyword with the message `result is
+// not a finite number`; ArgumentType at the failing argument's first byte. The build-asan run
+// of these cases is the UBSan check for the extreme precisions (`precision` is never negated).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// One precision-rounding case: the call's source text and the expected Float.
+struct RoundFloatCase {
+    std::string_view call;
+    double expected;
+};
+
+/// T4-RND-F-1, T4-RND-F-2, T4-RND-F-9, and the finite parts of T4-RND-F-3.
+constexpr std::array<RoundFloatCase, 33> kRoundFloatCases{{
+    // T4-RND-F-1
+    {"round_float(3.6)", 4.0},
+    {"round_float(3.6, 0)", 4.0},
+    {"round_float(3.14159, 2)", 3.14},
+    {"round_float(1234.5, -2)", 1200.0},
+    {"round_float(2.5)", 3.0},
+    {"round_float(-2.5)", -3.0},
+    // T4-RND-F-2
+    {"round_float(0.125, 2)", 0.13},
+    {"round_float(-0.125, 2)", -0.13},
+    {"round_float(1250.0, -2)", 1300.0},
+    {"round_float_banker(2.5)", 2.0},
+    {"round_float_banker(3.5)", 4.0},
+    {"round_float_banker(0.125, 2)", 0.12},
+    {"round_float_banker(0.375, 2)", 0.38},
+    {"round_float_banker(-0.125, 2)", -0.12},
+    {"round_float_banker(1250.0, -2)", 1200.0},
+    {"round_float_banker(1350.0, -2)", 1400.0},
+    // T4-RND-F-9 (shortest decimal form, DQ-1)
+    {"round_float(2.675, 2)", 2.68},
+    {"round_float_banker(2.675, 2)", 2.68},
+    {"round_float(1.005, 2)", 1.01},
+    {"round_float_banker(1.005, 2)", 1.0},
+    {"round_float(2.665, 2)", 2.67},
+    {"round_float_banker(2.665, 2)", 2.66},
+    {"round_float(0.285, 2)", 0.29},
+    {"round_float(1.45, 1)", 1.5},
+    {"round_float_banker(1.45, 1)", 1.4},
+    // T4-RND-F-3 (extreme precision, finite non-zero results)
+    {"round_float(1.5, 400)", 1.5},
+    {"round_float(1.5, 9223372036854775807)", 1.5},
+    {"round_float_banker(1.5, 400)", 1.5},
+    {"round_float_banker(1.5, 9223372036854775807)", 1.5},
+    // Precision 0 and round agree on ties (section 4.7.4); a value with no fraction is kept.
+    {"round_float(-0.5)", -1.0},
+    {"round_float_banker(-1.5)", -2.0},
+    {"round_float(100.0, 2)", 100.0},
+    {"round_float_banker(0.30000000000000004, 17)", 0.30000000000000004},
+}};
+
+/// T4-RND-F-3, T4-RND-F-4, and T4-RND-F-6 calls whose result is zero; each must be `+0.0`.
+constexpr std::array<std::string_view, 9> kZeroResultCalls{
+    "round_float(1234.5, -400)",
+    "round_float(1234.5, -9223372036854775808)",
+    "round_float(-1234.5, -400)",
+    "round_float_banker(-1234.5, -9223372036854775808)",
+    "round_float(-0.4)",
+    "round_float_banker(-0.5)",
+    "round_float_banker(0.5)",
+    "round_float(-0.001, 2)",
+    "round_float(0.0, 3)",
+};
+
+} // namespace
+
+TEST_CASE("T4-RND-F-1 T4-RND-F-2 T4-RND-F-9 round_float values") {
+    for (const RoundFloatCase& roundCase : kRoundFloatCases) {
+        CAPTURE(roundCase.call);
+        CHECK(floatBits(floatOf(roundCase.call)) == floatBits(roundCase.expected));
+    }
+}
+
+TEST_CASE("T4-RND-F-3 T4-RND-F-6 zero results are +0.0, never -0.0") {
+    for (const std::string_view call : kZeroResultCalls) {
+        CAPTURE(call);
+        const double value = floatOf(call);
+        CHECK(floatBits(value) == floatBits(0.0));
+        CHECK_FALSE(std::signbit(value));
+    }
+}
+
+TEST_CASE("T4-RND-F-4 DBL_MAX at precisions 0, -308, and -309") {
+    constexpr double kMax = std::numeric_limits<double>::max();
+    const std::string maxLiteral = exactIntegralLiteral(kMax);
+    SECTION("round_float(DBL_MAX, 0) is DBL_MAX") {
+        CHECK(floatBits(floatOf("round_float(" + maxLiteral + ", 0)")) == floatBits(kMax));
+        CHECK(floatBits(floatOf("round_float_banker(" + maxLiteral + ")")) == floatBits(kMax));
+    }
+    SECTION("round_float(DBL_MAX, -309) is +0.0") {
+        CHECK(floatBits(floatOf("round_float(" + maxLiteral + ", -309)")) == floatBits(0.0));
+        CHECK(floatBits(floatOf("round_float_banker(-" + maxLiteral + ", -309)")) ==
+              floatBits(0.0));
+    }
+    SECTION("an overflowing result is NonFiniteResult at the keyword") {
+        for (const std::string_view word : {"round_float", "round_float_banker"}) {
+            for (const std::string_view sign : {"", "-"}) {
+                CAPTURE(word, sign);
+                const RuntimeError error = runtimeErrorOfT(
+                    "function t(): Float:\n    return " + std::string(word) + "(" +
+                    std::string(sign) + maxLiteral + ", -308)\n");
+                checkRuntimeError(error, RuntimeErrorKind::NonFiniteResult, SourceLocation{2, 12});
+                CHECK(std::string_view(error.what()) == "result is not a finite number");
+            }
+        }
+    }
+    SECTION("the error is at the keyword in a nested position, after both arguments ran") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module = loadSource(
+            context, withMain("function big(): Float:\n"                               // 1
+                              "    echo(\"big\")\n"                                     // 2
+                              "    return " + maxLiteral + "\n"                         // 3
+                              "function t(): String:\n"                                 // 4
+                              "    return typeof(round_float_banker(big(), -308))\n")); // 5
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "t"),
+                          RuntimeErrorKind::NonFiniteResult, SourceLocation{5, 19});
+        CHECK(output.writes() == std::vector<std::string>{"big"});
+    }
+}
+
+TEST_CASE("T4-RND-F-5 echo(typeof(round_float(1.5, 1))) writes Float and the result is a Float") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, withMain("function e(): null:\n"
+                                     "    echo(typeof(round_float(1.5, 1)))\n"
+                                     "    echo(typeof(round_float_banker(2.5)))\n"
+                                     "function t(): Float:\n"
+                                     "    let f: Float = round_float(1.5)\n"
+                                     "    return f\n"));
+    [[maybe_unused]] const std::shared_ptr<Object> none = callNoArguments(context, *module, "e");
+    CHECK(output.writes() == std::vector<std::string>{"Float", "Float"});
+    CHECK(floatBits(requireFloat(callNoArguments(context, *module, "t"))) == floatBits(2.0));
+}
+
+TEST_CASE("Plan 0004 round_float precision may come from any Integer-valued expression") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, withMain("function two(): Integer:\n"
+                                     "    return 2\n"
+                                     "function a(): Float:\n"
+                                     "    let p: Integer = 2\n"
+                                     "    return round_float(0.125, p)\n"
+                                     "function b(): Float:\n"
+                                     "    let o: Object = 2\n"
+                                     "    return round_float_banker(0.125, o)\n"
+                                     "function c(): Float:\n"
+                                     "    return round_float(0.125, two())\n"
+                                     "function d(): Float:\n"
+                                     "    let q: ?Integer = -2\n"
+                                     "    return round_float_banker(1250.0, q)\n"
+                                     "function e(): Float:\n"
+                                     "    return round_float(1.25, round(0.5))\n"));
+    CHECK(floatBits(requireFloat(callNoArguments(context, *module, "a"))) == floatBits(0.13));
+    CHECK(floatBits(requireFloat(callNoArguments(context, *module, "b"))) == floatBits(0.12));
+    CHECK(floatBits(requireFloat(callNoArguments(context, *module, "c"))) == floatBits(0.13));
+    CHECK(floatBits(requireFloat(callNoArguments(context, *module, "d"))) == floatBits(1200.0));
+    CHECK(floatBits(requireFloat(callNoArguments(context, *module, "e"))) == floatBits(1.3));
+}
+
+TEST_CASE("T4-FLT-EQ-U-1 round_float(-0.4) == 0.0 is true") {
+    CHECK(booleanOf("round_float(-0.4) == 0.0"));
+    CHECK(booleanOf("round_float_banker(-0.5) == 0.0"));
+    CHECK(booleanOf("round_float(2.5) == 3.0"));
+    CHECK_FALSE(booleanOf("round_float(2.5) == 3"));
+}
+
+TEST_CASE("T4-RND-A-1 a round_float argument of the wrong class is ArgumentType at it") {
+    struct ArgumentCase {
+        std::string_view call;
+        std::size_t column;
+    };
+    // `    return ` puts the keyword at column 12; `round_float(` puts `value` at 24 and
+    // `round_float_banker(` puts it at 31.
+    constexpr std::array<ArgumentCase, 13> cases{{
+        {"round_float(1, 2)", 24},
+        {"round_float(1.5, 2.0)", 29},
+        {"round_float(1.5, null)", 29},
+        {"round_float(1)", 24},
+        {"round_float(null, null)", 24},
+        {"round_float_banker(\"a\", 2)", 31},
+        {"round_float_banker(true)", 31},
+        {"round_float_banker(1.5, \"2\")", 36},
+        {"round_float_banker(1.5, false)", 36},
+        {"round_float(o, 2)", 24},
+        {"round_float(1.5, o)", 29},
+        {"round_float(1.5, q)", 29},
+        {"round_float_banker(n, 1)", 31},
+    }};
+    for (const ArgumentCase& argumentCase : cases) {
+        CAPTURE(argumentCase.call);
+        const std::string_view call = argumentCase.call;
+        // `o` holds an Integer, so it fails as `value`; for `round_float(1.5, o)` it holds a
+        // Float instead, so `value` passes and `o` fails as `precision`.
+        const bool objectPrecision = call == "round_float(1.5, o)";
+        const RuntimeError error = runtimeErrorOfT(
+            std::string("function t(): Float:\n") +
+            (objectPrecision ? "    let o: Object = 1.5\n" : "    let o: Object = 1\n") +
+            "    let q: ?Integer = null\n"
+            "    let n: ?Float = null\n"
+            "    return " +
+            std::string(call) + "\n");
+        checkRuntimeError(error, RuntimeErrorKind::ArgumentType,
+                          SourceLocation{5, argumentCase.column});
+    }
+}
+
+TEST_CASE("T4-RND-A-2 value is evaluated and checked before precision (plan 0003 D5)") {
+    SECTION("value fails its check: precision is not evaluated and stdout is empty") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function f(): Integer:\n"          // 1
+                                         "    return 1\n"                     // 2
+                                         "function g(): Integer:\n"           // 3
+                                         "    echo(\"g\")\n"                  // 4
+                                         "    return 2\n"                     // 5
+                                         "function t(): Float:\n"             // 6
+                                         "    return round_float(f(), g())\n")); // 7
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "t"),
+                          RuntimeErrorKind::ArgumentType, SourceLocation{7, 24});
+        CHECK(output.writes().empty());
+    }
+    SECTION("value passes: both run in order and stdout is fg") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function f(): Float:\n"            // 1
+                                         "    echo(\"f\")\n"                  // 2
+                                         "    return 1.5\n"                   // 3
+                                         "function g(): Integer:\n"           // 4
+                                         "    echo(\"g\")\n"                  // 5
+                                         "    return 0\n"                     // 6
+                                         "function t(): Float:\n"             // 7
+                                         "    return round_float(f(), g())\n")); // 8
+        CHECK(floatBits(requireFloat(callNoArguments(context, *module, "t"))) == floatBits(2.0));
+        CHECK(output.writes() == std::vector<std::string>{"f", "g"});
+    }
+    SECTION("precision fails its check after both ran: the error is at precision") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function f(): Float:\n"            // 1
+                                         "    echo(\"f\")\n"                  // 2
+                                         "    return 1.5\n"                   // 3
+                                         "function g(): Float:\n"             // 4
+                                         "    echo(\"g\")\n"                  // 5
+                                         "    return 2.0\n"                   // 6
+                                         "function t(): Float:\n"             // 7
+                                         "    return round_float_banker(f(), g())\n")); // 8
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "t"),
+                          RuntimeErrorKind::ArgumentType, SourceLocation{8, 36});
+        CHECK(output.writes() == std::vector<std::string>{"f", "g"});
+    }
+    SECTION("an error raised by precision propagates unchanged") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function g(): Integer:\n"          // 1
+                                         "    let o: Object = 1.5\n"         // 2
+                                         "    return o\n"                    // 3
+                                         "function t(): Float:\n"            // 4
+                                         "    return round_float(1.5, g())\n")); // 5
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "t"), RuntimeErrorKind::ReturnType,
+                          SourceLocation{3, 5});
+    }
+    SECTION("a round_float statement is evaluated and its result discarded") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function s(): null:\n"             // 1
+                                         "    round_float(2.5, 1)\n"         // 2
+                                         "    round_float_banker(2.5, 1.0)\n")); // 3
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "s"),
+                          RuntimeErrorKind::ArgumentType, SourceLocation{3, 29});
+    }
+    SECTION("a Float result returned from an Integer function is ReturnType") {
+        const RuntimeError error =
+            runtimeErrorOfT("function t(): Integer:\n    return round_float_banker(1.5)\n");
+        checkRuntimeError(error, RuntimeErrorKind::ReturnType, SourceLocation{2, 5});
+    }
+}
+
+TEST_CASE("Plan 0004 NumericCall RoundFloat creates a new Float through roundToPrecision") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+
+    SECTION("RoundFloat and RoundFloatBanker without precision on a hand-built Float") {
+        const NumericCall roundFloat(SourceLocation{2, 12}, NumericFunction::RoundFloat,
+                                     std::make_unique<FloatLiteral>(SourceLocation{2, 24}, 2.5),
+                                     nullptr);
+        const Completion first = roundFloat.evaluate(context, environment);
+        const Completion second = roundFloat.evaluate(context, environment);
+        CHECK(first.kind == CompletionKind::Normal);
+        CHECK(floatBits(requireFloat(first.value)) == floatBits(3.0));
+        CHECK(floatBits(requireFloat(second.value)) == floatBits(3.0));
+        CHECK(first.value != second.value);
+
+        const NumericCall banker(SourceLocation{2, 12}, NumericFunction::RoundFloatBanker,
+                                 std::make_unique<FloatLiteral>(SourceLocation{2, 31}, 2.5),
+                                 nullptr);
+        CHECK(floatBits(requireFloat(banker.evaluate(context, environment).value)) ==
+              floatBits(2.0));
+    }
+    SECTION("precision is evaluated exactly once, after value") {
+        for (const NumericFunction function :
+             {NumericFunction::RoundFloat, NumericFunction::RoundFloatBanker}) {
+            auto log = std::make_shared<std::vector<std::string>>();
+            const NumericCall call(SourceLocation{}, function,
+                                   std::make_unique<FloatLiteral>(SourceLocation{}, 1.25),
+                                   std::make_unique<RecordingNode>(log, "precision", false));
+            const double expected = function == NumericFunction::RoundFloat ? 1.3 : 1.2;
+            CHECK(floatBits(requireFloat(call.evaluate(context, environment).value)) ==
+                  floatBits(expected));
+            CHECK(*log == std::vector<std::string>{"precision"});
+        }
+    }
+    SECTION("a value that is not a Float stops before precision is evaluated") {
+        auto log = std::make_shared<std::vector<std::string>>();
+        const NumericCall call(SourceLocation{3, 5}, NumericFunction::RoundFloat,
+                               std::make_unique<RecordingNode>(log, "value", false),
+                               std::make_unique<RecordingNode>(log, "precision", false));
+        const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, call));
+        checkRuntimeError(error, RuntimeErrorKind::ArgumentType, SourceLocation{});
+        CHECK(std::string_view(error.what()) != "recording node");
+        CHECK(*log == std::vector<std::string>{"value"});
+    }
+    SECTION("an error raised by precision propagates unchanged") {
+        auto log = std::make_shared<std::vector<std::string>>();
+        const NumericCall call(SourceLocation{3, 5}, NumericFunction::RoundFloatBanker,
+                               std::make_unique<FloatLiteral>(SourceLocation{}, 1.5),
+                               std::make_unique<RecordingNode>(log, "precision", true));
+        const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, call));
+        CHECK(std::string_view(error.what()) == "recording node");
+        CHECK(*log == std::vector<std::string>{"precision"});
+    }
+    SECTION("an overflowing result is NonFiniteResult at the keyword") {
+        const NumericCall call(
+            SourceLocation{4, 7}, NumericFunction::RoundFloat,
+            std::make_unique<FloatLiteral>(SourceLocation{4, 19},
+                                           std::numeric_limits<double>::max()),
+            makeIntegerLiteral(-308, SourceLocation{4, 330}));
+        const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, call));
+        checkRuntimeError(error, RuntimeErrorKind::NonFiniteResult, SourceLocation{4, 7});
+        CHECK(std::string_view(error.what()) == "result is not a finite number");
+    }
+    SECTION("a zero result is +0.0") {
+        const NumericCall call(SourceLocation{}, NumericFunction::RoundFloat,
+                               std::make_unique<FloatLiteral>(SourceLocation{}, -0.4), nullptr);
+        const double value = requireFloat(call.evaluate(context, environment).value);
+        CHECK(floatBits(value) == floatBits(0.0));
+        CHECK_FALSE(std::signbit(value));
+    }
+    SECTION("a null environment is an InternalError") {
+        const NumericCall call(SourceLocation{}, NumericFunction::RoundFloatBanker,
+                               std::make_unique<FloatLiteral>(SourceLocation{}, 1.5),
+                               makeIntegerLiteral(1));
+        CHECK_THROWS_AS(evaluateAndDiscard(context, nullptr, call), InternalError);
+    }
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("Plan 0004 RoundFloat is bounded by the evaluation-depth guard at the keyword") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    const std::vector<std::unique_ptr<EvaluationDepthGuard>> guards = fillEvaluationDepth(context);
+    auto log = std::make_shared<std::vector<std::string>>();
+    const NumericCall call(SourceLocation{4, 7}, NumericFunction::RoundFloat,
+                           std::make_unique<RecordingNode>(log, "value", false),
+                           std::make_unique<RecordingNode>(log, "precision", false));
+    const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, call));
+    checkRuntimeError(error, RuntimeErrorKind::EvaluationDepthExceeded, SourceLocation{4, 7});
+    CHECK(log->empty());
+    CHECK(context.evaluationDepth() == ExecutionContext::kMaxEvalDepth);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 11 (sections 4.8.8, 4.5; DQ-8, DQ-15, DQ-16, DQ-17; T4-GRP-1, T4-GRP-3,
+// T4-GRP-4): a group's value is the value of the expression inside it. Groups make no node, so
+// the evaluator is unchanged; these programs run through the whole pipeline.
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("T4-GRP-1 groups evaluate to the value inside them") {
+    CHECK(holdsInteger(integerResultOf("(1)"), 1));
+    CHECK(holdsInteger(integerResultOf("((((1))))"), 1));
+    CHECK(holdsInteger(integerResultOf("(-2)"), -2));
+    CHECK(booleanOf("!(1 == 2)"));
+    CHECK(booleanOf("!(!true)"));
+    CHECK_FALSE(booleanOf("!(!false)"));
+    CHECK(booleanOf("(1 == 1) == true"));
+    CHECK_FALSE(booleanOf("true == (1 != 1)"));
+}
+
+TEST_CASE("T4-GRP-4 echo((s)) writes the value of s") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, withMain("function e(): null:\n"
+                                     "    let s: String = \"hi\"\n"
+                                     "    echo((s))\n"
+                                     "    echo(((s)))\n"));
+    [[maybe_unused]] const std::shared_ptr<Object> none = callNoArguments(context, *module, "e");
+    CHECK(output.writes() == std::vector<std::string>{"hi", "hi"});
+}
+
+TEST_CASE("T4-GRP-3 echo(typeof((1.5))) writes Float; module-level groups initialize") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, withMain("const N: Integer = ((7))\n"
+                                     "function e(): null:\n"
+                                     "    echo(typeof((1.5)))\n"
+                                     "function t(): Integer:\n"
+                                     "    return f((N))\n"
+                                     "function f(x: Integer): Integer:\n"
+                                     "    return (x)\n"));
+    [[maybe_unused]] const std::shared_ptr<Object> none = callNoArguments(context, *module, "e");
+    CHECK(output.writes() == std::vector<std::string>{"Float"});
+    CHECK(holdsInteger(callNoArguments(context, *module, "t"), 7));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 12: evaluation of `+`, `-`, `*`, `/`, and `%` (sections 4.8.3, 4.8.4, 4.8.6,
+// 4.8.7, 5.4, 6.2, 6.3; P2-T6 parts). Programs run through the whole pipeline; `Float` results
+// are compared bit-exactly (every zero is `+0.0`), `Integer` results exactly. The left operand
+// is evaluated and checked before the right operand is evaluated. OperandType is raised at the
+// operand's first byte with the message `operand type does not match operator`;
+// DivisionByZero (`division by zero`) and NonFiniteResult (`result is not a finite number`) at
+// the operator token. The build-asan run of these cases is the UBSan check for wrapping and
+// for `INT64_MIN / -1` and `INT64_MIN % -1`.
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+constexpr std::string_view kOperandTypeMessage = "operand type does not match operator";
+constexpr std::string_view kDivisionByZeroMessage = "division by zero";
+constexpr std::string_view kNonFiniteMessage = "result is not a finite number";
+
+/// INT64_MIN and INT64_MAX as plan 0004 section 9 spells them.
+constexpr std::string_view kInt64Min = "-9223372036854775808";
+constexpr std::string_view kInt64Max = "9223372036854775807";
+
+/// Checks that @p error is a runtime error of @p kind at @p location with @p message.
+void checkRuntimeErrorWithMessage(const RuntimeError& error, RuntimeErrorKind kind,
+                                  SourceLocation location, std::string_view message) {
+    checkRuntimeError(error, kind, location);
+    CHECK(std::string_view(error.what()) == message);
+}
+
+/// The RuntimeError raised by `function t(): <returnType>: return <expression>`.
+[[nodiscard]] RuntimeError runtimeErrorOfReturn(std::string_view returnType,
+                                                std::string_view expression) {
+    return runtimeErrorOfT("function t(): " + std::string(returnType) + ":\n    return " +
+                           std::string(expression) + "\n");
+}
+
+/// The value returned by `t()` in @p declarations (plus the trailing `main`), with the writes
+/// that the call made appended to @p writes.
+[[nodiscard]] std::shared_ptr<Object> resultOfT(std::string_view declarations,
+                                                std::vector<std::string>& writes) {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module = loadSource(context, withMain(declarations));
+    std::shared_ptr<Object> result = callNoArguments(context, *module, "t");
+    writes = output.writes();
+    return result;
+}
+
+/// The RuntimeError raised while loading @p source (module-level initialization), or no value.
+[[nodiscard]] std::optional<RuntimeError> loadRuntimeError(std::string_view source) {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    try {
+        [[maybe_unused]] const std::unique_ptr<Module> module = loadSource(context, source);
+    } catch (const RuntimeError& error) {
+        return error;
+    }
+    return std::nullopt;
+}
+
+/// Holds all but @p freeLevels of the evaluation depth of @p context; the guards release it.
+[[nodiscard]] std::vector<std::unique_ptr<EvaluationDepthGuard>>
+fillEvaluationDepthExcept(ExecutionContext& context, std::size_t freeLevels) {
+    REQUIRE(freeLevels <= ExecutionContext::kMaxEvalDepth);
+    std::vector<std::unique_ptr<EvaluationDepthGuard>> guards;
+    const std::size_t held = ExecutionContext::kMaxEvalDepth - freeLevels;
+    guards.reserve(held);
+    for (std::size_t depth = 0; depth < held; ++depth) {
+        guards.push_back(std::make_unique<EvaluationDepthGuard>(context, SourceLocation{1, 1}));
+    }
+    return guards;
+}
+
+/// @p text repeated @p count times.
+[[nodiscard]] std::string repeatedSource(std::string_view text, std::size_t count) {
+    std::string result;
+    for (std::size_t index = 0; index < count; ++index) {
+        result += text;
+    }
+    return result;
+}
+
+/// The plan 0004 section 9 `DBL_MAX` literal.
+[[nodiscard]] std::string dblMaxLiteral() {
+    return exactIntegralLiteral(std::numeric_limits<double>::max());
+}
+
+} // namespace
+
+TEST_CASE("T4-OP-PARSE-1 arithmetic precedence and associativity give the plan's values") {
+    CHECK(holdsInteger(integerResultOf("1 + 2 * 3"), 7));
+    CHECK(holdsInteger(integerResultOf("10 - 4 - 3"), 3));
+    CHECK(holdsInteger(integerResultOf("7 % 4 % 2"), 1));
+    CHECK(holdsInteger(integerResultOf("2 + 3 % 2"), 3));
+    CHECK(floatBits(floatOf("100 / 10 / 5")) == floatBits(2.0));
+    CHECK(floatBits(floatOf("20 - 6 / 3")) == floatBits(18.0));
+    CHECK(booleanOf("1 + 2 == 3"));
+    CHECK(holdsInteger(integerResultOf("2*3+4%3"), 7));
+}
+
+TEST_CASE("T4-OP-INT-1 Integer +, -, and * wrap modulo 2^64") {
+    const std::int64_t int64Min = std::numeric_limits<std::int64_t>::min();
+    const std::int64_t int64Max = std::numeric_limits<std::int64_t>::max();
+    const std::string min(kInt64Min);
+    const std::string max(kInt64Max);
+    CHECK(holdsInteger(integerResultOf(max + " + 1"), int64Min));
+    CHECK(holdsInteger(integerResultOf(min + " - 1"), int64Max));
+    CHECK(holdsInteger(integerResultOf("0 - " + min), int64Min));
+    CHECK(holdsInteger(integerResultOf(max + " * 2"), -2));
+    CHECK(holdsInteger(integerResultOf(min + " * -1"), int64Min));
+    CHECK(holdsInteger(integerResultOf("3 * -4"), -12));
+    CHECK(holdsInteger(integerResultOf("7 - 10"), -3));
+    CHECK(holdsInteger(integerResultOf(min + " + " + min), 0));
+    CHECK(holdsInteger(integerResultOf(max + " + " + max), -2));
+}
+
+TEST_CASE("T4-OP-LEX-2 T4-GRP-2 subtraction and negative literal operands evaluate (CH11)") {
+    CHECK(holdsInteger(integerResultOf("5 - -1"), 6));
+    CHECK(holdsInteger(integerResultOf("1+-1"), 0));
+    CHECK(holdsInteger(integerResultOf("2*-3"), -6));
+    CHECK(floatBits(floatOf("6/-2")) == floatBits(-3.0));
+    CHECK(holdsInteger(integerResultOf("7 % -3"), 1));
+    CHECK(floatBits(floatOf("1.5 - -0.5")) == floatBits(2.0));
+    CHECK(holdsInteger(integerResultOf("(1)-1"), 0));
+    std::vector<std::string> writes;
+    for (const std::string_view expression : {std::string_view{"a-1"}, std::string_view{"a -1"},
+                                              std::string_view{"(a)-1"},
+                                              std::string_view{"(a) -1"}}) {
+        INFO("expression: " << expression);
+        CHECK(holdsInteger(resultOfT("function t(): Integer:\n    let a: Integer = 5\n"
+                                     "    return " + std::string(expression) + "\n",
+                                     writes),
+                           4));
+    }
+    const std::string identity = "function f(a: Integer): Integer:\n    return a\n";
+    CHECK(holdsInteger(resultOfT(identity + "function t(): Integer:\n    return f(1)-1\n", writes),
+                       0));
+    CHECK(holdsInteger(resultOfT(identity + "function t(): Integer:\n    return f(1)-0\n", writes),
+                       1));
+}
+
+TEST_CASE("T4-OP-FLT-1 Float and mixed +, -, and * are IEEE-754 binary64 operations") {
+    CHECK(floatBits(floatOf("0.5 + 0.25")) == floatBits(0.75));
+    CHECK(floatBits(floatOf("1.5 * 2")) == floatBits(3.0));
+    CHECK(floatBits(floatOf("2 - 0.5")) == floatBits(1.5));
+    CHECK(floatBits(floatOf("1 + 0.5")) == floatBits(1.5));
+    CHECK(floatBits(floatOf("0.5 + 1")) == floatBits(1.5));
+    CHECK(floatBits(floatOf("0.1 + 0.2")) == floatBits(0.30000000000000004));
+    CHECK_FALSE(booleanOf("0.1 + 0.2 == 0.3"));
+    CHECK(booleanOf("0.1 + 0.2 == 0.30000000000000004"));
+    CHECK(floatBits(floatOf("9007199254740993 + 0.0")) == floatBits(9007199254740992.0));
+    SECTION("zero results are +0.0 with the sign bit clear") {
+        CHECK(floatBits(floatOf("0.0 * -1.0")) == 0U);
+        CHECK(floatBits(floatOf("-0.5 * 0.0")) == 0U);
+        CHECK(floatBits(floatOf("0.5 - 0.5")) == 0U);
+        CHECK(floatBits(floatOf("0 * -2.5")) == 0U);
+    }
+    SECTION("a product that underflows to zero is +0.0 without an error") {
+        const std::string tiny = shortestFixedLiteral(1e-200);
+        const std::string negativeTiny = shortestFixedLiteral(-1e-200);
+        CHECK(floatBits(floatOf(tiny + " * " + tiny)) == 0U);
+        CHECK(floatBits(floatOf(negativeTiny + " * " + tiny)) == 0U);
+    }
+}
+
+TEST_CASE("T4-OP-FLT-2 a non-finite result is NonFiniteResult at the operator") {
+    // `    return ` puts the expression at column 12; DBL_MAX is 311 bytes.
+    const std::string max = dblMaxLiteral();
+    REQUIRE(max.size() == 311);
+    struct NonFiniteCase {
+        std::string expression;
+        std::size_t column;
+    };
+    const std::vector<NonFiniteCase> cases{
+        {max + " + " + max, 324},
+        {max + " * 2", 324},
+        {"0 - " + max + " - " + max, 328},
+        {max + " / 0.5", 324},
+        {"2 * " + max, 14},
+    };
+    for (const NonFiniteCase& nonFinite : cases) {
+        INFO("operator column " << nonFinite.column);
+        checkRuntimeErrorWithMessage(runtimeErrorOfReturn("Float", nonFinite.expression),
+                                     RuntimeErrorKind::NonFiniteResult,
+                                     SourceLocation{2, nonFinite.column}, kNonFiniteMessage);
+    }
+}
+
+TEST_CASE("T4-OP-DIV-1 / always gives a Float") {
+    CHECK(floatBits(floatOf("7 / 2")) == floatBits(3.5));
+    CHECK(floatBits(floatOf("6 / 3")) == floatBits(2.0));
+    CHECK(floatBits(floatOf("-7 / 2")) == floatBits(-3.5));
+    CHECK(floatBits(floatOf("1 / 4")) == floatBits(0.25));
+    CHECK(floatBits(floatOf(std::string(kInt64Min) + " / -1")) ==
+          floatBits(9223372036854775808.0));
+    CHECK(floatBits(floatOf("9007199254740993 / 1")) == floatBits(9007199254740992.0));
+    CHECK(floatBits(floatOf("0 / 5")) == 0U);
+    CHECK(floatBits(floatOf("0 / -5")) == 0U);
+    CHECK(floatBits(floatOf("7.5 / 2.5")) == floatBits(3.0));
+}
+
+TEST_CASE("T4-OP-DIV-2 a zero divisor of / is DivisionByZero at the /") {
+    struct ZeroDivisorCase {
+        std::string_view expression;
+        std::size_t column;
+    };
+    const auto cases = std::to_array<ZeroDivisorCase>({
+        {"1 / 0", 14},
+        {"0 / 0", 14},
+        {"1.0 / 0.0", 16},
+        {"0.0 / 0.0", 16},
+        {"1 / 0.0", 14},
+        {"1.5 / 0", 16},
+    });
+    for (const ZeroDivisorCase& zeroDivisor : cases) {
+        INFO("expression: " << zeroDivisor.expression);
+        checkRuntimeErrorWithMessage(runtimeErrorOfReturn("Float", zeroDivisor.expression),
+                                     RuntimeErrorKind::DivisionByZero,
+                                     SourceLocation{2, zeroDivisor.column},
+                                     kDivisionByZeroMessage);
+    }
+    SECTION("1.5 / z with z holding round_float(-0.4)") {
+        checkRuntimeErrorWithMessage(runtimeErrorOfT("function t(): Float:\n"
+                                                     "    let z: Float = round_float(-0.4)\n"
+                                                     "    return 1.5 / z\n"),
+                                     RuntimeErrorKind::DivisionByZero, SourceLocation{3, 16},
+                                     kDivisionByZeroMessage);
+    }
+}
+
+TEST_CASE("T4-OP-MOD-1 % has the sign of the dividend") {
+    const std::int64_t int64Max = std::numeric_limits<std::int64_t>::max();
+    const std::string min(kInt64Min);
+    const std::string max(kInt64Max);
+    CHECK(holdsInteger(integerResultOf("-7 % 3"), -1));
+    CHECK(holdsInteger(integerResultOf("7 % -3"), 1));
+    CHECK(holdsInteger(integerResultOf("-7 % -3"), -1));
+    CHECK(holdsInteger(integerResultOf("7 % 3"), 1));
+    CHECK(holdsInteger(integerResultOf("0 % 5"), 0));
+    CHECK(holdsInteger(integerResultOf(min + " % -1"), 0));
+    CHECK(holdsInteger(integerResultOf(min + " % " + max), -1));
+    CHECK(holdsInteger(integerResultOf(max + " % " + min), int64Max));
+    CHECK(holdsInteger(integerResultOf("5 % -1"), 0));
+}
+
+TEST_CASE("T4-OP-MOD-2 a zero divisor of % is DivisionByZero at the %") {
+    for (const std::string_view expression : {std::string_view{"5 % 0"},
+                                              std::string_view{"0 % 0"}}) {
+        INFO("expression: " << expression);
+        checkRuntimeErrorWithMessage(runtimeErrorOfReturn("Integer", expression),
+                                     RuntimeErrorKind::DivisionByZero, SourceLocation{2, 14},
+                                     kDivisionByZeroMessage);
+    }
+}
+
+TEST_CASE("T4-OP-EQ-1 equality with arithmetic follows the runtime-class rule") {
+    CHECK(booleanOf("1 + 1 == 2"));
+    CHECK_FALSE(booleanOf("1 / 1 == 1"));
+    CHECK(booleanOf("1 / 1 == 1.0"));
+    CHECK_FALSE(booleanOf("1 + 0.0 == 1"));
+    CHECK(booleanOf("1 + 0.0 != 1"));
+}
+
+TEST_CASE("T4-OP-TYPE-2 a runtime-checked operand of the wrong class is OperandType") {
+    struct OperandCase {
+        std::string_view value;
+        std::string_view expression;
+        std::size_t column;
+    };
+    // Line 2 holds `o`; the expression is on line 3 at column 12.
+    const auto cases = std::to_array<OperandCase>({
+        {"\"a\"", "o + 1", 12},
+        {"\"a\"", "1 + o", 16},
+        {"1.5", "o % 2", 12},
+        {"1.5", "2 % o", 16},
+        {"true", "1 * o", 16},
+        {"\"a\"", "o - 1 - 1", 12},
+        {"\"a\"", "1 / o", 16},
+    });
+    for (const OperandCase& operandCase : cases) {
+        INFO("o = " << operandCase.value << "; " << operandCase.expression);
+        checkRuntimeErrorWithMessage(
+            runtimeErrorOfT("function t(): Object:\n    let o: Object = " +
+                            std::string(operandCase.value) + "\n    return " +
+                            std::string(operandCase.expression) + "\n"),
+            RuntimeErrorKind::OperandType, SourceLocation{3, operandCase.column},
+            kOperandTypeMessage);
+    }
+    SECTION("with o holding 1, o + 1 runs") {
+        std::vector<std::string> writes;
+        CHECK(holdsInteger(
+            resultOfT("function t(): Integer:\n    let o: Object = 1\n    return o + 1\n", writes),
+            2));
+    }
+    SECTION("in g() + h(), a failing left operand stops before h is evaluated") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function g(): Object:\n"   // 1
+                                         "    return \"a\"\n"        // 2
+                                         "function h(): Integer:\n"  // 3
+                                         "    echo(\"h\")\n"         // 4
+                                         "    return 1\n"            // 5
+                                         "function t(): Object:\n"   // 6
+                                         "    return g() + h()\n")); // 7
+        checkRuntimeErrorWithMessage(runtimeErrorOfCall(context, *module, "t"),
+                                     RuntimeErrorKind::OperandType, SourceLocation{7, 12},
+                                     kOperandTypeMessage);
+        CHECK(output.writes().empty());
+    }
+    SECTION("when g echoes and returns 1, stdout is gh") {
+        std::vector<std::string> writes;
+        CHECK(holdsInteger(resultOfT("function g(): Object:\n    echo(\"g\")\n    return 1\n"
+                                     "function h(): Integer:\n    echo(\"h\")\n    return 1\n"
+                                     "function t(): Object:\n    return g() + h()\n",
+                                     writes),
+                           2));
+        CHECK(writes == std::vector<std::string>{"g", "h"});
+    }
+}
+
+TEST_CASE("T4-OP-TYPE-3 Integer or Float results are checked at runtime against their target") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, withMain("function a(): Integer:\n"         // 1
+                                     "    let o: Object = 1.5\n"        // 2
+                                     "    let i: Integer = o + 1\n"     // 3
+                                     "    return i\n"                   // 4
+                                     "function b(): Float:\n"           // 5
+                                     "    let o: Object = 1\n"          // 6
+                                     "    let f: Float = o + 1\n"       // 7
+                                     "    return f\n"                   // 8
+                                     "function c(): Float:\n"           // 9
+                                     "    let o: Object = 1.5\n"        // 10
+                                     "    let f: Float = o + 1\n"       // 11
+                                     "    return f\n"                   // 12
+                                     "function d(): Integer:\n"         // 13
+                                     "    let o: Object = 2\n"          // 14
+                                     "    let i: Integer = 1 + 2\n"     // 15
+                                     "    let x: Integer = 7 % 2\n"     // 16
+                                     "    let j: Integer = o * 3\n"     // 17
+                                     "    return i + x + j\n"           // 18
+                                     "function e(): Float:\n"           // 19
+                                     "    let f: Float = 1 / 1\n"       // 20
+                                     "    return f\n"));                // 21
+    checkRuntimeError(runtimeErrorOfCall(context, *module, "a"), RuntimeErrorKind::AssignmentType,
+                      SourceLocation{3, 22});
+    checkRuntimeError(runtimeErrorOfCall(context, *module, "b"), RuntimeErrorKind::AssignmentType,
+                      SourceLocation{7, 20});
+    CHECK(floatBits(requireFloat(callNoArguments(context, *module, "c"))) == floatBits(2.5));
+    CHECK(holdsInteger(callNoArguments(context, *module, "d"), 10));
+    CHECK(floatBits(requireFloat(callNoArguments(context, *module, "e"))) == floatBits(1.0));
+}
+
+TEST_CASE("T4-OP-TYPE-4 T4-OP-TYPE-5 typeof of arithmetic; echo of a sum is ArgumentType") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, withMain("function e(): null:\n"          // 1
+                                     "    echo(typeof(1 + 1))\n"      // 2
+                                     "    echo(typeof(1 + 1.0))\n"    // 3
+                                     "    echo(typeof(1 / 1))\n"      // 4
+                                     "    echo(typeof(7 % 2))\n"      // 5
+                                     "function s(): null:\n"          // 6
+                                     "    echo(1 + 1)\n"));           // 7
+    [[maybe_unused]] const std::shared_ptr<Object> none = callNoArguments(context, *module, "e");
+    CHECK(output.writes() == std::vector<std::string>{"Integer", "Float", "Float", "Integer"});
+    checkRuntimeError(runtimeErrorOfCall(context, *module, "s"), RuntimeErrorKind::ArgumentType,
+                      SourceLocation{7, 10});
+}
+
+TEST_CASE("T4-OP-CTX-1 module-level arithmetic initializes; a module-level error stops loading") {
+    SECTION("const TAU: Float = 2.0 * 3.14159 and const N: Integer = 2 + 3 * 4") {
+        std::vector<std::string> writes;
+        const std::string constants = "const TAU: Float = 2.0 * 3.14159\n"
+                                      "const N: Integer = 2 + 3 * 4\n"
+                                      "const M: Integer = (2 + 3) * 4\n";
+        CHECK(floatBits(requireFloat(resultOfT(
+                  constants + "function t(): Float:\n    return TAU\n", writes))) ==
+              floatBits(2.0 * 3.14159));
+        CHECK(holdsInteger(resultOfT(constants + "function t(): Integer:\n    return N\n", writes),
+                           14));
+        CHECK(holdsInteger(resultOfT(constants + "function t(): Integer:\n    return M\n", writes),
+                           20));
+    }
+    SECTION("const X: Integer = 1 % 0 is DivisionByZero at the % during module initialization") {
+        const RuntimeError error = requireValue(loadRuntimeError(
+            "const X: Integer = 1 % 0\nfunction main():\n    echo(\"main\")\n"));
+        checkRuntimeErrorWithMessage(error, RuntimeErrorKind::DivisionByZero,
+                                     SourceLocation{1, 22}, kDivisionByZeroMessage);
+    }
+    SECTION("a module-level non-finite result stops loading at the operator") {
+        const std::string max = dblMaxLiteral();
+        const RuntimeError error = requireValue(loadRuntimeError(
+            "const M: Float = " + max + "\nconst D: Float = M * 2\n" +
+            std::string(kTrailingMain)));
+        checkRuntimeErrorWithMessage(error, RuntimeErrorKind::NonFiniteResult,
+                                     SourceLocation{2, 20}, kNonFiniteMessage);
+    }
+}
+
+TEST_CASE("T4-OP-CTX-2 operands are evaluated in source order (plan 0003 D5)") {
+    const std::string functions = "function f(): Integer:\n    echo(\"f\")\n    return 10\n"
+                                  "function g(): Integer:\n    echo(\"g\")\n    return 3\n"
+                                  "function h(): Integer:\n    echo(\"h\")\n    return 2\n";
+    SECTION("f() - g() - h() writes fgh") {
+        std::vector<std::string> writes;
+        CHECK(holdsInteger(
+            resultOfT(functions + "function t(): Integer:\n    return f() - g() - h()\n", writes),
+            5));
+        CHECK(writes == std::vector<std::string>{"f", "g", "h"});
+    }
+    SECTION("f() - (g() - h()) writes fgh") {
+        std::vector<std::string> writes;
+        CHECK(holdsInteger(resultOfT(functions +
+                                         "function t(): Integer:\n    return f() - (g() - h())\n",
+                                     writes),
+                           9));
+        CHECK(writes == std::vector<std::string>{"f", "g", "h"});
+    }
+    SECTION("in f() - o - h(), the failing inner subtraction stops before h is evaluated") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain(functions +                          // 1-9
+                                         "function t(): Object:\n"            // 10
+                                         "    let o: Object = \"a\"\n"        // 11
+                                         "    return f() - o - h()\n"));      // 12
+        checkRuntimeErrorWithMessage(runtimeErrorOfCall(context, *module, "t"),
+                                     RuntimeErrorKind::OperandType, SourceLocation{12, 18},
+                                     kOperandTypeMessage);
+        CHECK(output.writes() == std::vector<std::string>{"f"});
+    }
+}
+
+TEST_CASE("T4-OP-CTX-3 arithmetic in arguments and return values") {
+    CHECK(holdsInteger(integerResultOf("round(7 / 2)"), 4));
+    CHECK(holdsInteger(integerResultOf("40 + 2"), 42));
+    SECTION("a Float function returning 1 + 1 is ReturnType at the return") {
+        checkRuntimeError(runtimeErrorOfReturn("Float", "1 + 1"), RuntimeErrorKind::ReturnType,
+                          SourceLocation{2, 5});
+    }
+}
+
+TEST_CASE("T4-GRP-1 T4-GRP-3 groups with arithmetic evaluate to the value inside them") {
+    CHECK(holdsInteger(integerResultOf("(1 + 2) * 3"), 9));
+    CHECK(holdsInteger(integerResultOf("2 * (3 + 4)"), 14));
+    CHECK(holdsInteger(integerResultOf("10 - (4 - 3)"), 9));
+    CHECK(holdsInteger(integerResultOf("(10 - 4) - 3"), 3));
+    CHECK(floatBits(floatOf("(7 / 2) * 2")) == floatBits(7.0));
+    CHECK(booleanOf("(1 + 1) == 2"));
+    CHECK(holdsInteger(integerResultOf("round((7 / 2))"), 4));
+    std::vector<std::string> writes;
+    CHECK(holdsInteger(resultOfT("function f(x: Integer): Integer:\n    return x\n"
+                                 "function t(): Integer:\n    return f((1 + 2))\n",
+                                 writes),
+                       3));
+    CHECK(holdsInteger(resultOfT("function t(): Integer:\n"
+                                 "    let a: Integer = (2 + 3) * 4\n"
+                                 "    a = (a + 1) * 2\n"
+                                 "    return a\n",
+                                 writes),
+                       42));
+}
+
+TEST_CASE("Plan 0004 arithmetic BinaryExpr checks the left operand before evaluating the right") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    auto log = std::make_shared<std::vector<std::string>>();
+
+    SECTION("a String left operand is OperandType at it, and the right is never evaluated") {
+        const BinaryExpr add(BinaryOperator::Add, SourceLocation{2, 16},
+                             std::make_unique<StringLiteral>(SourceLocation{2, 12}, "a"),
+                             std::make_unique<RecordingNode>(log, "right", false));
+        const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, add));
+        checkRuntimeError(error, RuntimeErrorKind::OperandType, SourceLocation{2, 12});
+        CHECK(log->empty());
+    }
+    SECTION("a failing left operand propagates, and the right is never evaluated") {
+        const BinaryExpr subtract(BinaryOperator::Subtract, SourceLocation{},
+                                  std::make_unique<RecordingNode>(log, "left", true),
+                                  std::make_unique<RecordingNode>(log, "right", false));
+        const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, subtract));
+        CHECK(error.kind() == RuntimeErrorKind::ArgumentType);
+        CHECK(*log == std::vector<std::string>{"left"});
+    }
+    SECTION("a String right operand is OperandType at it, after both are evaluated") {
+        const BinaryExpr multiply(BinaryOperator::Multiply, SourceLocation{2, 14},
+                                  std::make_unique<RecordingNode>(log, "left", false),
+                                  std::make_unique<StringLiteral>(SourceLocation{2, 16}, "b"));
+        const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, multiply));
+        checkRuntimeError(error, RuntimeErrorKind::OperandType, SourceLocation{2, 16});
+        CHECK(*log == std::vector<std::string>{"left"});
+    }
+    SECTION("each evaluation evaluates both operands once and creates a new Integer") {
+        const BinaryExpr add(BinaryOperator::Add, SourceLocation{},
+                             std::make_unique<RecordingNode>(log, "left", false),
+                             std::make_unique<RecordingNode>(log, "right", false));
+        const Completion first = add.evaluate(context, environment);
+        const Completion second = add.evaluate(context, environment);
+        CHECK(first.kind == CompletionKind::Normal);
+        CHECK(holdsInteger(first.value, 2));
+        CHECK(holdsInteger(second.value, 2));
+        CHECK(first.value != second.value);
+        CHECK(*log == std::vector<std::string>{"left", "right", "left", "right"});
+    }
+    SECTION("Divide gives a Float; zero divisors of Divide and Remainder are at the operator") {
+        const BinaryExpr divide(BinaryOperator::Divide, SourceLocation{3, 7},
+                                makeIntegerLiteral(7, SourceLocation{3, 5}),
+                                makeIntegerLiteral(2, SourceLocation{3, 9}));
+        const Completion quotient = divide.evaluate(context, environment);
+        CHECK(floatBits(requireFloat(quotient.value)) == floatBits(3.5));
+
+        const BinaryExpr byZero(BinaryOperator::Divide, SourceLocation{3, 7},
+                                makeIntegerLiteral(7, SourceLocation{3, 5}),
+                                makeIntegerLiteral(0, SourceLocation{3, 9}));
+        checkRuntimeErrorWithMessage(requireValue(runtimeErrorFrom(context, environment, byZero)),
+                                     RuntimeErrorKind::DivisionByZero, SourceLocation{3, 7},
+                                     kDivisionByZeroMessage);
+        const BinaryExpr remainder(BinaryOperator::Remainder, SourceLocation{3, 7},
+                                   makeIntegerLiteral(7, SourceLocation{3, 5}),
+                                   makeIntegerLiteral(0, SourceLocation{3, 9}));
+        checkRuntimeErrorWithMessage(
+            requireValue(runtimeErrorFrom(context, environment, remainder)),
+            RuntimeErrorKind::DivisionByZero, SourceLocation{3, 7}, kDivisionByZeroMessage);
+    }
+    SECTION("a Float operand of Remainder is OperandType at it") {
+        const BinaryExpr remainder(BinaryOperator::Remainder, SourceLocation{3, 9},
+                                   std::make_unique<FloatLiteral>(SourceLocation{3, 5}, 7.5),
+                                   std::make_unique<RecordingNode>(log, "right", false));
+        checkRuntimeError(requireValue(runtimeErrorFrom(context, environment, remainder)),
+                          RuntimeErrorKind::OperandType, SourceLocation{3, 5});
+        CHECK(log->empty());
+    }
+    SECTION("a null environment is an InternalError") {
+        const BinaryExpr add(BinaryOperator::Add, SourceLocation{}, makeIntegerLiteral(1),
+                             makeIntegerLiteral(2));
+        CHECK_THROWS_AS(evaluateAndDiscard(context, nullptr, add), InternalError);
+    }
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("Plan 0004 arithmetic BinaryExpr is bounded by the evaluation-depth guard") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    const std::vector<std::unique_ptr<EvaluationDepthGuard>> guards = fillEvaluationDepth(context);
+    auto log = std::make_shared<std::vector<std::string>>();
+    const BinaryExpr add(BinaryOperator::Add, SourceLocation{4, 9},
+                         std::make_unique<RecordingNode>(log, "left", false),
+                         std::make_unique<RecordingNode>(log, "right", false));
+    const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, add));
+    checkRuntimeError(error, RuntimeErrorKind::EvaluationDepthExceeded, SourceLocation{});
+    CHECK(log->empty());
+    CHECK(context.evaluationDepth() == ExecutionContext::kMaxEvalDepth);
+}
+
+TEST_CASE("Plan 0004 section 4.8.7 the deepest accepted arithmetic inputs bound the evaluator") {
+    // Only 256 + kOverhead evaluation levels are left free, so evaluating the deepest accepted
+    // input proves that the evaluator recurses at most 256 levels plus a small constant.
+    constexpr std::size_t kOverhead = 16;
+    const std::string identity = "function f(x: Integer): Integer:\n    return x\n";
+    SECTION("T4-OP-N-4: f(f(f(x + 100 x 1) + 100 x 1) + 52 x 1) is 252") {
+        std::string argument = "x";
+        for (const std::size_t length : {std::size_t{100}, std::size_t{100}, std::size_t{52}}) {
+            argument = "f(" + argument + repeatedSource(" + 1", length) + ")";
+        }
+        const CapturingOutput deepOutput;
+        ExecutionContext boundedContext(deepOutput.writer());
+        const std::unique_ptr<Module> module = loadSource(
+            boundedContext, withMain(identity + "function t(): Integer:\n    let x: Integer = 0\n"
+                                                "    return " + argument + "\n"));
+        const std::vector<std::unique_ptr<EvaluationDepthGuard>> held =
+            fillEvaluationDepthExcept(boundedContext, 256 + kOverhead);
+        CHECK(holdsInteger(callNoArguments(boundedContext, *module, "t"), 252));
+    }
+    SECTION("T4-GRP-N-3: (200 calls + 54 x 1) and (200 calls) + 54 x 1 are 54") {
+        std::string calls = "a";
+        for (std::size_t depth = 0; depth < 200; ++depth) {
+            calls = "f(" + calls + ")";
+        }
+        for (const std::string& expression : {"(" + calls + repeatedSource(" + 1", 54) + ")",
+                                              "(" + calls + ")" + repeatedSource(" + 1", 54)}) {
+            const CapturingOutput deepOutput;
+            ExecutionContext boundedContext(deepOutput.writer());
+            const std::unique_ptr<Module> module = loadSource(
+                boundedContext, withMain(identity + "function t(): Integer:\n"
+                                                    "    let a: Integer = 0\n"
+                                                    "    return " + expression + "\n"));
+            const std::vector<std::unique_ptr<EvaluationDepthGuard>> held =
+                fillEvaluationDepthExcept(boundedContext, 256 + kOverhead);
+            CHECK(holdsInteger(callNoArguments(boundedContext, *module, "t"), 54));
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 14: evaluation of `**` (sections 4.8.3, 4.8.5, 4.8.6, 4.8.7, 5.4, 6.2, 6.3;
+// P2-T6 parts). `Integer ** Integer` is an `Integer` (wrapping modulo 2^64) for an exponent of at
+// least 0 and a `Float` for a negative exponent; `**` with a `Float` operand is a `Float`.
+// `Float` results are compared bit-exactly (every zero is `+0.0`), and only exact `std::pow`
+// cases are pinned (section 4.8.5 "Accuracy"); `2 ** 0.5` is checked within one ulp. Operands
+// are evaluated in source order; DivisionByZero and NonFiniteResult are raised at the `**`. The
+// build-asan run of these cases is the UBSan check.
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("T4-OP-PARSE-1 T4-OP-PARSE-3 ** precedence, associativity, and grouping give values") {
+    CHECK(holdsInteger(integerResultOf("2 * 3 ** 2"), 18));
+    CHECK(holdsInteger(integerResultOf("2 ** 3 ** 2"), 512));
+    CHECK(holdsInteger(integerResultOf("2**3**2"), 512));
+    CHECK(holdsInteger(integerResultOf("2 ** 3 * 2"), 16));
+    CHECK(holdsInteger(integerResultOf("1 + 2 ** 3"), 9));
+    CHECK(holdsInteger(integerResultOf("0 - 2 ** 2"), -4));
+    CHECK(holdsInteger(integerResultOf("0 - (2 ** 2)"), -4));
+    CHECK(holdsInteger(integerResultOf("(-2) ** 2"), 4));
+    CHECK(holdsInteger(integerResultOf("((-2)) ** 2"), 4));
+    CHECK(booleanOf("(-2) ** 2 == 4"));
+    std::vector<std::string> writes;
+    CHECK(holdsInteger(resultOfT("function t(): Integer:\n    let b: Integer = -2\n"
+                                 "    return b ** 2\n",
+                                 writes),
+                       4));
+    CHECK(holdsInteger(resultOfT("function t(): Integer:\n    let x: Integer = 2\n"
+                                 "    return x ** (-2) ** 2\n",
+                                 writes),
+                       16));
+    CHECK(floatBits(requireFloat(resultOfT("function t(): Float:\n    let x: Integer = 2\n"
+                                           "    return x ** (0 - 2 ** 2)\n",
+                                           writes))) == floatBits(0.0625));
+}
+
+TEST_CASE("T4-OP-POW-1 Integer ** Integer with an exponent of at least 0 wraps modulo 2^64") {
+    const std::int64_t int64Min = std::numeric_limits<std::int64_t>::min();
+    const std::string min(kInt64Min);
+    const std::string max(kInt64Max);
+    CHECK(holdsInteger(integerResultOf("0 ** 0"), 1));
+    CHECK(holdsInteger(integerResultOf("2 ** 10"), 1024));
+    CHECK(holdsInteger(integerResultOf("2 ** 62"), 4611686018427387904));
+    CHECK(holdsInteger(integerResultOf("2 ** 63"), int64Min));
+    CHECK(holdsInteger(integerResultOf("2 ** 64"), 0));
+    CHECK(holdsInteger(integerResultOf("3 ** 2"), 9));
+    CHECK(holdsInteger(integerResultOf("0 ** 5"), 0));
+    CHECK(holdsInteger(integerResultOf("(-3) ** 3"), -27));
+    CHECK(holdsInteger(integerResultOf("1 ** " + max), 1));
+    CHECK(holdsInteger(integerResultOf("2 ** " + max), 0));
+    CHECK(holdsInteger(integerResultOf("(" + min + ") ** 1"), int64Min));
+    std::vector<std::string> writes;
+    const std::string minusTwo = "function t(): Integer:\n    let b: Integer = -2\n";
+    CHECK(holdsInteger(resultOfT(minusTwo + "    return b ** 63\n", writes), int64Min));
+    CHECK(holdsInteger(resultOfT(minusTwo + "    return b ** 3\n", writes), -8));
+    CHECK(holdsInteger(resultOfT("function t(): Integer:\n    let b: Integer = -1\n"
+                                 "    return b ** " + max + "\n",
+                                 writes),
+                       -1));
+}
+
+TEST_CASE("T4-OP-POW-2 Integer ** negative Integer is a Float") {
+    const std::string min(kInt64Min);
+    CHECK(floatBits(floatOf("2 ** -3")) == floatBits(0.125));
+    CHECK(floatBits(floatOf("4 ** -2")) == floatBits(0.0625));
+    CHECK(floatBits(floatOf("2 ** -1074")) ==
+          floatBits(std::numeric_limits<double>::denorm_min()));
+    CHECK(floatBits(floatOf("2 ** -1100")) == 0U);
+    CHECK(floatBits(floatOf("2 ** " + min)) == 0U);
+    CHECK(floatBits(floatOf("1 ** " + min)) == floatBits(1.0));
+    CHECK(floatBits(floatOf("1 ** -1")) == floatBits(1.0));
+    std::vector<std::string> writes;
+    CHECK(floatBits(requireFloat(resultOfT("function t(): Float:\n    let b: Integer = -2\n"
+                                           "    return b ** -3\n",
+                                           writes))) == floatBits(-0.125));
+    const std::string minusOne = "function t(): Float:\n    let b: Integer = -1\n";
+    CHECK(floatBits(requireFloat(resultOfT(minusOne + "    return b ** -9223372036854775807\n",
+                                           writes))) == floatBits(-1.0));
+    CHECK(floatBits(requireFloat(resultOfT(minusOne + "    return b ** -2\n", writes))) ==
+          floatBits(1.0));
+    CHECK(floatBits(requireFloat(resultOfT(minusOne + "    return b ** " + min + "\n",
+                                           writes))) == floatBits(1.0));
+}
+
+TEST_CASE("T4-OP-POW-3 a zero base with a negative exponent is DivisionByZero at the **") {
+    struct ZeroBaseCase {
+        std::string expression;
+        std::size_t column;
+    };
+    const std::vector<ZeroBaseCase> cases{
+        {"0 ** -1", 14},
+        {"0 ** " + std::string(kInt64Min), 14},
+        {"0.0 ** -1", 16},
+        {"0 ** -1.5", 14},
+        {"0.0 ** -0.5", 16},
+    };
+    for (const ZeroBaseCase& zeroBase : cases) {
+        INFO("expression: " << zeroBase.expression);
+        checkRuntimeErrorWithMessage(runtimeErrorOfReturn("Float", zeroBase.expression),
+                                     RuntimeErrorKind::DivisionByZero,
+                                     SourceLocation{2, zeroBase.column}, kDivisionByZeroMessage);
+    }
+    SECTION("a zero base held in a name") {
+        checkRuntimeErrorWithMessage(runtimeErrorOfT("function t(): Float:\n"
+                                                     "    let z: Integer = 0\n"
+                                                     "    return z ** -2\n"),
+                                     RuntimeErrorKind::DivisionByZero, SourceLocation{3, 14},
+                                     kDivisionByZeroMessage);
+    }
+}
+
+TEST_CASE("T4-OP-POW-4 ** with a Float operand is a Float") {
+    CHECK(floatBits(floatOf("2.0 ** 3")) == floatBits(8.0));
+    CHECK(floatBits(floatOf("2 ** 2.0")) == floatBits(4.0));
+    CHECK(floatBits(floatOf("4.0 ** 0.5")) == floatBits(2.0));
+    CHECK(floatBits(floatOf("9.0 ** 0.5")) == floatBits(3.0));
+    CHECK(floatBits(floatOf("2.0 ** -1")) == floatBits(0.5));
+    CHECK(floatBits(floatOf("0.0 ** 0.0")) == floatBits(1.0));
+    CHECK(floatBits(floatOf("0.0 ** 0")) == floatBits(1.0));
+    CHECK(floatBits(floatOf("0.0 ** 2")) == 0U);
+    CHECK(floatBits(floatOf("0.0 ** 0.5")) == 0U);
+    CHECK(floatBits(floatOf("(-2.0) ** 2")) == floatBits(4.0));
+    SECTION("2 ** 0.5 is finite and within one ulp of the square root of 2") {
+        const double root = floatOf("2 ** 0.5");
+        const double expected = std::sqrt(2.0);
+        CHECK(std::isfinite(root));
+        const double ulp = std::nextafter(expected, 2.0) - expected;
+        CHECK(std::abs(root - expected) <= ulp);
+    }
+    SECTION("names holding -8.0 and -1.0") {
+        std::vector<std::string> writes;
+        CHECK(floatBits(requireFloat(resultOfT("function t(): Float:\n    let b: Float = -8.0\n"
+                                               "    return b ** 3.0\n",
+                                               writes))) == floatBits(-512.0));
+        CHECK(floatBits(requireFloat(resultOfT("function t(): Float:\n    let b: Float = -1.0\n"
+                                               "    return b ** 9223372036854775807\n",
+                                               writes))) == floatBits(1.0));
+    }
+}
+
+TEST_CASE("T4-OP-POW-5 T4-GRP-1 a non-finite ** is NonFiniteResult at the **") {
+    const std::string max = dblMaxLiteral();
+    REQUIRE(max.size() == 311);
+    struct NonFiniteCase {
+        std::string expression;
+        std::size_t column;
+    };
+    const std::vector<NonFiniteCase> cases{
+        {"10.0 ** 309", 17},
+        {max + " ** 2", 324},
+        {"2.0 ** 1024", 16},
+        {"0.5 ** -1100.0", 16},
+        {"(-8.0) ** 0.5", 19},
+    };
+    for (const NonFiniteCase& nonFinite : cases) {
+        INFO("operator column " << nonFinite.column);
+        checkRuntimeErrorWithMessage(runtimeErrorOfReturn("Float", nonFinite.expression),
+                                     RuntimeErrorKind::NonFiniteResult,
+                                     SourceLocation{2, nonFinite.column}, kNonFiniteMessage);
+    }
+    SECTION("b ** 0.5 and (b) ** 0.5 with b holding -8.0") {
+        const std::string prefix = "function t(): Float:\n    let b: Float = -8.0\n";
+        checkRuntimeErrorWithMessage(runtimeErrorOfT(prefix + "    return b ** 0.5\n"),
+                                     RuntimeErrorKind::NonFiniteResult, SourceLocation{3, 14},
+                                     kNonFiniteMessage);
+        checkRuntimeErrorWithMessage(runtimeErrorOfT(prefix + "    return (b) ** 0.5\n"),
+                                     RuntimeErrorKind::NonFiniteResult, SourceLocation{3, 16},
+                                     kNonFiniteMessage);
+    }
+}
+
+TEST_CASE("T4-OP-TYPE-3 ** results are checked at runtime against their target") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, withMain("function a(): Integer:\n"         // 1
+                                     "    let i: Integer = 2 ** -1\n"   // 2
+                                     "    return i\n"                   // 3
+                                     "function b(): Integer:\n"         // 4
+                                     "    let i: Integer = 2 ** 3\n"    // 5
+                                     "    return i\n"                   // 6
+                                     "function c(): Object:\n"          // 7
+                                     "    let n: Integer = 3\n"         // 8
+                                     "    let o: Object = 2 ** n\n"     // 9
+                                     "    return o\n"                   // 10
+                                     "function d(): Float:\n"           // 11
+                                     "    let f: Float = 2 ** 3\n"      // 12
+                                     "    return f\n"                   // 13
+                                     "function e(): Float:\n"           // 14
+                                     "    let f: Float = 2 ** -1\n"     // 15
+                                     "    return f\n"                   // 16
+                                     "function g(): Integer:\n"         // 17
+                                     "    return 2 ** -1\n"));          // 18
+    checkRuntimeError(runtimeErrorOfCall(context, *module, "a"), RuntimeErrorKind::AssignmentType,
+                      SourceLocation{2, 22});
+    CHECK(holdsInteger(callNoArguments(context, *module, "b"), 8));
+    CHECK(holdsInteger(callNoArguments(context, *module, "c"), 8));
+    checkRuntimeError(runtimeErrorOfCall(context, *module, "d"), RuntimeErrorKind::AssignmentType,
+                      SourceLocation{12, 20});
+    CHECK(floatBits(requireFloat(callNoArguments(context, *module, "e"))) == floatBits(0.5));
+    checkRuntimeError(runtimeErrorOfCall(context, *module, "g"), RuntimeErrorKind::ReturnType,
+                      SourceLocation{18, 5});
+}
+
+TEST_CASE("T4-OP-TYPE-4 typeof of ** depends on the exponent's sign and the operand classes") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, withMain("function e(): null:\n"
+                                     "    echo(typeof(2 ** 2))\n"
+                                     "    echo(typeof(2 ** -1))\n"
+                                     "    echo(typeof(1 ** -1))\n"
+                                     "    echo(typeof(2.0 ** 2))\n"
+                                     "    echo(typeof(2 ** 0.5))\n"));
+    [[maybe_unused]] const std::shared_ptr<Object> none = callNoArguments(context, *module, "e");
+    CHECK(output.writes() ==
+          std::vector<std::string>{"Integer", "Float", "Float", "Float", "Float"});
+}
+
+TEST_CASE("T4-OP-CTX-2 ** operands are evaluated in source order (plan 0003 D5)") {
+    const std::string functions = "function f(): Integer:\n    echo(\"f\")\n    return 2\n"
+                                  "function g(): Integer:\n    echo(\"g\")\n    return 3\n"
+                                  "function h(): Integer:\n    echo(\"h\")\n    return 2\n";
+    SECTION("f() ** g() ** h() writes fgh") {
+        std::vector<std::string> writes;
+        CHECK(holdsInteger(
+            resultOfT(functions + "function t(): Integer:\n    return f() ** g() ** h()\n",
+                      writes),
+            512));
+        CHECK(writes == std::vector<std::string>{"f", "g", "h"});
+    }
+    SECTION("(f() ** g()) ** h() writes fgh") {
+        std::vector<std::string> writes;
+        CHECK(holdsInteger(resultOfT(functions +
+                                         "function t(): Integer:\n    return (f() ** g()) ** h()\n",
+                                     writes),
+                           64));
+        CHECK(writes == std::vector<std::string>{"f", "g", "h"});
+    }
+    SECTION("in f() ** o ** h(), the failing inner base stops before h is evaluated") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain(functions +                          // 1-9
+                                         "function t(): Object:\n"            // 10
+                                         "    let o: Object = \"a\"\n"        // 11
+                                         "    return f() ** o ** h()\n"));    // 12
+        checkRuntimeErrorWithMessage(runtimeErrorOfCall(context, *module, "t"),
+                                     RuntimeErrorKind::OperandType, SourceLocation{12, 19},
+                                     kOperandTypeMessage);
+        CHECK(output.writes() == std::vector<std::string>{"f"});
+    }
+    SECTION("in o ** f(), a failing base stops before f is evaluated") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain(functions +                          // 1-9
+                                         "function t(): Object:\n"            // 10
+                                         "    let o: Object = true\n"         // 11
+                                         "    return o ** f()\n"));           // 12
+        checkRuntimeErrorWithMessage(runtimeErrorOfCall(context, *module, "t"),
+                                     RuntimeErrorKind::OperandType, SourceLocation{12, 12},
+                                     kOperandTypeMessage);
+        CHECK(output.writes().empty());
+    }
+}
+
+TEST_CASE("T4-GRP-1 groups with ** evaluate to the value inside them") {
+    CHECK(holdsInteger(integerResultOf("(2 ** 3) ** 2"), 64));
+    CHECK(holdsInteger(integerResultOf("(-2) ** 3"), -8));
+    CHECK(holdsInteger(integerResultOf("0 - (2 ** 2)"), -4));
+    CHECK(holdsInteger(integerResultOf("(1 + 1) ** (1 + 2)"), 8));
+    CHECK(floatBits(floatOf("(-2.0) ** 2")) == floatBits(4.0));
+    CHECK(floatBits(floatOf("(7 / 2) ** 2")) == floatBits(12.25));
+}
+
+TEST_CASE("Plan 0004 Power BinaryExpr checks the left operand before evaluating the right") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    auto log = std::make_shared<std::vector<std::string>>();
+
+    SECTION("a String base is OperandType at it, and the exponent is never evaluated") {
+        const BinaryExpr power(BinaryOperator::Power, SourceLocation{2, 16},
+                               std::make_unique<StringLiteral>(SourceLocation{2, 12}, "a"),
+                               std::make_unique<RecordingNode>(log, "right", false));
+        checkRuntimeErrorWithMessage(requireValue(runtimeErrorFrom(context, environment, power)),
+                                     RuntimeErrorKind::OperandType, SourceLocation{2, 12},
+                                     kOperandTypeMessage);
+        CHECK(log->empty());
+    }
+    SECTION("a Boolean exponent is OperandType at it, after the base is evaluated") {
+        const BinaryExpr power(BinaryOperator::Power, SourceLocation{2, 14},
+                               std::make_unique<RecordingNode>(log, "left", false),
+                               std::make_unique<BooleanLiteral>(SourceLocation{2, 17}, true));
+        checkRuntimeError(requireValue(runtimeErrorFrom(context, environment, power)),
+                          RuntimeErrorKind::OperandType, SourceLocation{2, 17});
+        CHECK(*log == std::vector<std::string>{"left"});
+    }
+    SECTION("each evaluation evaluates both operands once and creates a new Integer") {
+        const BinaryExpr power(BinaryOperator::Power, SourceLocation{},
+                               std::make_unique<RecordingNode>(log, "left", false),
+                               std::make_unique<RecordingNode>(log, "right", false));
+        const Completion first = power.evaluate(context, environment);
+        const Completion second = power.evaluate(context, environment);
+        CHECK(first.kind == CompletionKind::Normal);
+        CHECK(holdsInteger(first.value, 1));
+        CHECK(holdsInteger(second.value, 1));
+        CHECK(first.value != second.value);
+        CHECK(*log == std::vector<std::string>{"left", "right", "left", "right"});
+    }
+    SECTION("a negative Integer exponent gives a Float; a zero base fails at the operator") {
+        const BinaryExpr power(BinaryOperator::Power, SourceLocation{3, 7},
+                               makeIntegerLiteral(2, SourceLocation{3, 5}),
+                               makeIntegerLiteral(-3, SourceLocation{3, 10}));
+        const Completion result = power.evaluate(context, environment);
+        CHECK(floatBits(requireFloat(result.value)) == floatBits(0.125));
+        const BinaryExpr zeroBase(BinaryOperator::Power, SourceLocation{3, 7},
+                                  makeIntegerLiteral(0, SourceLocation{3, 5}),
+                                  makeIntegerLiteral(-1, SourceLocation{3, 10}));
+        checkRuntimeErrorWithMessage(
+            requireValue(runtimeErrorFrom(context, environment, zeroBase)),
+            RuntimeErrorKind::DivisionByZero, SourceLocation{3, 7}, kDivisionByZeroMessage);
+    }
+    SECTION("a Float base gives a Float") {
+        const BinaryExpr power(BinaryOperator::Power, SourceLocation{3, 9},
+                               std::make_unique<FloatLiteral>(SourceLocation{3, 5}, 2.0),
+                               makeIntegerLiteral(3, SourceLocation{3, 12}));
+        const Completion result = power.evaluate(context, environment);
+        CHECK(floatBits(requireFloat(result.value)) == floatBits(8.0));
+    }
+    SECTION("a null environment is an InternalError") {
+        const BinaryExpr power(BinaryOperator::Power, SourceLocation{}, makeIntegerLiteral(2),
+                               makeIntegerLiteral(3));
+        CHECK_THROWS_AS(evaluateAndDiscard(context, nullptr, power), InternalError);
+    }
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("Plan 0004 section 4.8.7 the deepest accepted ** chain bounds the evaluator") {
+    // Only 256 + kOverhead evaluation levels are left free; a right-nested chain of 255 `**`
+    // has height 255.
+    constexpr std::size_t kOverhead = 16;
+    const CapturingOutput deepOutput;
+    ExecutionContext boundedContext(deepOutput.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(boundedContext, withMain("function t(): Integer:\n    return 2" +
+                                            repeatedSource(" ** 1", 255) + "\n"));
+    const std::vector<std::unique_ptr<EvaluationDepthGuard>> held =
+        fillEvaluationDepthExcept(boundedContext, 256 + kOverhead);
+    CHECK(holdsInteger(callNoArguments(boundedContext, *module, "t"), 2));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 15: evaluation of unary minus (sections 4.6, 4.8.3, 4.8.6, 4.8.7, 4.8.9, 5.4,
+// 6.2, 6.3; P2-T6 parts). The result has the operand's class: an `Integer` is negated modulo 2^64
+// (`INT64_MIN` negates to itself), and a `Float` has its sign flipped through the `Float`
+// factory, so a zero result is `+0.0`. `Float` results are compared bit-exactly. A runtime-checked
+// operand of the wrong class is OperandType at the operand's first byte with the message `operand
+// type does not match operator`. The build-asan run of these cases is the UBSan check.
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// `function t(): <returnType>:` with `x` holding 5 and `y` holding 3, returning @p expression.
+[[nodiscard]] std::string negationProgram(std::string_view returnType,
+                                          std::string_view expression) {
+    return "function t(): " + std::string(returnType) +
+           ":\n    let x: Integer = 5\n    let y: Integer = 3\n    return " +
+           std::string(expression) + "\n";
+}
+
+/// An expression under test and its expected Integer value.
+struct NegationIntegerCase {
+    std::string_view expression;
+    std::int64_t expected;
+};
+
+} // namespace
+
+TEST_CASE("T4-NEG-1 unary minus values") {
+    SECTION("Integer results with x holding 5 and y holding 3") {
+        const auto cases = std::to_array<NegationIntegerCase>({
+            {"-x", -5},
+            {"0 - -x", 5},
+            {"-(2 ** 2)", -4},
+            {"-(1 + 2) * 3", -9},
+            {"- -x", 5},
+            {"- - -x", -5},
+            {"-(-5)", 5},
+            {"-(0)", 0},
+            {"10 + -x", 5},
+            {"-x * y", -15},
+            {"-x + y", -2},
+            {"-x % y", -2},
+            {"-a(1)", -1},
+        });
+        for (const NegationIntegerCase& negation : cases) {
+            INFO("expression: " << negation.expression);
+            std::vector<std::string> writes;
+            CHECK(holdsInteger(resultOfT("function a(v: Integer): Integer:\n    return v\n" +
+                                             negationProgram("Integer", negation.expression),
+                                         writes),
+                               negation.expected));
+        }
+    }
+    SECTION("Float results") {
+        CHECK(floatBits(floatOf("-(1.5)")) == floatBits(-1.5));
+        CHECK(floatBits(floatOf("-(-1.5)")) == floatBits(1.5));
+        CHECK(floatBits(floatOf("2 ** - (1 + 1)")) == floatBits(0.25));
+        std::vector<std::string> writes;
+        CHECK(floatBits(requireFloat(resultOfT("function t(): Float:\n    let x: Integer = 3\n"
+                                               "    return 2 ** -x\n",
+                                               writes))) == floatBits(0.125));
+    }
+    SECTION("-f(1) and -round(1.5) negate the call's result") {
+        std::vector<std::string> writes;
+        CHECK(holdsInteger(resultOfT("function f(v: Integer): Integer:\n    return v\n"
+                                     "function t(): Integer:\n    return -f(1)\n",
+                                     writes),
+                           -1));
+        CHECK(holdsInteger(integerResultOf("-round(1.5)"), -2));
+    }
+}
+
+TEST_CASE("T4-NEG-2 INT64_MIN and the Float extremes negate without overflow") {
+    const std::int64_t int64Min = std::numeric_limits<std::int64_t>::min();
+    const std::string min(kInt64Min);
+    const std::string max(kInt64Max);
+    std::vector<std::string> writes;
+    const std::string holdingMin = "    let m: Integer = " + min + "\n";
+    CHECK(holdsInteger(resultOfT("function t(): Integer:\n" + holdingMin + "    return -m\n",
+                                 writes),
+                       int64Min));
+    CHECK(requireBoolean(resultOfT("function t(): Boolean:\n" + holdingMin +
+                                       "    return -m == m\n",
+                                   writes)));
+    CHECK(holdsInteger(integerResultOf("-(" + min + ")"), int64Min));
+    CHECK(holdsInteger(integerResultOf("-(" + max + ")"), -9223372036854775807));
+    SECTION("DBL_MAX and the smallest subnormal, bit-exact") {
+        const double dblMax = std::numeric_limits<double>::max();
+        const double smallest = std::numeric_limits<double>::denorm_min();
+        CHECK(floatBits(requireFloat(resultOfT("function t(): Float:\n    let d: Float = " +
+                                                   dblMaxLiteral() + "\n    return -d\n",
+                                               writes))) == floatBits(-dblMax));
+        CHECK(floatBits(requireFloat(resultOfT("function t(): Float:\n    let d: Float = -" +
+                                                   dblMaxLiteral() + "\n    return -d\n",
+                                               writes))) == floatBits(dblMax));
+        CHECK(floatBits(requireFloat(resultOfT("function t(): Float:\n    let s: Float = " +
+                                                   shortestFixedLiteral(smallest) +
+                                                   "\n    return -s\n",
+                                               writes))) == floatBits(-smallest));
+    }
+}
+
+TEST_CASE("T4-NEG-3 unary minus never produces a negative zero") {
+    CHECK(floatBits(floatOf("-(0.0)")) == 0U);
+    CHECK(floatBits(floatOf("- -(0.0)")) == 0U);
+    CHECK(floatBits(floatOf("- 0.0")) == 0U);
+    CHECK(floatBits(floatOf("-(round_float(-0.4))")) == 0U);
+    std::vector<std::string> writes;
+    CHECK(floatBits(requireFloat(resultOfT("function t(): Float:\n    let z: Float = 0.0\n"
+                                           "    return -z\n",
+                                           writes))) == 0U);
+    CHECK(booleanOf("-(0.0) == 0.0"));
+    CHECK(holdsInteger(integerResultOf("-(0)"), 0));
+}
+
+TEST_CASE("T4-NEG-5 runtime operand checks and results of unary minus") {
+    SECTION("with o holding \"a\" or true, -o is OperandType at o") {
+        for (const std::string_view value : {std::string_view{"\"a\""}, std::string_view{"true"}}) {
+            INFO("o = " << value);
+            checkRuntimeErrorWithMessage(
+                runtimeErrorOfT("function t(): Object:\n    let o: Object = " + std::string(value) +
+                                "\n    return -o\n"),
+                RuntimeErrorKind::OperandType, SourceLocation{3, 13}, kOperandTypeMessage);
+        }
+    }
+    SECTION("with o holding 2 or 1.5, -o runs and typeof(-o) is its class") {
+        std::vector<std::string> writes;
+        CHECK(holdsInteger(
+            resultOfT("function t(): Object:\n    let o: Object = 2\n    return -o\n", writes),
+            -2));
+        CHECK(floatBits(requireFloat(resultOfT(
+                  "function t(): Object:\n    let o: Object = 1.5\n    return -o\n", writes))) ==
+              floatBits(-1.5));
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function e(): null:\n"
+                                         "    let o: Object = 2\n"
+                                         "    echo(typeof(-o))\n"
+                                         "    let p: Object = 1.5\n"
+                                         "    echo(typeof(-p))\n"
+                                         "    echo(typeof(-(1.5)))\n"
+                                         "    echo(typeof(- 1))\n"));
+        [[maybe_unused]] const std::shared_ptr<Object> none =
+            callNoArguments(context, *module, "e");
+        CHECK(output.writes() == std::vector<std::string>{"Integer", "Float", "Float", "Integer"});
+    }
+    SECTION("initializers: -x, -(1.5), and -(2 ** 3) run; -(2 ** -1) is AssignmentType") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function a(): Integer:\n"          // 1
+                                         "    let i: Integer = -(2 ** -1)\n" // 2
+                                         "    return i\n"                    // 3
+                                         "function b(): Integer:\n"          // 4
+                                         "    let x: Integer = 5\n"          // 5
+                                         "    let i: Integer = -x\n"         // 6
+                                         "    return i\n"                    // 7
+                                         "function c(): Float:\n"            // 8
+                                         "    let f: Float = -(1.5)\n"       // 9
+                                         "    return f\n"                    // 10
+                                         "function d(): Integer:\n"          // 11
+                                         "    let i: Integer = -(2 ** 3)\n"  // 12
+                                         "    return i\n"));                 // 13
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "a"),
+                          RuntimeErrorKind::AssignmentType, SourceLocation{2, 22});
+        CHECK(holdsInteger(callNoArguments(context, *module, "b"), -5));
+        CHECK(floatBits(requireFloat(callNoArguments(context, *module, "c"))) == floatBits(-1.5));
+        CHECK(holdsInteger(callNoArguments(context, *module, "d"), -8));
+    }
+    SECTION("echo(-x), echo(-(1)), and echo(- 1) are ArgumentType at the argument") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function a(): null:\n"      // 1
+                                         "    let x: Integer = 1\n"   // 2
+                                         "    echo(-x)\n"             // 3
+                                         "function b(): null:\n"      // 4
+                                         "    echo(-(1))\n"           // 5
+                                         "function c(): null:\n"      // 6
+                                         "    echo(- 1)\n"));         // 7
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "a"),
+                          RuntimeErrorKind::ArgumentType, SourceLocation{3, 10});
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "b"),
+                          RuntimeErrorKind::ArgumentType, SourceLocation{5, 10});
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "c"),
+                          RuntimeErrorKind::ArgumentType, SourceLocation{7, 10});
+        CHECK(output.writes().empty());
+    }
+    SECTION("equality with negated literals follows the runtime-class rule") {
+        CHECK(booleanOf("-(1) == -1"));
+        CHECK(booleanOf("-(1.5) == -1.5"));
+        CHECK_FALSE(booleanOf("-(1) == -1.0"));
+        CHECK(booleanOf("-(1) != -1.0"));
+    }
+    SECTION("in -g(), g runs first: stdout is g and the error is OperandType at g()") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function g(): Object:\n"   // 1
+                                         "    echo(\"g\")\n"         // 2
+                                         "    return \"a\"\n"        // 3
+                                         "function t(): Object:\n"   // 4
+                                         "    return -g()\n"));      // 5
+        checkRuntimeErrorWithMessage(runtimeErrorOfCall(context, *module, "t"),
+                                     RuntimeErrorKind::OperandType, SourceLocation{5, 13},
+                                     kOperandTypeMessage);
+        CHECK(output.writes() == std::vector<std::string>{"g"});
+    }
+}
+
+TEST_CASE("T4-NEG-6 module-level unary minus initializes") {
+    const std::string constants = "const N: Integer = 5\n"
+                                  "const NEG: Integer = -N\n"
+                                  "const M: Integer = -(2 + 3)\n"
+                                  "const C: Float = - 4.0\n";
+    std::vector<std::string> writes;
+    CHECK(holdsInteger(resultOfT(constants + "function t(): Integer:\n    return 0 - NEG\n",
+                                 writes),
+                       5));
+    CHECK(holdsInteger(resultOfT(constants + "function t(): Integer:\n    return NEG\n", writes),
+                       -5));
+    CHECK(holdsInteger(resultOfT(constants + "function t(): Integer:\n    return M\n", writes),
+                       -5));
+    CHECK(floatBits(requireFloat(resultOfT(constants + "function t(): Float:\n    return C\n",
+                                           writes))) == floatBits(-4.0));
+}
+
+TEST_CASE("T4-NEG-7 T4-NEG-8 negative literal tokens and grouped ** values") {
+    CHECK(holdsInteger(integerResultOf("-9223372036854775808"),
+                       std::numeric_limits<std::int64_t>::min()));
+    const std::string holdingThree = "function t(): Integer:\n    let x: Integer = 3\n";
+    const std::string floatHoldingThree = "function t(): Float:\n    let x: Integer = 3\n";
+    std::vector<std::string> writes;
+    CHECK(holdsInteger(resultOfT(holdingThree + "    return -(x ** 2)\n", writes), -9));
+    CHECK(holdsInteger(resultOfT(holdingThree + "    return (-x) ** 2\n", writes), 9));
+    CHECK(holdsInteger(resultOfT(holdingThree + "    return 2 ** (-x) ** 2\n", writes), 512));
+    CHECK(floatBits(requireFloat(resultOfT(floatHoldingThree + "    return 2 ** -(x ** 2)\n",
+                                           writes))) == floatBits(0.001953125));
+    CHECK(floatBits(requireFloat(resultOfT(floatHoldingThree + "    return 2 ** -x\n",
+                                           writes))) == floatBits(0.125));
+}
+
+TEST_CASE("T4-NEG-9 T4-NEG-10 separated operands and spaced - pairs evaluate") {
+    SECTION("separated or commented literal operands (DQ-20)") {
+        CHECK(holdsInteger(integerResultOf("- 1"), -1));
+        CHECK(holdsInteger(integerResultOf("-/*c*/1"), -1));
+        CHECK(holdsInteger(integerResultOf("- -1"), 1));
+        CHECK(holdsInteger(integerResultOf("- 0"), 0));
+        CHECK(holdsInteger(integerResultOf("- (1)"), -1));
+        CHECK(floatBits(floatOf("-(4.0)")) == floatBits(-4.0));
+        std::vector<std::string> writes;
+        CHECK(floatBits(requireFloat(resultOfT("function t(): Float:\n"
+                                               "    let d: Float = - 4.0\n    return d\n",
+                                               writes))) == floatBits(-4.0));
+        CHECK(floatBits(requireFloat(resultOfT("function t(): Float:\n"
+                                               "    let z: Float = - 0.0\n    return z\n",
+                                               writes))) == 0U);
+        CHECK(holdsInteger(resultOfT("function t(): Integer:\n    let x: Integer = 0\n"
+                                     "    x = - 1\n    return x\n",
+                                     writes),
+                           -1));
+    }
+    SECTION("two - separated by a space or a comment (DQ-21)") {
+        const auto cases = std::to_array<NegationIntegerCase>({
+            {"- -x", 5},
+            {"5 - -1", 6},
+            {"0 - -x", 5},
+            {"-/*c*/-x", 5},
+            {"- x", -5},
+            {"-/*c*/x", -5},
+        });
+        for (const NegationIntegerCase& negation : cases) {
+            INFO("expression: " << negation.expression);
+            std::vector<std::string> writes;
+            CHECK(holdsInteger(resultOfT(negationProgram("Integer", negation.expression), writes),
+                               negation.expected));
+        }
+    }
+}
+
+TEST_CASE("Plan 0004 Negate UnaryExpr evaluates its operand once and creates a new object") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    auto log = std::make_shared<std::vector<std::string>>();
+
+    SECTION("an Integer operand gives a new Integer on each evaluation") {
+        const UnaryExpr negation(SourceLocation{2, 12}, UnaryOperator::Negate,
+                                 std::make_unique<RecordingNode>(log, "operand", false));
+        const Completion first = negation.evaluate(context, environment);
+        const Completion second = negation.evaluate(context, environment);
+        CHECK(first.kind == CompletionKind::Normal);
+        CHECK(holdsInteger(first.value, -1));
+        CHECK(holdsInteger(second.value, -1));
+        CHECK(first.value != second.value);
+        CHECK(*log == std::vector<std::string>{"operand", "operand"});
+    }
+    SECTION("INT64_MIN negates to INT64_MIN") {
+        const std::int64_t int64Min = std::numeric_limits<std::int64_t>::min();
+        const UnaryExpr negation(SourceLocation{2, 12}, UnaryOperator::Negate,
+                                 makeIntegerLiteral(int64Min, SourceLocation{2, 14}));
+        CHECK(holdsInteger(negation.evaluate(context, environment).value, int64Min));
+    }
+    SECTION("a Float operand gives a Float; 0.0 gives +0.0") {
+        const UnaryExpr negation(SourceLocation{2, 12}, UnaryOperator::Negate,
+                                 std::make_unique<FloatLiteral>(SourceLocation{2, 14}, 1.5));
+        CHECK(floatBits(requireFloat(negation.evaluate(context, environment).value)) ==
+              floatBits(-1.5));
+        const UnaryExpr zero(SourceLocation{2, 12}, UnaryOperator::Negate,
+                             std::make_unique<FloatLiteral>(SourceLocation{2, 14}, 0.0));
+        CHECK(floatBits(requireFloat(zero.evaluate(context, environment).value)) == 0U);
+    }
+    SECTION("a String operand is OperandType at the operand") {
+        const UnaryExpr negation(SourceLocation{2, 12}, UnaryOperator::Negate,
+                                 std::make_unique<StringLiteral>(SourceLocation{2, 13}, "a"));
+        checkRuntimeErrorWithMessage(
+            requireValue(runtimeErrorFrom(context, environment, negation)),
+            RuntimeErrorKind::OperandType, SourceLocation{2, 13}, kOperandTypeMessage);
+    }
+    SECTION("a Boolean operand is OperandType at the operand") {
+        const UnaryExpr negation(SourceLocation{2, 12}, UnaryOperator::Negate,
+                                 std::make_unique<BooleanLiteral>(SourceLocation{2, 13}, true));
+        checkRuntimeError(requireValue(runtimeErrorFrom(context, environment, negation)),
+                          RuntimeErrorKind::OperandType, SourceLocation{2, 13});
+    }
+    SECTION("a failing operand propagates") {
+        const UnaryExpr negation(SourceLocation{2, 12}, UnaryOperator::Negate,
+                                 std::make_unique<RecordingNode>(log, "operand", true));
+        const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, negation));
+        CHECK(error.kind() == RuntimeErrorKind::ArgumentType);
+        CHECK(*log == std::vector<std::string>{"operand"});
+    }
+    SECTION("a null environment is an InternalError") {
+        const UnaryExpr negation(SourceLocation{}, UnaryOperator::Negate, makeIntegerLiteral(1));
+        CHECK_THROWS_AS(evaluateAndDiscard(context, nullptr, negation), InternalError);
+    }
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("Plan 0004 Negate UnaryExpr is bounded by the evaluation-depth guard at its -") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    const std::vector<std::unique_ptr<EvaluationDepthGuard>> guards = fillEvaluationDepth(context);
+    auto log = std::make_shared<std::vector<std::string>>();
+    const UnaryExpr negation(SourceLocation{4, 9}, UnaryOperator::Negate,
+                             std::make_unique<RecordingNode>(log, "operand", false));
+    const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, negation));
+    checkRuntimeError(error, RuntimeErrorKind::EvaluationDepthExceeded, SourceLocation{4, 9});
+    CHECK(log->empty());
+    CHECK(context.evaluationDepth() == ExecutionContext::kMaxEvalDepth);
+}
+
+TEST_CASE("Plan 0004 section 4.8.7 the deepest accepted unary-minus inputs bound the evaluator") {
+    // Only 256 + kOverhead evaluation levels are left free, so evaluating the deepest accepted
+    // input proves that the evaluator recurses at most 256 levels plus a small constant.
+    constexpr std::size_t kOverhead = 16;
+    SECTION("T4-NEG-N-1: 255 unary minus in a function body") {
+        const CapturingOutput deepOutput;
+        ExecutionContext boundedContext(deepOutput.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(boundedContext, withMain("function t(): Integer:\n    let a: Integer = 5\n"
+                                                "    return " + repeatedSource("- ", 255) +
+                                                "a\n"));
+        const std::vector<std::unique_ptr<EvaluationDepthGuard>> held =
+            fillEvaluationDepthExcept(boundedContext, 256 + kOverhead);
+        CHECK(holdsInteger(callNoArguments(boundedContext, *module, "t"), -5));
+    }
+    SECTION("T4-NEG-N-1: 256 unary minus in a module-level initializer") {
+        const CapturingOutput deepOutput;
+        ExecutionContext boundedContext(deepOutput.writer());
+        const std::vector<std::unique_ptr<EvaluationDepthGuard>> held =
+            fillEvaluationDepthExcept(boundedContext, 256 + kOverhead);
+        const std::unique_ptr<Module> module = loadSource(
+            boundedContext, withMain("const C: Integer = " + repeatedSource("- ", 256) +
+                                     "5\nfunction t(): Integer:\n    return C\n"));
+        CHECK(holdsInteger(callNoArguments(boundedContext, *module, "t"), 5));
+    }
+    SECTION("T4-NEG-N-3: -(200 calls) + 54 x 1 is 54") {
+        std::string calls = "a";
+        for (std::size_t depth = 0; depth < 200; ++depth) {
+            calls = "f(" + calls + ")";
+        }
+        const CapturingOutput deepOutput;
+        ExecutionContext boundedContext(deepOutput.writer());
+        const std::unique_ptr<Module> module = loadSource(
+            boundedContext,
+            withMain("function f(x: Integer): Integer:\n    return x\n"
+                     "function t(): Integer:\n    let a: Integer = 0\n    return -" +
+                     calls + repeatedSource(" + 1", 54) + "\n"));
+        const std::vector<std::unique_ptr<EvaluationDepthGuard>> held =
+            fillEvaluationDepthExcept(boundedContext, 256 + kOverhead);
+        CHECK(holdsInteger(callNoArguments(boundedContext, *module, "t"), 54));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 17: evaluation of `floor` and `ceil` (sections 4.7.1, 4.7.3, 4.9, 5.4, 6.2;
+// P3-T1; T4-FC-1, T4-FC-2, and the runtime parts of T4-FC-3). Each value runs through the whole
+// pipeline as `function t(): Integer: return <call>` and is compared exactly. IntegerRange is
+// raised at the keyword with the message `result out of Integer range`; ArgumentType at the
+// argument's first byte. The build-asan run of these cases is the UBSan check that no
+// out-of-range double to std::int64_t conversion happens (CERT FLP34).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// One `floor` or `ceil` call and its expected Integer.
+struct FloorCeilCase {
+    std::string_view call;
+    std::int64_t expected;
+};
+
+/// T4-FC-1, plus whole-number and tie inputs of either sign.
+constexpr std::array<FloorCeilCase, 17> kFloorCeilValueCases{{
+    {"floor(2.7)", 2},
+    {"floor(-2.1)", -3},
+    {"floor(-0.5)", -1},
+    {"floor(0.0)", 0},
+    {"floor(2.0)", 2},
+    {"ceil(2.1)", 3},
+    {"ceil(-2.7)", -2},
+    {"ceil(-0.5)", 0},
+    {"ceil(2.0)", 2},
+    {"ceil(0.49999999999999994)", 1},
+    {"floor(10 / 3)", 3},
+    {"floor(-2.0)", -2},
+    {"ceil(-2.0)", -2},
+    {"ceil(0.0)", 0},
+    {"floor(2.5)", 2},
+    {"ceil(2.5)", 3},
+    {"floor(-10 / 3)", -4},
+}};
+
+/// T4-FC-2: in-range boundaries.
+constexpr std::array<FloorCeilCase, 4> kFloorCeilBoundaryCases{{
+    {"floor(9223372036854774784.0)", 9223372036854774784},
+    {"ceil(9223372036854774784.0)", 9223372036854774784},
+    {"floor(-9223372036854775808.0)", std::numeric_limits<std::int64_t>::min()},
+    {"ceil(-9223372036854775808.0)", std::numeric_limits<std::int64_t>::min()},
+}};
+
+} // namespace
+
+TEST_CASE("T4-FC-1 floor and ceil values") {
+    for (const FloorCeilCase& valueCase : kFloorCeilValueCases) {
+        CAPTURE(valueCase.call);
+        CHECK(holdsInteger(integerResultOf(valueCase.call), valueCase.expected));
+    }
+}
+
+TEST_CASE("T4-FC-2 floor and ceil values at the Integer range boundaries") {
+    for (const FloorCeilCase& boundaryCase : kFloorCeilBoundaryCases) {
+        CAPTURE(boundaryCase.call);
+        CHECK(holdsInteger(integerResultOf(boundaryCase.call), boundaryCase.expected));
+    }
+}
+
+TEST_CASE("T4-FC-2 a floored or ceiled value outside the Integer range is IntegerRange") {
+    const std::string maxLiteral = exactIntegralLiteral(std::numeric_limits<double>::max());
+    const std::array<std::string, 8> calls{
+        "ceil(9223372036854775807.0)",  // value 2^63
+        "floor(9223372036854775807.0)", // value 2^63
+        "floor(-9223372036854777856.0)", // next double below -2^63
+        "ceil(-9223372036854777856.0)",
+        "floor(" + maxLiteral + ")",
+        "ceil(" + maxLiteral + ")",
+        "floor(-" + maxLiteral + ")",
+        "ceil(-" + maxLiteral + ")",
+    };
+    for (const std::string& call : calls) {
+        INFO("call: " << call.substr(0, 40));
+        const RuntimeError error =
+            runtimeErrorOfT("function t(): Integer:\n    return " + call + "\n");
+        checkRuntimeError(error, RuntimeErrorKind::IntegerRange, SourceLocation{2, 12});
+        CHECK(std::string_view(error.what()) == "result out of Integer range");
+    }
+    SECTION("the error is at the keyword in a nested position, after the argument ran") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module = loadSource(
+            context, withMain("function big(): Float:\n"           // 1
+                              "    echo(\"big\")\n"                 // 2
+                              "    return 9223372036854775807.0\n"  // 3
+                              "function t(): String:\n"             // 4
+                              "    return typeof(ceil(big()))\n")); // 5
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "t"),
+                          RuntimeErrorKind::IntegerRange, SourceLocation{5, 19});
+        CHECK(output.writes() == std::vector<std::string>{"big"});
+    }
+}
+
+TEST_CASE("T4-FC-3 echo(typeof(ceil(1.5))) writes Integer and results are Integers") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, withMain("function e(): null:\n"
+                                     "    echo(typeof(ceil(1.5)))\n"
+                                     "    echo(typeof(floor(1.5)))\n"
+                                     "function t(): Integer:\n"
+                                     "    let i: Integer = floor(1.5)\n"
+                                     "    let j: Integer = ceil(1.5)\n"
+                                     "    return i * 10 + j\n"));
+    [[maybe_unused]] const std::shared_ptr<Object> none = callNoArguments(context, *module, "e");
+    CHECK(output.writes() == std::vector<std::string>{"Integer", "Integer"});
+    CHECK(holdsInteger(callNoArguments(context, *module, "t"), 12));
+    SECTION("floor and ceil results compare with Integers") {
+        CHECK(booleanOf("floor(2.7) == 2"));
+        CHECK(booleanOf("ceil(2.1) == 3"));
+        CHECK(booleanOf("floor(10 / 3) == 3"));
+        CHECK_FALSE(booleanOf("floor(2.0) == 2.0"));
+    }
+}
+
+TEST_CASE("T4-FC-3 a floor or ceil argument that is not a Float is ArgumentType at it") {
+    struct ArgumentCase {
+        std::string_view call;
+        std::size_t column;
+    };
+    // `    return ` puts the keyword at column 12.
+    constexpr std::array<ArgumentCase, 9> cases{{
+        {"floor(10)", 18},
+        {"floor(null)", 18},
+        {"ceil(\"a\")", 17},
+        {"ceil(true)", 17},
+        {"floor(-7)", 18},
+        {"floor(o)", 18},
+        {"ceil(n)", 17},
+        {"floor(round(1.5))", 18},
+        {"ceil(10 % 3)", 17},
+    }};
+    for (const ArgumentCase& argumentCase : cases) {
+        CAPTURE(argumentCase.call);
+        const RuntimeError error = runtimeErrorOfT("function t(): Integer:\n"
+                                                   "    let o: Object = 1\n"
+                                                   "    let n: ?Float = null\n"
+                                                   "    return " +
+                                                   std::string(argumentCase.call) + "\n");
+        checkRuntimeError(error, RuntimeErrorKind::ArgumentType,
+                          SourceLocation{4, argumentCase.column});
+    }
+}
+
+TEST_CASE("Plan 0004 floor and ceil evaluation order (plan 0003 D5)") {
+    SECTION("the argument is evaluated once, completely, before the Float check") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function f(): Integer:\n"  // 1
+                                         "    echo(\"f\")\n"          // 2
+                                         "    return 1\n"             // 3
+                                         "function t(): Integer:\n"   // 4
+                                         "    return floor(f())\n")); // 5
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "t"),
+                          RuntimeErrorKind::ArgumentType, SourceLocation{5, 18});
+        CHECK(output.writes() == std::vector<std::string>{"f"});
+    }
+    SECTION("an error raised by the argument propagates unchanged") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function g(): Float:\n"   // 1
+                                         "    let o: Object = 1\n"  // 2
+                                         "    return o\n"           // 3
+                                         "function t(): Integer:\n" // 4
+                                         "    return ceil(g())\n")); // 5
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "t"), RuntimeErrorKind::ReturnType,
+                          SourceLocation{3, 5});
+    }
+    SECTION("a floor or ceil statement is evaluated and its result discarded") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function s(): null:\n" // 1
+                                         "    floor(2.5)\n"      // 2
+                                         "    ceil(1)\n"));      // 3
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "s"),
+                          RuntimeErrorKind::ArgumentType, SourceLocation{3, 10});
+    }
+    SECTION("an Integer result returned from a Float function is ReturnType") {
+        const RuntimeError error = runtimeErrorOfT("function t(): Float:\n    return floor(1.5)\n");
+        checkRuntimeError(error, RuntimeErrorKind::ReturnType, SourceLocation{2, 5});
+    }
+}
+
+TEST_CASE("Plan 0004 NumericCall Floor and Ceil create a new Integer through the rounding core") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+
+    SECTION("Floor and Ceil on a hand-built Float argument") {
+        const NumericCall floor(SourceLocation{2, 12}, NumericFunction::Floor,
+                                std::make_unique<FloatLiteral>(SourceLocation{2, 18}, -2.5),
+                                nullptr);
+        const Completion first = floor.evaluate(context, environment);
+        const Completion second = floor.evaluate(context, environment);
+        CHECK(first.kind == CompletionKind::Normal);
+        CHECK(holdsInteger(first.value, -3));
+        CHECK(holdsInteger(second.value, -3));
+        CHECK(first.value != second.value);
+
+        const NumericCall ceil(SourceLocation{2, 12}, NumericFunction::Ceil,
+                               std::make_unique<FloatLiteral>(SourceLocation{2, 17}, -2.5),
+                               nullptr);
+        CHECK(holdsInteger(ceil.evaluate(context, environment).value, -2));
+    }
+    SECTION("an out-of-range result is IntegerRange at the keyword") {
+        for (const NumericFunction function : {NumericFunction::Floor, NumericFunction::Ceil}) {
+            const NumericCall call(SourceLocation{7, 3}, function,
+                                   std::make_unique<FloatLiteral>(SourceLocation{7, 9}, 1e300),
+                                   nullptr);
+            const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, call));
+            checkRuntimeError(error, RuntimeErrorKind::IntegerRange, SourceLocation{7, 3});
+        }
+    }
+    SECTION("the argument is evaluated exactly once and checked after it completes") {
+        for (const NumericFunction function : {NumericFunction::Floor, NumericFunction::Ceil}) {
+            auto log = std::make_shared<std::vector<std::string>>();
+            const NumericCall call(SourceLocation{3, 5}, function,
+                                   std::make_unique<RecordingNode>(log, "value", false), nullptr);
+            const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, call));
+            checkRuntimeError(error, RuntimeErrorKind::ArgumentType, SourceLocation{});
+            CHECK(*log == std::vector<std::string>{"value"});
+        }
+    }
+    SECTION("a second argument is an InternalError") {
+        for (const NumericFunction function : {NumericFunction::Floor, NumericFunction::Ceil}) {
+            const NumericCall call(SourceLocation{}, function,
+                                   std::make_unique<FloatLiteral>(SourceLocation{}, 1.5),
+                                   makeIntegerLiteral(2));
+            CHECK_THROWS_AS(evaluateAndDiscard(context, environment, call), InternalError);
+        }
+    }
+    SECTION("a null environment is an InternalError") {
+        const NumericCall call(SourceLocation{}, NumericFunction::Ceil,
+                               std::make_unique<FloatLiteral>(SourceLocation{}, 1.5), nullptr);
+        CHECK_THROWS_AS(evaluateAndDiscard(context, nullptr, call), InternalError);
+    }
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("Plan 0004 Floor and Ceil are bounded by the evaluation-depth guard at the keyword") {
+    for (const NumericFunction function : {NumericFunction::Floor, NumericFunction::Ceil}) {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const auto environment = std::make_shared<Environment>(nullptr);
+        const std::vector<std::unique_ptr<EvaluationDepthGuard>> guards =
+            fillEvaluationDepth(context);
+        auto log = std::make_shared<std::vector<std::string>>();
+        const NumericCall call(SourceLocation{4, 7}, function,
+                               std::make_unique<RecordingNode>(log, "value", false), nullptr);
+        const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, call));
+        checkRuntimeError(error, RuntimeErrorKind::EvaluationDepthExceeded, SourceLocation{4, 7});
+        CHECK(log->empty());
+        CHECK(context.evaluationDepth() == ExecutionContext::kMaxEvalDepth);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 18: evaluation of `intdiv` (sections 4.7.1, 4.10, 5.4, 6.2; P4-T1; T4-IDIV-1,
+// T4-IDIV-2, T4-IDIV-3, and the runtime parts of T4-IDIV-4). Each value runs through the whole
+// pipeline as `function t(): Integer: return <call>` and is compared exactly. DivisionByZero
+// and IntegerRange are raised at the keyword with the messages `division by zero` and
+// `result out of Integer range`; ArgumentType at the argument's first byte. The dividend is
+// evaluated and checked before the divisor is evaluated (plan 0003 D5). The build-asan run of
+// these cases is the UBSan check that no signed overflow or division by zero happens.
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// One `intdiv` call and its expected Integer.
+struct IntDivCase {
+    std::string_view call;
+    std::int64_t expected;
+};
+
+/// T4-IDIV-1, plus results of either sign next to the Integer range boundaries.
+constexpr std::array<IntDivCase, 16> kIntDivValueCases{{
+    {"intdiv(10, 3)", 3},
+    {"intdiv(-7, 2)", -4},
+    {"intdiv(7, -2)", -4},
+    {"intdiv(-7, -2)", 3},
+    {"intdiv(6, -3)", -2},
+    {"intdiv(0, 5)", 0},
+    {"intdiv(-9223372036854775808, 1)", std::numeric_limits<std::int64_t>::min()},
+    {"intdiv(-9223372036854775808, 2)", -4611686018427387904},
+    {"intdiv(9223372036854775807, -1)", -9223372036854775807},
+    {"intdiv(-9223372036854775808, 9223372036854775807)", -2},
+    {"intdiv(9223372036854775807, -9223372036854775808)", -1},
+    {"intdiv(9223372036854775807, 1)", std::numeric_limits<std::int64_t>::max()},
+    {"intdiv(-9223372036854775807, -1)", std::numeric_limits<std::int64_t>::max()},
+    {"intdiv(-1, 2)", -1},
+    {"intdiv(1, -2)", -1},
+    {"intdiv(10 % 4, 2 * 1)", 1},
+}};
+
+} // namespace
+
+TEST_CASE("T4-IDIV-1 intdiv values") {
+    for (const IntDivCase& valueCase : kIntDivValueCases) {
+        CAPTURE(valueCase.call);
+        CHECK(holdsInteger(integerResultOf(valueCase.call), valueCase.expected));
+    }
+    SECTION("arguments from variables and calls") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function seven(): Integer:\n"
+                                         "    return -7\n"
+                                         "function t(): Integer:\n"
+                                         "    let d: Integer = 2\n"
+                                         "    return intdiv(seven(), d)\n"));
+        CHECK(holdsInteger(callNoArguments(context, *module, "t"), -4));
+    }
+}
+
+TEST_CASE("T4-IDIV-2 floor(10 / 3) equals intdiv(10, 3)") {
+    CHECK(LoadedProgram(withMain("function t(): Boolean:\n"
+                                 "    let a: Integer = floor(10 / 3)\n"
+                                 "    let b: Integer = intdiv(10, 3)\n"
+                                 "    return a == b\n"))
+              .booleanFrom("t"));
+    SECTION("intdiv results are Integers") {
+        CHECK(booleanOf("intdiv(7, 2) == 3"));
+        CHECK(booleanOf("intdiv(-7, 2) == -4"));
+        CHECK(booleanOf("intdiv(-7, 2) == floor(-7 / 2)"));
+        CHECK_FALSE(booleanOf("intdiv(6, 2) == 3.0"));
+    }
+    SECTION("echo(typeof(intdiv(7, 2))) writes Integer") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function e(): null:\n"
+                                         "    echo(typeof(intdiv(7, 2)))\n"));
+        [[maybe_unused]] const std::shared_ptr<Object> none =
+            callNoArguments(context, *module, "e");
+        CHECK(output.writes() == std::vector<std::string>{"Integer"});
+    }
+}
+
+TEST_CASE("T4-IDIV-3 a zero divisor is DivisionByZero at the keyword") {
+    for (const std::string_view call :
+         {"intdiv(5, 0)", "intdiv(0, 0)", "intdiv(-5, 0)", "intdiv(-9223372036854775808, 0)",
+          "intdiv(9223372036854775807, 0)", "intdiv(5, z)", "intdiv(5, 3 - 3)"}) {
+        CAPTURE(call);
+        const RuntimeError error = runtimeErrorOfT("function t(): Integer:\n"
+                                                   "    let z: Integer = 0\n"
+                                                   "    return " +
+                                                   std::string(call) + "\n");
+        checkRuntimeError(error, RuntimeErrorKind::DivisionByZero, SourceLocation{3, 12});
+        CHECK(std::string_view(error.what()) == "division by zero");
+    }
+}
+
+TEST_CASE("T4-IDIV-3 intdiv(INT64_MIN, -1) is IntegerRange at the keyword (DQ-13)") {
+    SECTION("literal operands") {
+        const RuntimeError error = runtimeErrorOfT(
+            "function t(): Integer:\n    return intdiv(-9223372036854775808, -1)\n");
+        checkRuntimeError(error, RuntimeErrorKind::IntegerRange, SourceLocation{2, 12});
+        CHECK(std::string_view(error.what()) == "result out of Integer range");
+    }
+    SECTION("operands from variables") {
+        const RuntimeError error =
+            runtimeErrorOfT("function t(): Integer:\n"
+                            "    let m: Integer = -9223372036854775808\n"
+                            "    let n: Integer = -1\n"
+                            "    return intdiv(m, n)\n");
+        checkRuntimeError(error, RuntimeErrorKind::IntegerRange, SourceLocation{4, 12});
+        CHECK(std::string_view(error.what()) == "result out of Integer range");
+    }
+    SECTION("the error is at the keyword in a nested position, after both arguments ran") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module = loadSource(
+            context, withMain("function d(): Integer:\n"                // 1
+                              "    echo(\"d\")\n"                        // 2
+                              "    return -9223372036854775808\n"        // 3
+                              "function z(): Integer:\n"                // 4
+                              "    echo(\"z\")\n"                        // 5
+                              "    return -1\n"                          // 6
+                              "function t(): String:\n"                 // 7
+                              "    return typeof(intdiv(d(), z()))\n")); // 8
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "t"),
+                          RuntimeErrorKind::IntegerRange, SourceLocation{8, 19});
+        CHECK(output.writes() == std::vector<std::string>{"d", "z"});
+    }
+}
+
+TEST_CASE("T4-IDIV-4 an intdiv argument that is not an Integer is ArgumentType at it") {
+    struct ArgumentCase {
+        std::string_view call;
+        std::size_t column;
+    };
+    // `    return ` puts the keyword at column 12 and the dividend at column 19.
+    constexpr std::array<ArgumentCase, 11> cases{{
+        {"intdiv(10.0, 3)", 19},
+        {"intdiv(10, 3.0)", 23},
+        {"intdiv(10, null)", 23},
+        {"intdiv(\"a\", 1)", 19},
+        {"intdiv(true, 1)", 19},
+        {"intdiv(o, 1)", 19},
+        {"intdiv(1, n)", 22},
+        {"intdiv(1 / 1, 2)", 19},
+        {"intdiv(round_float(1.5), 2)", 19},
+        {"intdiv(10.0, 0)", 19},
+        {"intdiv(-9223372036854775808, -1.0)", 41},
+    }};
+    for (const ArgumentCase& argumentCase : cases) {
+        CAPTURE(argumentCase.call);
+        const RuntimeError error = runtimeErrorOfT("function t(): Integer:\n"
+                                                   "    let o: Object = 1.5\n"
+                                                   "    let n: ?Integer = null\n"
+                                                   "    return " +
+                                                   std::string(argumentCase.call) + "\n");
+        checkRuntimeError(error, RuntimeErrorKind::ArgumentType,
+                          SourceLocation{4, argumentCase.column});
+    }
+}
+
+TEST_CASE("Plan 0004 intdiv evaluation order (plan 0003 D5)") {
+    SECTION("T4-IDIV-4 a failing dividend stops before the divisor is evaluated") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function f(): Object:\n"        // 1
+                                         "    return \"a\"\n"              // 2
+                                         "function g(): Integer:\n"       // 3
+                                         "    echo(\"g\")\n"               // 4
+                                         "    return 1\n"                  // 5
+                                         "function t(): Integer:\n"       // 6
+                                         "    return intdiv(f(), g())\n")); // 7
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "t"),
+                          RuntimeErrorKind::ArgumentType, SourceLocation{7, 19});
+        CHECK(output.writes().empty());
+    }
+    SECTION("the dividend is evaluated before the divisor") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function f(): Integer:\n"       // 1
+                                         "    echo(\"f\")\n"               // 2
+                                         "    return 7\n"                  // 3
+                                         "function g(): Integer:\n"       // 4
+                                         "    echo(\"g\")\n"               // 5
+                                         "    return 2\n"                  // 6
+                                         "function t(): Integer:\n"       // 7
+                                         "    return intdiv(f(), g())\n")); // 8
+        CHECK(holdsInteger(callNoArguments(context, *module, "t"), 3));
+        CHECK(output.writes() == std::vector<std::string>{"f", "g"});
+    }
+    SECTION("a failing divisor is checked after the dividend ran") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function f(): Integer:\n"       // 1
+                                         "    echo(\"f\")\n"               // 2
+                                         "    return 7\n"                  // 3
+                                         "function g(): Object:\n"        // 4
+                                         "    echo(\"g\")\n"               // 5
+                                         "    return 2.0\n"                // 6
+                                         "function t(): Integer:\n"       // 7
+                                         "    return intdiv(f(), g())\n")); // 8
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "t"),
+                          RuntimeErrorKind::ArgumentType, SourceLocation{8, 24});
+        CHECK(output.writes() == std::vector<std::string>{"f", "g"});
+    }
+    SECTION("a zero divisor is reported after both arguments ran") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function f(): Integer:\n"       // 1
+                                         "    echo(\"f\")\n"               // 2
+                                         "    return 7\n"                  // 3
+                                         "function g(): Integer:\n"       // 4
+                                         "    echo(\"g\")\n"               // 5
+                                         "    return 0\n"                  // 6
+                                         "function t(): Integer:\n"       // 7
+                                         "    return intdiv(f(), g())\n")); // 8
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "t"),
+                          RuntimeErrorKind::DivisionByZero, SourceLocation{8, 12});
+        CHECK(output.writes() == std::vector<std::string>{"f", "g"});
+    }
+    SECTION("an error raised by an argument propagates unchanged") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function g(): Integer:\n"      // 1
+                                         "    let o: Object = 1.5\n"     // 2
+                                         "    return o\n"                // 3
+                                         "function t(): Integer:\n"      // 4
+                                         "    return intdiv(1, g())\n")); // 5
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "t"), RuntimeErrorKind::ReturnType,
+                          SourceLocation{3, 5});
+    }
+    SECTION("an intdiv statement is evaluated and its result discarded") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function s(): null:\n" // 1
+                                         "    intdiv(7, 2)\n"    // 2
+                                         "    intdiv(1, 0)\n"));  // 3
+        checkRuntimeError(runtimeErrorOfCall(context, *module, "s"),
+                          RuntimeErrorKind::DivisionByZero, SourceLocation{3, 5});
+    }
+    SECTION("an Integer result returned from a Float function is ReturnType") {
+        const RuntimeError error =
+            runtimeErrorOfT("function t(): Float:\n    return intdiv(7, 2)\n");
+        checkRuntimeError(error, RuntimeErrorKind::ReturnType, SourceLocation{2, 5});
+    }
+}
+
+TEST_CASE("Plan 0004 NumericCall IntDiv creates a new Integer through the arithmetic core") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+
+    SECTION("IntDiv on hand-built Integer arguments") {
+        const NumericCall call(SourceLocation{2, 12}, NumericFunction::IntDiv,
+                               makeIntegerLiteral(-7, SourceLocation{2, 19}),
+                               makeIntegerLiteral(2, SourceLocation{2, 23}));
+        const Completion first = call.evaluate(context, environment);
+        const Completion second = call.evaluate(context, environment);
+        CHECK(first.kind == CompletionKind::Normal);
+        CHECK(holdsInteger(first.value, -4));
+        CHECK(holdsInteger(second.value, -4));
+        CHECK(first.value != second.value);
+    }
+    SECTION("a zero divisor is DivisionByZero at the keyword") {
+        const NumericCall call(SourceLocation{7, 3}, NumericFunction::IntDiv,
+                               makeIntegerLiteral(5, SourceLocation{7, 10}),
+                               makeIntegerLiteral(0, SourceLocation{7, 13}));
+        const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, call));
+        checkRuntimeError(error, RuntimeErrorKind::DivisionByZero, SourceLocation{7, 3});
+    }
+    SECTION("INT64_MIN by -1 is IntegerRange at the keyword") {
+        const NumericCall call(
+            SourceLocation{7, 3}, NumericFunction::IntDiv,
+            makeIntegerLiteral(std::numeric_limits<std::int64_t>::min(), SourceLocation{7, 10}),
+            makeIntegerLiteral(-1, SourceLocation{7, 32}));
+        const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, call));
+        checkRuntimeError(error, RuntimeErrorKind::IntegerRange, SourceLocation{7, 3});
+    }
+    SECTION("a Float argument is ArgumentType at that argument") {
+        const NumericCall dividend(SourceLocation{3, 1}, NumericFunction::IntDiv,
+                                   std::make_unique<FloatLiteral>(SourceLocation{3, 8}, 10.0),
+                                   makeIntegerLiteral(3, SourceLocation{3, 14}));
+        checkRuntimeError(requireValue(runtimeErrorFrom(context, environment, dividend)),
+                          RuntimeErrorKind::ArgumentType, SourceLocation{3, 8});
+        const NumericCall divisor(SourceLocation{3, 1}, NumericFunction::IntDiv,
+                                  makeIntegerLiteral(10, SourceLocation{3, 8}),
+                                  std::make_unique<FloatLiteral>(SourceLocation{3, 12}, 3.0));
+        checkRuntimeError(requireValue(runtimeErrorFrom(context, environment, divisor)),
+                          RuntimeErrorKind::ArgumentType, SourceLocation{3, 12});
+    }
+    SECTION("each argument is evaluated exactly once, dividend first") {
+        auto log = std::make_shared<std::vector<std::string>>();
+        const NumericCall call(SourceLocation{3, 5}, NumericFunction::IntDiv,
+                               std::make_unique<RecordingNode>(log, "dividend", false),
+                               std::make_unique<RecordingNode>(log, "divisor", false));
+        const Completion completion = call.evaluate(context, environment);
+        CHECK(holdsInteger(completion.value, 1));
+        CHECK(*log == std::vector<std::string>{"dividend", "divisor"});
+    }
+    SECTION("a failing dividend stops before the divisor") {
+        auto log = std::make_shared<std::vector<std::string>>();
+        const NumericCall call(SourceLocation{3, 5}, NumericFunction::IntDiv,
+                               std::make_unique<RecordingNode>(log, "dividend", true),
+                               std::make_unique<RecordingNode>(log, "divisor", false));
+        CHECK_THROWS_AS(evaluateAndDiscard(context, environment, call), RuntimeError);
+        CHECK(*log == std::vector<std::string>{"dividend"});
+    }
+    SECTION("a missing divisor is an InternalError") {
+        auto log = std::make_shared<std::vector<std::string>>();
+        const NumericCall call(SourceLocation{}, NumericFunction::IntDiv,
+                               std::make_unique<RecordingNode>(log, "dividend", false), nullptr);
+        CHECK_THROWS_AS(evaluateAndDiscard(context, environment, call), InternalError);
+    }
+    SECTION("a null environment is an InternalError") {
+        const NumericCall call(SourceLocation{}, NumericFunction::IntDiv, makeIntegerLiteral(1),
+                               makeIntegerLiteral(2));
+        CHECK_THROWS_AS(evaluateAndDiscard(context, nullptr, call), InternalError);
+    }
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("Plan 0004 IntDiv is bounded by the evaluation-depth guard at the keyword") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    const std::vector<std::unique_ptr<EvaluationDepthGuard>> guards = fillEvaluationDepth(context);
+    auto log = std::make_shared<std::vector<std::string>>();
+    const NumericCall call(SourceLocation{4, 7}, NumericFunction::IntDiv,
+                           std::make_unique<RecordingNode>(log, "dividend", false),
+                           std::make_unique<RecordingNode>(log, "divisor", false));
+    const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, call));
+    checkRuntimeError(error, RuntimeErrorKind::EvaluationDepthExceeded, SourceLocation{4, 7});
+    CHECK(log->empty());
+    CHECK(context.evaluationDepth() == ExecutionContext::kMaxEvalDepth);
 }
 
 } // namespace philios::test

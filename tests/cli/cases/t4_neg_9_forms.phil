@@ -1,0 +1,7 @@
+function main():
+    let x: Integer = 1
+    let a: Integer = - x
+    let b: Integer = -/*c*/x
+    let c: Integer = - (1)
+    let d: Float = -(4.0)
+    return a + b + c

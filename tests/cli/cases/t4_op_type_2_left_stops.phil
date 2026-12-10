@@ -1,0 +1,7 @@
+function g(): Object:
+    return "a"
+function h(): Integer:
+    echo("h")
+    return 1
+function main():
+    return g() + h()

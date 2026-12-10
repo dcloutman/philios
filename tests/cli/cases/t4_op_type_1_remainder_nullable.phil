@@ -1,0 +1,3 @@
+function main():
+    let q: ?Integer = 1
+    return 5 % q

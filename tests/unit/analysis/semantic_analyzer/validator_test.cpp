@@ -13,6 +13,52 @@
 // Plan 0003 (§4.7 rule 5, §4.9, §4.10, §4.11.1, §4.11.5, §4.14.1, §5.3; task 7): static types.
 // Error cases check the class, the line and column, and the §5.3 message; T3-ARCH-7 is a
 // compile-time check of the `validateProgram` signature (AD1).
+//
+// Plan 0004 task 2 (sections 4.3, 5.3; CH1): `Float` and `?Float` in the plan 0003 section 4.10
+// static checks.
+// Error cases check the class, the line and column, and the section 5.3 message.
+//
+// Plan 0004 task 3 (sections 4.3, 5.3; P1-T7): the static type of a `Float` literal is `Float`
+// in function bodies and in module-level initializers (`type mismatch` and `operand of ! must
+// be Boolean` at the literal).
+//
+// Plan 0004 task 6 (sections 4.7.1, 5.3; P1-T7): `round` and `round_banker` have the static type
+// `Integer` (T4-RND-I-4), their arguments are name-checked but type-checked only at runtime
+// (T4-RND-A-6, DQ-5 b), and they are not allowed in a module-level initializer (T4-RND-A-5).
+//
+// Plan 0004 task 8 (sections 4.7.1, 4.7.4, 5.3; P1-T7): `round_float` and `round_float_banker`
+// have the static type `Float` (T4-RND-F-5), both arguments are name-checked but type-checked
+// only at runtime, and they are not allowed in a module-level initializer.
+//
+// Plan 0004 task 11 (sections 4.8.8, 5.3; DQ-15; T4-GRP-3): groups are transparent to the
+// static checks, and `(round(1.5))` in a module-level initializer is still rejected at `round`.
+//
+// Plan 0004 task 12 (sections 4.8.3, 4.8.6, 4.8.7, 5.3; P2-T5 parts): operand checks of `+`,
+// `-`, `*`, `/`, and `%` (T4-OP-TYPE-1, the arithmetic part of T4-GRP-4), the runtime-checked
+// operands and result static types including the internal *Integer or Float* type (T4-OP-TYPE-3
+// without `**`), arithmetic in module-level initializers (T4-OP-CTX-1), and the recursion bound
+// for the deepest accepted inputs of T4-OP-N-4 and T4-GRP-N-3.
+//
+// Plan 0004 task 14 (sections 4.8.1, 4.8.3, 4.8.6, 4.8.7, 5.3; P2-T5 parts): operand checks of
+// `**` (the `**` parts of T4-OP-TYPE-1 and T4-GRP-4, including `2 ** (!b)` at the `!`), `!a ** b`
+// as an operand of `!`, the `**` result static types of T4-OP-TYPE-3, `**` in module-level
+// initializers, and the recursion bound for the deepest accepted `**` chains.
+//
+// Plan 0004 task 15 (sections 4.8.3, 4.8.6, 4.8.7, 4.8.9, 5.3; P2-T5 parts): the unary-minus
+// operand check with its section 5.3 message (T4-NEG-4), `!-x` as `operand of ! must be Boolean`
+// at the `-`, the result static types and runtime-checked operands of T4-NEG-5, unary minus in
+// module-level initializers (T4-NEG-6), and the recursion bound for the deepest accepted
+// unary-minus inputs (T4-NEG-N-1, T4-NEG-N-3).
+//
+// Plan 0004 task 17 (sections 4.7.1, 4.9, 5.3; P3-T1): `floor` and `ceil` have the static type
+// `Integer` (`type mismatch` for `let f: Float = floor(1.5)`), their arguments are name-checked
+// but type-checked only at runtime, they are not allowed in a module-level initializer, and
+// `ciel` is an ordinary name (the static parts of T4-FC-3).
+//
+// Plan 0004 task 18 (sections 4.7.1, 4.10, 5.3; P4-T1): `intdiv` has the static type `Integer`
+// (`type mismatch` for `let f: Float = intdiv(1, 2)`), its arguments are name-checked but
+// type-checked only at runtime, and it is not allowed in a module-level initializer (the static
+// parts of T4-IDIV-4).
 
 #include "analysis/semantic_analyzer/validator.hpp"
 #include "common/errors.hpp"
@@ -22,12 +68,15 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <vector>
 
 namespace philios::test {
 namespace {
@@ -800,6 +849,1566 @@ TEST_CASE("T3-MOD-9 static checks apply to module-level initializers") {
     SECTION("! operand") {
         checkDeclarationError("const b: Boolean = !1\n" + std::string(kTrailingMain),
                               SourceLocation{1, 21}, kNotOperandBoolean);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 2: `Float` and `?Float` in the plan 0003 section 4.10 static checks (plan 0004
+// sections 4.3 and 5.3; CH1; T4-FLT-LEX-2 `let a: Float = 1`, T4-FLT-TYPE-1 and T4-FLT-TYPE-2
+// parts without a Float value).
+// No Float literal exists until task 3, so Float static types come from declarations.
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("T4-FLT-LEX-2 T4-FLT-TYPE-2 an Integer for a Float target is a type mismatch") {
+    SECTION("let a: Float = 1 in main") {
+        checkDeclarationError("function main():\n    let a: Float = 1\n", SourceLocation{2, 20},
+                              kTypeMismatch);
+    }
+    SECTION("let f: Float = 1 in an uncalled function") {
+        checkDeclarationError("function u(): null:\n    let f: Float = 1\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{2, 20}, kTypeMismatch);
+    }
+    SECTION("let f: ?Float = 1") {
+        checkDeclarationError("function main():\n    let f: ?Float = 1\n", SourceLocation{2, 21},
+                              kTypeMismatch);
+    }
+    SECTION("const c: Float = 1 in a function") {
+        checkDeclarationError("function main():\n    const c: Float = 1\n",
+                              SourceLocation{2, 22}, kTypeMismatch);
+    }
+    SECTION("module-level const c: Float = 1") {
+        checkDeclarationError("const c: Float = 1\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 18}, kTypeMismatch);
+    }
+    SECTION("an Integer call result for a Float target") {
+        checkDeclarationError("function i(): Integer:\n    return 1\nfunction main():\n"
+                              "    let f: Float = i()\n",
+                              SourceLocation{4, 20}, kTypeMismatch);
+    }
+    SECTION("assignment of an Integer to a Float parameter") {
+        checkDeclarationError("function f(p: Float): null:\n    p = 1\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{2, 9}, kTypeMismatch);
+    }
+}
+
+TEST_CASE("T4-FLT-TYPE-2 Float and other disjoint static types are type mismatches") {
+    // A Float parameter has static type Float; no implicit conversion in either direction.
+    const std::string prefix = "function f(p: Float, n: ?Float): null:\n";
+    constexpr std::array<StaticCase, 6> cases{{
+        {"Float to Integer", "    let i: Integer = p", 22},
+        {"Float to ?Integer", "    let i: ?Integer = p", 23},
+        {"Float to String", "    let s: String = p", 21},
+        {"Float to Boolean", "    let b: Boolean = p", 22},
+        {"String to Float", "    let x: Float = \"a\"", 20},
+        {"Boolean to ?Float", "    let x: ?Float = true", 21},
+    }};
+    for (const StaticCase& item : cases) {
+        DYNAMIC_SECTION(item.name) {
+            checkDeclarationError(prefix + std::string(item.line) + "\n" +
+                                      std::string(kTrailingMain),
+                                  SourceLocation{2, item.column}, kTypeMismatch);
+        }
+    }
+    SECTION("null to Float") {
+        checkDeclarationError("function main():\n    let x: Float = null\n",
+                              SourceLocation{2, 20}, kTypeMismatch);
+    }
+    SECTION("?Float to Float is a nullable value for a non-nullable target") {
+        checkDeclarationError(prefix + "    let x: Float = n\n" + std::string(kTrailingMain),
+                              SourceLocation{2, 20}, kNullableForNonNullable);
+    }
+    SECTION("! of a Float operand") {
+        checkDeclarationError(prefix + "    let b: Boolean = !p\n" + std::string(kTrailingMain),
+                              SourceLocation{2, 23}, kNotOperandBoolean);
+    }
+}
+
+TEST_CASE("T4-FLT-TYPE-1 Float and ?Float declarations without a Float value validate") {
+    SECTION("let n: ?Float = null") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n    let n: ?Float = null\n"));
+    }
+    SECTION("let n: ?Float without an initializer") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n    let n: ?Float\n"));
+    }
+    SECTION("a Float parameter and a Float return type") {
+        CHECK_NOTHROW(parseAndValidate("function f(x: Float): Float:\n    return x\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("a ?Float parameter and a ?Float return type") {
+        CHECK_NOTHROW(parseAndValidate("function f(x: ?Float): ?Float:\n    return x\n"
+                                       "function g(): ?Float:\n    return null\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("Float values flow to Float, ?Float, Object, and ?Object targets") {
+        CHECK_NOTHROW(parseAndValidate("function f(p: Float): null:\n"
+                                       "    let a: Float = p\n"
+                                       "    let b: ?Float = p\n"
+                                       "    let o: Object = p\n"
+                                       "    let q: ?Object = p\n"
+                                       "    const c: Float = p\n"
+                                       "    p = a\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("a Float call result for a Float target") {
+        CHECK_NOTHROW(parseAndValidate("function g(x: Float): Float:\n    return x\n"
+                                       "function f(p: Float): null:\n    let a: Float = g(p)\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("let f: Float = o with o: Object is checked at runtime") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n    let o: Object = 1\n"
+                                       "    let f: Float = o\n"));
+    }
+    SECTION("module-level const n: ?Float without an initializer") {
+        CHECK_NOTHROW(parseAndValidate("const n: ?Float\n" + std::string(kTrailingMain)));
+    }
+    SECTION("equality of Float operands with other types passes validation") {
+        CHECK_NOTHROW(parseAndValidate("function f(p: Float): Boolean:\n    return p == 1\n" +
+                                       std::string(kTrailingMain)));
+    }
+}
+
+TEST_CASE("T4-FLT-TYPE-2 calls and returns with Float types are checked at runtime") {
+    // Plan 0003 section 4.10 checks `let`, `const`, and assignment only; arguments and returns
+    // are the runtime ArgumentType and ReturnType errors (evaluate_test.cpp and CLI cases).
+    SECTION("g(x: Float) called with 1") {
+        CHECK_NOTHROW(parseAndValidate("function g(x: Float): null:\n    pass\n"
+                                       "function main():\n    g(1)\n"));
+    }
+    SECTION("a : Float function returning 1") {
+        CHECK_NOTHROW(parseAndValidate("function f(): Float:\n    return 1\n"
+                                       "function main():\n    f()\n"));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 3: the static type of a `Float` literal is `Float` (sections 4.3, 5.3; P1-T7;
+// T4-FLT-TYPE-1 and T4-FLT-TYPE-2 literal parts, T4-FLT-LEX-1 module-level `const PI`, and
+// T4-FLT-LEX-10 `!-1.5`), in function bodies and in module-level initializers.
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("T4-FLT-TYPE-2 a Float literal for a non-Float target is a type mismatch") {
+    SECTION("let i: Integer = 1.0") {
+        checkDeclarationError("function main():\n    let i: Integer = 1.0\n",
+                              SourceLocation{2, 22}, kTypeMismatch);
+    }
+    constexpr std::array<StaticCase, 7> cases{{
+        {"negative literal to Integer", "    let i: Integer = -1.5", 22},
+        {"to ?Integer", "    let i: ?Integer = 1.5", 23},
+        {"to String", "    let s: String = 1.5", 21},
+        {"to Boolean", "    let b: Boolean = 0.0", 22},
+        {"to Symbol", "    let s: Symbol = 1.5", 21},
+        {"to null", "    let n: null = 1.5", 19},
+        {"const to Integer", "    const c: Integer = 1.0", 24},
+    }};
+    for (const StaticCase& item : cases) {
+        DYNAMIC_SECTION(item.name) {
+            checkDeclarationError("function u(): null:\n" + std::string(item.line) + "\n" +
+                                      std::string(kTrailingMain),
+                                  SourceLocation{2, item.column}, kTypeMismatch);
+        }
+    }
+    SECTION("assignment of a Float literal to an Integer variable") {
+        checkDeclarationError("function main():\n    let i: Integer = 1\n    i = 2.5\n",
+                              SourceLocation{3, 9}, kTypeMismatch);
+    }
+    SECTION("module-level const c: Integer = 1.0") {
+        checkDeclarationError("const c: Integer = 1.0\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 20}, kTypeMismatch);
+    }
+    SECTION("module-level const s: String = -2.5") {
+        checkDeclarationError("const s: String = -2.5\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 19}, kTypeMismatch);
+    }
+}
+
+TEST_CASE("T4-FLT-LEX-10 ! of a Float literal is operand of ! must be Boolean at the literal") {
+    SECTION("!-1.5 in a function body") {
+        checkDeclarationError("function main():\n    let b: Boolean = !-1.5\n",
+                              SourceLocation{2, 23}, kNotOperandBoolean);
+    }
+    SECTION("!1.5 in a function body") {
+        checkDeclarationError("function main():\n    let b: Boolean = !1.5\n",
+                              SourceLocation{2, 23}, kNotOperandBoolean);
+    }
+    SECTION("!-1.5 as a returned expression") {
+        checkDeclarationError("function t(): Boolean:\n    return !-1.5\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{2, 13}, kNotOperandBoolean);
+    }
+    SECTION("!-1.5 in a module-level initializer") {
+        checkDeclarationError("const b: Boolean = !-1.5\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 21}, kNotOperandBoolean);
+    }
+}
+
+TEST_CASE("T4-FLT-TYPE-1 Float literals validate for Float, ?Float, Object, and ?Object targets") {
+    SECTION("let a: Float = 1.0 and let o: Object = 1.5") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n    let a: Float = 1.0\n"
+                                       "    let o: Object = 1.5\n"));
+    }
+    SECTION("the draft's legal declarations") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    let a: Float = 1.0\n"
+                                       "    let b: Float = 1.1\n"
+                                       "    let c: Float = -4.0\n"));
+    }
+    SECTION("?Float, ?Object, const, and assignment") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    let n: ?Float = 0.5\n"
+                                       "    let q: ?Object = -1.5\n"
+                                       "    const c: Float = 0.0\n"
+                                       "    const d: ?Float = 2.5\n"
+                                       "    let a: Float = 1.0\n"
+                                       "    a = -2.5\n"
+                                       "    n = 3.5\n"));
+    }
+    SECTION("a Float literal returned from Float, ?Float, and Object functions") {
+        CHECK_NOTHROW(parseAndValidate("function f(): Float:\n    return 1.5\n"
+                                       "function g(): ?Float:\n    return -1.5\n"
+                                       "function h(): Object:\n    return 0.0\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("a Float literal argument for a Float parameter") {
+        CHECK_NOTHROW(parseAndValidate("function g(x: Float): Float:\n    return x\n"
+                                       "function main():\n    g(1.5)\n    g(-1.5)\n"));
+    }
+    SECTION("typeof and equality with Float literals") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    let s: String = typeof(1.5)\n"
+                                       "    let e: Boolean = 1.5 == 1.5\n"
+                                       "    let m: Boolean = 1 == 1.0\n"
+                                       "    let n: Boolean = 1.0 != \"1.0\"\n"));
+    }
+}
+
+TEST_CASE("T4-FLT-LEX-1 module-level Float constants validate") {
+    SECTION("const PI: Float = 3.14159") {
+        CHECK_NOTHROW(parseAndValidate("const PI: Float = 3.14159\n" + std::string(kTrailingMain)));
+    }
+    SECTION("Float, ?Float, Object, and ?Object constants and their use") {
+        CHECK_NOTHROW(parseAndValidate("const A: Float = -0.5\n"
+                                       "const B: ?Float = 1.5\n"
+                                       "const C: Object = 2.5\n"
+                                       "const D: ?Object = 3.5\n"
+                                       "const E: Boolean = A == -0.5\n"
+                                       "function f(): Float:\n    return A\n" +
+                                       std::string(kTrailingMain)));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 6: `round` and `round_banker` (sections 4.7.1, 5.3; P1-T7; T4-RND-I-4,
+// T4-RND-A-5, T4-RND-A-6). The static type of both is `Integer`; names in the argument are
+// resolved with the existing errors, and the argument's type is left to runtime (DQ-5 b); in a
+// module-level initializer either is `not allowed in a module-level initializer` at the keyword
+// (DQ-5 a).
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("T4-RND-I-4 round and round_banker have the static type Integer") {
+    SECTION("let i: Integer = round(1.5) validates") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n    let i: Integer = round(1.5)\n"
+                                       "    return i\n"));
+    }
+    SECTION("let s: String = round(1.5) is type mismatch at round") {
+        checkDeclarationError("function main():\n    let s: String = round(1.5)\n",
+                              SourceLocation{2, 21}, kTypeMismatch);
+    }
+    SECTION("let f: Float = round_banker(1.5) is type mismatch at round_banker") {
+        checkDeclarationError("function main():\n    let f: Float = round_banker(1.5)\n",
+                              SourceLocation{2, 20}, kTypeMismatch);
+    }
+    constexpr std::array<StaticCase, 6> mismatches{{
+        {"round to ?Float", "    let f: ?Float = round(1.5)", 21},
+        {"round_banker to String", "    let s: String = round_banker(-2.5)", 21},
+        {"round to Boolean", "    let b: Boolean = round(1.5)", 22},
+        {"round_banker to Symbol", "    let s: Symbol = round_banker(1.5)", 21},
+        {"round to null", "    let n: null = round(1.5)", 19},
+        {"const round_banker to Float", "    const c: Float = round_banker(1.5)", 22},
+    }};
+    for (const StaticCase& item : mismatches) {
+        DYNAMIC_SECTION(item.name) {
+            checkDeclarationError("function u(): null:\n" + std::string(item.line) + "\n" +
+                                      std::string(kTrailingMain),
+                                  SourceLocation{2, item.column}, kTypeMismatch);
+        }
+    }
+    SECTION("assignment of round(1.5) to a Float variable is type mismatch at round") {
+        checkDeclarationError("function main():\n    let f: Float = 1.0\n    f = round(1.5)\n",
+                              SourceLocation{3, 9}, kTypeMismatch);
+    }
+    SECTION("! of a numeric pseudo-call is operand of ! must be Boolean at the keyword") {
+        checkDeclarationError("function main():\n    let b: Boolean = !round(1.5)\n",
+                              SourceLocation{2, 23}, kNotOperandBoolean);
+    }
+    SECTION("Integer, ?Integer, Object, and ?Object targets validate") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    let a: Integer = round(1.5)\n"
+                                       "    let b: ?Integer = round_banker(2.5)\n"
+                                       "    let c: Object = round(-0.5)\n"
+                                       "    let d: ?Object = round_banker(0.5)\n"
+                                       "    const e: Integer = round(3.5)\n"
+                                       "    a = round_banker(4.5)\n"
+                                       "    let s: String = typeof(round(1.5))\n"
+                                       "    let q: Boolean = round(1.5) == 2\n"
+                                       "    return round(2.5)\n"));
+    }
+    SECTION("statements and arguments") {
+        CHECK_NOTHROW(parseAndValidate("function g(x: Integer): Integer:\n    return x\n"
+                                       "function main():\n"
+                                       "    round(1.5)\n"
+                                       "    round_banker(2.5)\n"
+                                       "    return g(round(1.5))\n"));
+    }
+}
+
+TEST_CASE("Plan 0004 numeric pseudo-call arguments are checked at runtime (DQ-5 b)") {
+    // The argument's static type is never checked against `Float`, so these validate and fail
+    // at runtime with ArgumentType (T4-RND-A-1).
+    for (const std::string_view call :
+         {"round(1)", "round(null)", "round(\"a\")", "round_banker(true)", "round_banker(-7)",
+          "round(round(1.5))", "round(o)", "round_banker(n)"}) {
+        INFO("call " << call);
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    let o: Object = 1.5\n"
+                                       "    let n: ?Float = null\n"
+                                       "    return " +
+                                       std::string(call) + "\n"));
+    }
+}
+
+TEST_CASE("T4-RND-A-5 a numeric pseudo-call in a module-level initializer is not allowed") {
+    SECTION("const X: Integer = round(1.5)") {
+        checkDeclarationError("const X: Integer = round(1.5)\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 20}, kNotAllowedInModuleInitializer);
+    }
+    SECTION("const Y: Integer = round_banker(1.5)") {
+        checkDeclarationError("const Y: Integer = round_banker(1.5)\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{1, 20}, kNotAllowedInModuleInitializer);
+    }
+    SECTION("inside an equality, a !, and with a mismatching type") {
+        checkDeclarationError("const B: Boolean = 1 == round(1.5)\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 25}, kNotAllowedInModuleInitializer);
+        checkDeclarationError("const B: Boolean = !round_banker(1.5)\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{1, 21}, kNotAllowedInModuleInitializer);
+        checkDeclarationError("const S: String = round(1.5)\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 19}, kNotAllowedInModuleInitializer);
+    }
+    SECTION("with an argument that would itself be a declaration error, the keyword wins") {
+        checkDeclarationError("const X: Integer = round(nope)\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 20}, kNotAllowedInModuleInitializer);
+    }
+}
+
+TEST_CASE("T4-RND-A-6 names inside a numeric pseudo-call argument are validated") {
+    SECTION("round(undefinedName) is undefined identifier at the name") {
+        checkDeclarationError("function main():\n    return round(undefinedName)\n",
+                              SourceLocation{2, 18}, kUndefinedIdentifier);
+    }
+    SECTION("round(main) is the main error at main") {
+        checkDeclarationError("function main():\n    return round(main)\n",
+                              SourceLocation{2, 18}, kMainName);
+    }
+    SECTION("round_banker(undefinedName) and round_banker(main), as statements") {
+        checkDeclarationError("function main():\n    round_banker(undefinedName)\n",
+                              SourceLocation{2, 18}, kUndefinedIdentifier);
+        checkDeclarationError("function main():\n    round_banker(main)\n",
+                              SourceLocation{2, 18}, kMainName);
+    }
+    SECTION("a local used before its declaration") {
+        checkDeclarationError("function main():\n    round(x)\n    let x: Float = 1.5\n",
+                              SourceLocation{2, 11}, kUsedBeforeDeclaration);
+    }
+    SECTION("a bare symbol is not allowed as the argument") {
+        checkDeclarationError("function main():\n    symbol s\n    return round(s)\n",
+                              SourceLocation{3, 18}, kSymbolNotAllowed);
+    }
+    SECTION("a name nested inside a call in the argument") {
+        checkDeclarationError("function f(x: Object): Float:\n    return 1.5\n"
+                              "function main():\n    return round(f(nope))\n",
+                              SourceLocation{4, 20}, kUndefinedIdentifier);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 8: `round_float` and `round_float_banker` (sections 4.7.1, 4.7.4, 5.3; P1-T7;
+// the static parts of T4-RND-F-5; T4-RND-A-5 and T4-RND-A-6 applied to these two words). The
+// static type of both is `Float`, with or without `precision`; names in both arguments are
+// resolved with the existing errors, and argument types are left to runtime (DQ-5 b); in a
+// module-level initializer either is `not allowed in a module-level initializer` at the keyword
+// (DQ-5 a).
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("T4-RND-F-5 round_float and round_float_banker have the static type Float") {
+    SECTION("let f: Float = round_float(1.5) validates") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n    let f: Float = round_float(1.5)\n"
+                                       "    return 0\n"));
+    }
+    SECTION("let i: Integer = round_float(1.5) is type mismatch at round_float") {
+        checkDeclarationError("function main():\n    let i: Integer = round_float(1.5)\n",
+                              SourceLocation{2, 22}, kTypeMismatch);
+    }
+    constexpr std::array<StaticCase, 8> mismatches{{
+        {"round_float with precision to Integer", "    let i: Integer = round_float(1.5, 2)",
+         22},
+        {"round_float_banker to Integer", "    let i: Integer = round_float_banker(1.5)", 22},
+        {"round_float_banker to ?Integer", "    let i: ?Integer = round_float_banker(1.5, 1)",
+         23},
+        {"round_float to String", "    let s: String = round_float(1.5)", 21},
+        {"round_float_banker to Boolean", "    let b: Boolean = round_float_banker(1.5)", 22},
+        {"round_float to Symbol", "    let s: Symbol = round_float(1.5, 0)", 21},
+        {"round_float to null", "    let n: null = round_float(1.5)", 19},
+        {"const round_float_banker to Integer",
+         "    const c: Integer = round_float_banker(2.5, -1)", 24},
+    }};
+    for (const StaticCase& item : mismatches) {
+        DYNAMIC_SECTION(item.name) {
+            checkDeclarationError("function u(): null:\n" + std::string(item.line) + "\n" +
+                                      std::string(kTrailingMain),
+                                  SourceLocation{2, item.column}, kTypeMismatch);
+        }
+    }
+    SECTION("assignment of round_float(1.5) to an Integer variable is type mismatch") {
+        checkDeclarationError("function main():\n    let i: Integer = 1\n"
+                              "    i = round_float(1.5)\n",
+                              SourceLocation{3, 9}, kTypeMismatch);
+    }
+    SECTION("returning round_float_banker(1.5) from an Integer function is left to runtime") {
+        // Plan 0003 section 4.10 checks `let`, `const`, and assignment only; a return value is
+        // the runtime ReturnType error (evaluate_test.cpp).
+        CHECK_NOTHROW(parseAndValidate("function g(): Integer:\n"
+                                       "    return round_float_banker(1.5)\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("! of round_float is operand of ! must be Boolean at the keyword") {
+        checkDeclarationError("function main():\n    let b: Boolean = !round_float(1.5)\n",
+                              SourceLocation{2, 23}, kNotOperandBoolean);
+    }
+    SECTION("Float, ?Float, Object, and ?Object targets validate") {
+        CHECK_NOTHROW(parseAndValidate("function g(): Float:\n"
+                                       "    return round_float_banker(2.5, 0)\n"
+                                       "function main():\n"
+                                       "    let a: Float = round_float(1.5)\n"
+                                       "    let b: ?Float = round_float_banker(2.5, 1)\n"
+                                       "    let c: Object = round_float(-0.4)\n"
+                                       "    let d: ?Object = round_float_banker(0.5)\n"
+                                       "    const e: Float = round_float(3.14159, 2)\n"
+                                       "    a = round_float_banker(4.5, -1)\n"
+                                       "    let s: String = typeof(round_float(1.5, 1))\n"
+                                       "    let q: Boolean = round_float(-0.4) == 0.0\n"
+                                       "    return round(round_float(2.5))\n"));
+    }
+    SECTION("statements and arguments") {
+        CHECK_NOTHROW(parseAndValidate("function g(x: Float): Float:\n    return x\n"
+                                       "function main():\n"
+                                       "    round_float(1.5)\n"
+                                       "    round_float_banker(2.5, 1)\n"
+                                       "    let f: Float = g(round_float(1.5, round(2.5)))\n"
+                                       "    return 0\n"));
+    }
+}
+
+TEST_CASE("Plan 0004 round_float arguments are checked at runtime (DQ-5 b)") {
+    // Neither argument's static type is checked, so these validate and fail at runtime with
+    // ArgumentType (T4-RND-A-1, T4-RND-A-2).
+    for (const std::string_view call :
+         {"round_float(1, 2)", "round_float(1.5, 2.0)", "round_float(1.5, null)",
+          "round_float_banker(\"a\", true)", "round_float_banker(1.5, \"2\")",
+          "round_float(o, o)", "round_float_banker(n, q)", "round_float(1.5, round_float(1.5))",
+          "round_float(round(1.5), 1)"}) {
+        INFO("call " << call);
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    let o: Object = 1.5\n"
+                                       "    let n: ?Float = null\n"
+                                       "    let q: ?Integer = null\n"
+                                       "    let r: Object = " +
+                                       std::string(call) + "\n    return 0\n"));
+    }
+}
+
+TEST_CASE("T4-RND-A-5 round_float and round_float_banker in a module-level initializer") {
+    SECTION("const X: Float = round_float(1.5)") {
+        checkDeclarationError("const X: Float = round_float(1.5)\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 18}, kNotAllowedInModuleInitializer);
+    }
+    SECTION("const Y: Float = round_float_banker(1.5, 2)") {
+        checkDeclarationError("const Y: Float = round_float_banker(1.5, 2)\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{1, 18}, kNotAllowedInModuleInitializer);
+    }
+    SECTION("inside an equality and with a mismatching type") {
+        checkDeclarationError("const B: Boolean = 1.0 == round_float(1.5)\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{1, 27}, kNotAllowedInModuleInitializer);
+        checkDeclarationError("const I: Integer = round_float_banker(1.5)\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{1, 20}, kNotAllowedInModuleInitializer);
+    }
+    SECTION("with a precision argument that would itself be a declaration error") {
+        checkDeclarationError("const X: Float = round_float(1.5, nope)\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{1, 18}, kNotAllowedInModuleInitializer);
+    }
+}
+
+TEST_CASE("T4-RND-A-6 names inside both round_float arguments are validated") {
+    SECTION("an undefined name as value or as precision") {
+        checkDeclarationError("function main():\n    return round_float(undefinedName)\n",
+                              SourceLocation{2, 24}, kUndefinedIdentifier);
+        checkDeclarationError("function main():\n    return round_float(1.5, undefinedName)\n",
+                              SourceLocation{2, 29}, kUndefinedIdentifier);
+    }
+    SECTION("main as value or as precision") {
+        checkDeclarationError("function main():\n    round_float_banker(main)\n",
+                              SourceLocation{2, 24}, kMainName);
+        checkDeclarationError("function main():\n    round_float_banker(1.5, main)\n",
+                              SourceLocation{2, 29}, kMainName);
+    }
+    SECTION("the value is validated before the precision") {
+        checkDeclarationError("function main():\n    round_float(first, second)\n",
+                              SourceLocation{2, 17}, kUndefinedIdentifier);
+    }
+    SECTION("a local used before its declaration, as precision") {
+        checkDeclarationError("function main():\n    round_float(1.5, p)\n    let p: Integer = 1\n",
+                              SourceLocation{2, 22}, kUsedBeforeDeclaration);
+    }
+    SECTION("a bare symbol is not allowed as either argument") {
+        checkDeclarationError("function main():\n    symbol s\n    return round_float(s)\n",
+                              SourceLocation{3, 24}, kSymbolNotAllowed);
+        checkDeclarationError("function main():\n    symbol s\n    return round_float(1.5, s)\n",
+                              SourceLocation{3, 29}, kSymbolNotAllowed);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 11 (sections 4.8.8, 5.3; DQ-15; T4-GRP-3): groups make no AST node, so the
+// validator sees the inner expression and reports at its location, as if the parentheses were
+// absent. Groups are allowed in a module-level initializer; a pseudo-call inside one is not.
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("T4-GRP-3 const P: Integer = (round(1.5)) is not allowed at round") {
+    checkDeclarationError("const P: Integer = (round(1.5))\n" + std::string(kTrailingMain),
+                          SourceLocation{1, 21}, kNotAllowedInModuleInitializer);
+    checkDeclarationError("const Q: Integer = ((f()))\n" + std::string(kTrailingMain),
+                          SourceLocation{1, 22}, kNotAllowedInModuleInitializer);
+}
+
+TEST_CASE("Plan 0004 groups are transparent to static checks (DQ-15)") {
+    SECTION("module-level initializers with groups validate") {
+        CHECK_NOTHROW(parseAndValidate("const C: Integer = ((1))\n"
+                                       "const B: Boolean = !(1 == 2)\n"
+                                       "const D: Boolean = (C) != (2)\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("let s: String = (1) is type mismatch at the 1") {
+        checkDeclarationError("function main():\n    let s: String = (1)\n",
+                              SourceLocation{2, 22}, kTypeMismatch);
+    }
+    SECTION("!(1) is operand of ! must be Boolean at the 1") {
+        checkDeclarationError("function t(): Boolean:\n    return !(1)\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{2, 14}, kNotOperandBoolean);
+    }
+    SECTION("an undefined name inside a group is reported at the name") {
+        checkDeclarationError("function main():\n    return ((nope))\n", SourceLocation{2, 14},
+                              kUndefinedIdentifier);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 12 (sections 4.8.3, 4.8.6, 4.8.7, 5.3; P2-T5 parts): each operand of `+`, `-`,
+// `*`, `/`, and `%` is checked in source order, left operand first. A disjoint, nullable, or
+// bare-symbol operand is a declaration error at the operand's first byte with the section 5.3
+// message; a dynamic or wider non-nullable operand is left to runtime. Result static types:
+// `/` is `Float`, `%` is `Integer`, and `+`, `-`, `*` are `Integer`, `Float`, or the internal
+// *Integer or Float* type, which is valid against `Object` and `?Object`, runtime-checked
+// against `Integer`, `?Integer`, `Float`, and `?Float`, and a `type mismatch` elsewhere.
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// Plan 0004 section 5.3 operand messages.
+constexpr std::string_view kPlusOperand = "operand of + must be Integer or Float";
+constexpr std::string_view kMinusOperand = "operand of - must be Integer or Float";
+constexpr std::string_view kStarOperand = "operand of * must be Integer or Float";
+constexpr std::string_view kSlashOperand = "operand of / must be Integer or Float";
+constexpr std::string_view kPercentOperand = "operand of % must be Integer";
+
+/// An expression under test, the column of its expected error, and the expected message.
+struct OperandCase {
+    std::string_view expression;
+    std::size_t column;
+    std::string_view message;
+};
+
+/// The height of @p expression (plan 0004 section 4.8.7): 0 for a literal or name, otherwise 1
+/// plus the largest height of its children. Computed with an explicit stack, not recursion.
+[[nodiscard]] std::size_t expressionHeight(const ASTNode& expression) {
+    struct Entry {
+        const ASTNode* node;
+        std::size_t depth;
+    };
+    std::vector<Entry> pending{Entry{&expression, 0}};
+    std::size_t height = 0;
+    while (!pending.empty()) {
+        const Entry entry = pending.back();
+        pending.pop_back();
+        std::vector<const ASTNode*> children;
+        switch (entry.node->kind()) {
+        case NodeKind::BinaryExpr: {
+            const auto& binary = static_cast<const BinaryExpr&>(*entry.node);
+            children = {&binary.left(), &binary.right()};
+            break;
+        }
+        case NodeKind::UnaryExpr:
+            children = {&static_cast<const UnaryExpr&>(*entry.node).operand()};
+            break;
+        case NodeKind::CallExpr:
+            for (const auto& argument : static_cast<const CallExpr&>(*entry.node).arguments()) {
+                children.push_back(argument.get());
+            }
+            break;
+        case NodeKind::EchoCall:
+            children = {&static_cast<const EchoCall&>(*entry.node).argument()};
+            break;
+        case NodeKind::TypeofCall:
+            children = {&static_cast<const TypeofCall&>(*entry.node).argument()};
+            break;
+        case NodeKind::NumericCall: {
+            const auto& call = static_cast<const NumericCall&>(*entry.node);
+            children = {&call.firstArgument()};
+            if (call.secondArgument() != nullptr) {
+                children.push_back(call.secondArgument());
+            }
+            break;
+        }
+        default:
+            break;
+        }
+        if (!children.empty()) {
+            height = std::max(height, entry.depth + 1);
+            for (const ASTNode* child : children) {
+                REQUIRE(child != nullptr);
+                pending.push_back(Entry{child, entry.depth + 1});
+            }
+        }
+    }
+    return height;
+}
+
+/// The value of the first `return` statement of the function @p name in @p program.
+[[nodiscard]] const ASTNode& returnedExpression(const Program& program, std::string_view name) {
+    for (const ModuleItem& item : program) {
+        const std::shared_ptr<const FunctionDecl> function = asFunctionDecl(item);
+        if (function == nullptr || function->name() != name) {
+            continue;
+        }
+        for (const auto& statement : function->body().statements()) {
+            if (statement->kind() == NodeKind::ReturnStmt) {
+                const ASTNode* value = static_cast<const ReturnStmt&>(*statement).value();
+                REQUIRE(value != nullptr);
+                return *value;
+            }
+        }
+    }
+    INFO("no return statement in function " << name);
+    failMissingValue();
+}
+
+/// `f(f(...f(<inner>)...))` with @p depth calls.
+[[nodiscard]] std::string nestedCallText(std::size_t depth, std::string_view inner) {
+    std::string text;
+    for (std::size_t index = 0; index < depth; ++index) {
+        text += "f(";
+    }
+    text += inner;
+    text.append(depth, ')');
+    return text;
+}
+
+/// @p text repeated @p count times.
+[[nodiscard]] std::string repeatedText(std::string_view text, std::size_t count) {
+    std::string result;
+    for (std::size_t index = 0; index < count; ++index) {
+        result += text;
+    }
+    return result;
+}
+
+} // namespace
+
+TEST_CASE("T4-OP-TYPE-1 a disjoint, nullable, or bare-symbol operand fails at the operand") {
+    // Lines 1-4; the statement under test is on line 5, its expression at column 21.
+    const std::string prefix =
+        "function f(): null:\n    pass\n"
+        "function t(q: ?Integer, n: ?Float, a: Boolean, o: ?Object): Integer:\n"
+        "    symbol s\n";
+    const auto cases = std::to_array<OperandCase>({
+        {"1 + \"a\"", 25, kPlusOperand},
+        {"1 + null", 25, kPlusOperand},
+        {"true * 2", 21, kStarOperand},
+        {"1 - f", 25, kMinusOperand},
+        {"1 + s", 25, kPlusOperand},
+        {"1 + q", 25, kPlusOperand},
+        {"1.5 + n", 27, kPlusOperand},
+        {"!a + 1", 21, kPlusOperand},
+        {"1 / \"a\"", 25, kSlashOperand},
+        {"1 + o", 25, kPlusOperand},
+        {"\"a\" + null", 21, kPlusOperand},
+        {"1.5 % 2", 21, kPercentOperand},
+        {"5 % 2.0", 25, kPercentOperand},
+        {"5 % q", 25, kPercentOperand},
+        {"1 % true", 25, kPercentOperand},
+        {"n % 2", 21, kPercentOperand},
+        {"(\"a\") * 2", 22, kStarOperand},
+        {"(1 + 2) * \"a\"", 31, kStarOperand},
+        {"1 + (2 * \"a\")", 30, kStarOperand},
+        {"1 - 2 - s", 29, kMinusOperand},
+    });
+    for (const OperandCase& operandCase : cases) {
+        DYNAMIC_SECTION(operandCase.expression) {
+            checkDeclarationError(prefix + "    let r: Object = " +
+                                      std::string(operandCase.expression) + "\n    return 0\n" +
+                                      std::string(kTrailingMain),
+                                  SourceLocation{5, operandCase.column}, operandCase.message);
+        }
+    }
+    SECTION("the same errors in main and in a return value") {
+        checkDeclarationError("function main():\n    return 1 + \"a\"\n", SourceLocation{2, 16},
+                              kPlusOperand);
+        checkDeclarationError("function main():\n    return 5 % 2.0\n", SourceLocation{2, 16},
+                              kPercentOperand);
+    }
+}
+
+TEST_CASE("T4-OP-TYPE-1 dynamic and wider non-nullable operands are left to runtime") {
+    CHECK_NOTHROW(parseAndValidate(
+        "function t(o: Object, g: Function, i: Integer, x: Float): Integer:\n"
+        "    let a: Object = o + 1\n"
+        "    let b: Object = 1 * o\n"
+        "    let c: Object = g() - 1\n"
+        "    let d: Object = (o + 1) % 2\n"
+        "    let e: Object = o % o\n"
+        "    let h: Object = i + x\n"
+        "    let k: Object = x / i - i * x\n"
+        "    let m: Object = g() % g()\n"
+        "    return 0\n" +
+        std::string(kTrailingMain)));
+}
+
+TEST_CASE("T4-OP-TYPE-3 arithmetic result static types") {
+    // Line 1 is the prefix; the statement under test is on line 2.
+    const std::string prefix = "function t(o: Object, p: Float, k: Integer): Integer:\n";
+    SECTION("results that validate") {
+        CHECK_NOTHROW(parseAndValidate(prefix +
+                                       "    let a: Integer = 1 + 2\n"
+                                       "    let b: Float = 1 / 1\n"
+                                       "    let c: Integer = 7 % 2\n"
+                                       "    let d: Float = 1 + 0.5\n"
+                                       "    let e: Float = p * 2\n"
+                                       "    let f: ?Float = 1 / 2\n"
+                                       "    let g: Integer = k - 1 * 2\n"
+                                       "    let h: Float = 2 - p\n"
+                                       "    let j: Integer = (o + 1) % 2\n"
+                                       "    let n: Float = o / 1\n"
+                                       "    let m: Float = o + 0.5\n"
+                                       "    return a\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("Integer or Float is valid against Object and ?Object") {
+        CHECK_NOTHROW(parseAndValidate(prefix +
+                                       "    let a: Object = o + 1\n"
+                                       "    let b: ?Object = 1 - o\n"
+                                       "    let c: Object = o * o\n"
+                                       "    return 0\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("Integer or Float is checked at runtime against Integer, ?Integer, Float, ?Float") {
+        CHECK_NOTHROW(parseAndValidate(prefix +
+                                       "    let a: Integer = o + 1\n"
+                                       "    let b: ?Integer = o - 1\n"
+                                       "    let c: Float = o * 1\n"
+                                       "    let d: ?Float = 1 + o\n"
+                                       "    const e: Integer = o + o\n"
+                                       "    a = o + 1\n"
+                                       "    k = 2 * o\n"
+                                       "    let g: Integer = (o + 1) + 1\n"
+                                       "    return o + 1\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("a disjoint result is type mismatch at the expression's first byte") {
+        const auto cases = std::to_array<StaticCase>({
+            {"Integer + Integer to Float", "    let f: Float = 1 + 2", 20},
+            {"/ to Integer", "    let i: Integer = 7 / 2", 22},
+            {"mixed + to Integer", "    let i: Integer = 1 + 0.5", 22},
+            {"Float + Integer to Integer", "    let i: Integer = p + 1", 22},
+            {"Float * Integer to Integer", "    let i: Integer = 1.5 * 2", 22},
+            {"% to Float", "    let f: Float = 7 % 2", 20},
+            {"Integer chain to Float", "    let f: Float = 1 - 2 * 3", 20},
+            {"Integer or Float to String", "    let s: String = o + 1", 21},
+            {"Integer or Float to Boolean", "    let b: Boolean = o * 2", 22},
+            {"Integer or Float to ?String", "    let s: ?String = 1 - o", 22},
+            {"a group to String (T4-GRP-4)", "    let s: String = (1 + 2)", 22},
+            {"const Integer + Integer to Float", "    const c: Float = 1 + 1", 22},
+        });
+        for (const StaticCase& item : cases) {
+            DYNAMIC_SECTION(item.name) {
+                checkDeclarationError(prefix + std::string(item.line) + "\n    return 0\n" +
+                                          std::string(kTrailingMain),
+                                      SourceLocation{2, item.column}, kTypeMismatch);
+            }
+        }
+    }
+    SECTION("an arithmetic operand of ! is operand of ! must be Boolean at its first byte") {
+        checkDeclarationError(prefix + "    let b: Boolean = !(o + 1)\n    return 0\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{2, 24}, kNotOperandBoolean);
+        checkDeclarationError(prefix + "    let b: Boolean = !(1 + 1)\n    return 0\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{2, 24}, kNotOperandBoolean);
+    }
+}
+
+TEST_CASE("T4-OP-TYPE-3 T4-OP-CTX-3 arithmetic in returns, arguments, and equality validates") {
+    // A return value stays runtime-checked (plan 0003 DA7), so a Float function returning
+    // `1 + 1` validates; `echo(1 + 1)` is a runtime argument-type error (T4-OP-TYPE-5).
+    CHECK_NOTHROW(parseAndValidate("function one(): Float:\n    return 1 + 1\n"
+                                   "function id(x: Integer): Integer:\n    return x\n"
+                                   "function main():\n"
+                                   "    echo(1 + 1)\n"
+                                   "    echo(typeof(1 + 1))\n"
+                                   "    let b: Boolean = 1 + 1 == 2\n"
+                                   "    let c: Boolean = 1 / 1 != 1\n"
+                                   "    let r: Integer = round(7 / 2)\n"
+                                   "    return id((1 + 2)) + 40\n"));
+}
+
+TEST_CASE("T4-OP-CTX-1 arithmetic is allowed in module-level initializers") {
+    SECTION("valid module-level arithmetic, including a runtime division by zero") {
+        CHECK_NOTHROW(parseAndValidate("const TAU: Float = 2.0 * 3.14159\n"
+                                       "const N: Integer = 2 + 3 * 4\n"
+                                       "const X: Integer = 1 % 0\n"
+                                       "const A: Integer = 1\n"
+                                       "const B: Integer = A * 2 - 1\n"
+                                       "const M: Integer = (2 + 3) * 4\n"
+                                       "const H: Float = TAU / 2\n"
+                                       "const O: Object = A + 0.5\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("const Y: Integer = A + 1 before A is declared is used before declaration") {
+        checkDeclarationError("const Y: Integer = A + 1\nconst A: Integer = 1\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{1, 20}, kUsedBeforeDeclaration);
+    }
+    SECTION("operand errors at module level") {
+        checkDeclarationError("const Z: Integer = 1 + \"a\"\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 24}, kPlusOperand);
+        checkDeclarationError("symbol s\nconst W: Integer = s % 2\n" + std::string(kTrailingMain),
+                              SourceLocation{2, 20}, kPercentOperand);
+        checkDeclarationError("const F: Float = 1.5\nconst R: Integer = 3 % F\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{2, 24}, kPercentOperand);
+    }
+    SECTION("a pseudo-call or call operand is still not allowed at module level") {
+        checkDeclarationError("const P: Integer = round(1.5) + 1\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 20}, kNotAllowedInModuleInitializer);
+        checkDeclarationError("function f(): Integer:\n    return 1\n"
+                              "const Q: Integer = 1 + f()\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{3, 24}, kNotAllowedInModuleInitializer);
+    }
+    SECTION("result static types at module level") {
+        checkDeclarationError("const F: Float = 1 + 2\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 18}, kTypeMismatch);
+        checkDeclarationError("const S: String = 1 / 1\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 19}, kTypeMismatch);
+    }
+}
+
+TEST_CASE("Plan 0004 section 4.8.7 the deepest accepted arithmetic inputs bound the validator") {
+    // The validator walks one recursion level per AST level, so its recursion is bounded by the
+    // height of the deepest accepted expression: at most 256 minus the block level.
+    const std::string calleeF = "function f(x: Integer): Integer:\n    return x\n";
+    SECTION("T4-OP-N-4: f(f(f(x + 100 x 1) + 100 x 1) + 52 x 1) has height 255") {
+        std::string argument = "x";
+        for (const std::size_t length : {std::size_t{100}, std::size_t{100}, std::size_t{52}}) {
+            argument = "f(" + argument + repeatedText(" + 1", length) + ")";
+        }
+        const std::string source = calleeF + "function t(x: Integer): Integer:\n    return " +
+                                   argument + "\n" + std::string(kTrailingMain);
+        const Program program = parseSource(source);
+        CHECK_NOTHROW(validateProgram(program));
+        CHECK(expressionHeight(returnedExpression(program, "t")) == 255);
+    }
+    SECTION("T4-GRP-N-3: (200 calls + 54 x 1) and (200 calls) + 54 x 1 have height 254") {
+        for (const std::string& expression :
+             {"(" + nestedCallText(200, "a") + repeatedText(" + 1", 54) + ")",
+              "(" + nestedCallText(200, "a") + ")" + repeatedText(" + 1", 54)}) {
+            const std::string source = calleeF + "function t(a: Integer): Integer:\n    return " +
+                                       expression + "\n" + std::string(kTrailingMain);
+            const Program program = parseSource(source);
+            CHECK_NOTHROW(validateProgram(program));
+            CHECK(expressionHeight(returnedExpression(program, "t")) == 254);
+        }
+    }
+    SECTION("T4-OP-N-1: a module-level chain of 256 operators has height 256") {
+        const std::string source =
+            "const C: Integer = 1" + repeatedText(" * 1", 256) + "\n" + std::string(kTrailingMain);
+        const Program program = parseSource(source);
+        CHECK_NOTHROW(validateProgram(program));
+        REQUIRE_FALSE(program.empty());
+        REQUIRE(program[0]->kind() == NodeKind::ConstDecl);
+        const auto& constant = static_cast<const ConstDecl&>(*program[0]);
+        REQUIRE(constant.initializer() != nullptr);
+        CHECK(expressionHeight(*constant.initializer()) == 256);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 14 (sections 4.8.1, 4.8.3, 4.8.6, 4.8.7, 5.3; P2-T5 parts): each operand of `**`
+// is checked in source order, left operand first, with the message `operand of ** must be
+// Integer or Float`. The result's static type is `Float` when either operand is `Float` and
+// otherwise the internal *Integer or Float* type, because the class of `Integer ** Integer`
+// depends on the exponent's sign at runtime.
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// Plan 0004 section 5.3 operand message for `**`.
+constexpr std::string_view kStarStarOperand = "operand of ** must be Integer or Float";
+
+} // namespace
+
+TEST_CASE("T4-OP-TYPE-1 T4-GRP-4 a disjoint, nullable, or bare-symbol operand of ** fails") {
+    // Lines 1-4; the statement under test is on line 5, its expression at column 21.
+    const std::string prefix =
+        "function f(): null:\n    pass\n"
+        "function t(q: ?Integer, n: ?Float, a: Boolean, o: ?Object): Integer:\n"
+        "    symbol s\n";
+    const auto cases = std::to_array<OperandCase>({
+        {"2 ** (!a)", 27, kStarStarOperand},
+        {"\"a\" ** 2", 21, kStarStarOperand},
+        {"2 ** null", 26, kStarStarOperand},
+        {"true ** 2", 21, kStarStarOperand},
+        {"2 ** f", 26, kStarStarOperand},
+        {"2 ** s", 26, kStarStarOperand},
+        {"2 ** q", 26, kStarStarOperand},
+        {"n ** 2", 21, kStarStarOperand},
+        {"1.5 ** n", 28, kStarStarOperand},
+        {"o ** 2", 21, kStarStarOperand},
+        {"\"a\" ** true", 21, kStarStarOperand},
+        {"2 ** \"a\" ** 2", 26, kStarStarOperand},
+        {"2 ** 3 ** null", 31, kStarStarOperand},
+        {"(\"a\") ** 2", 22, kStarStarOperand},
+        {"1 + 2 ** s", 30, kStarStarOperand},
+        {"!a ** 2", 22, kStarStarOperand},
+    });
+    for (const OperandCase& operandCase : cases) {
+        DYNAMIC_SECTION(operandCase.expression) {
+            checkDeclarationError(prefix + "    let r: Object = " +
+                                      std::string(operandCase.expression) + "\n    return 0\n" +
+                                      std::string(kTrailingMain),
+                                  SourceLocation{5, operandCase.column}, operandCase.message);
+        }
+    }
+    SECTION("the same error in main and in a return value") {
+        checkDeclarationError("function main():\n    return 2 ** \"a\"\n", SourceLocation{2, 17},
+                              kStarStarOperand);
+    }
+    SECTION("!a ** b with numeric a and b is operand of ! must be Boolean at a") {
+        checkDeclarationError("function t(i: Integer, j: Integer): Boolean:\n    return !i ** j\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{2, 13}, kNotOperandBoolean);
+    }
+}
+
+TEST_CASE("T4-OP-TYPE-1 dynamic and wider non-nullable operands of ** are left to runtime") {
+    CHECK_NOTHROW(parseAndValidate(
+        "function t(o: Object, g: Function, i: Integer, x: Float): Integer:\n"
+        "    let a: Object = o ** 2\n"
+        "    let b: Object = 2 ** o\n"
+        "    let c: Object = g() ** 2\n"
+        "    let d: Object = i ** x\n"
+        "    let e: Object = (o ** 2) % 2\n"
+        "    let h: Object = x ** i ** x\n"
+        "    let m: Object = o ** o\n"
+        "    return 0\n" +
+        std::string(kTrailingMain)));
+}
+
+TEST_CASE("T4-OP-TYPE-3 ** result static types") {
+    // Line 1 is the prefix; the statement under test is on line 2.
+    const std::string prefix = "function t(o: Object, p: Float, k: Integer): Integer:\n";
+    SECTION("results that validate, including runtime-checked Integer or Float targets") {
+        CHECK_NOTHROW(parseAndValidate(prefix +
+                                       "    let a: Integer = 2 ** 3\n"
+                                       "    let b: Integer = 2 ** -1\n"
+                                       "    let c: Float = 2 ** 3\n"
+                                       "    let d: Float = 2.0 ** 3\n"
+                                       "    let e: Float = 2 ** 0.5\n"
+                                       "    let g: Float = p ** k\n"
+                                       "    let h: Object = 2 ** k\n"
+                                       "    let m: ?Integer = k ** 2\n"
+                                       "    let n: ?Float = 2 ** -1\n"
+                                       "    let x: Integer = (2 ** 3) ** 2\n"
+                                       "    let y: Object = o ** 2\n"
+                                       "    let z: Float = o ** 0.5\n"
+                                       "    let w: Integer = 2 ** k % 3\n"
+                                       "    let v: ?Object = k ** k\n"
+                                       "    const u: Integer = 2 ** k\n"
+                                       "    k = 2 ** k\n"
+                                       "    return 2 ** 3\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("a disjoint result is type mismatch at the expression's first byte") {
+        const auto cases = std::to_array<StaticCase>({
+            {"Integer ** Integer to String", "    let s: String = 2 ** 3", 21},
+            {"Float ** Integer to Integer", "    let i: Integer = 2.0 ** 3", 22},
+            {"Integer ** Float to Integer", "    let i: Integer = 2 ** 0.5", 22},
+            {"Float name ** Integer to Integer", "    let i: Integer = p ** 2", 22},
+            {"Object ** Float to Integer", "    let i: Integer = o ** 0.5", 22},
+            {"Integer or Float to Boolean", "    let b: Boolean = 2 ** 2", 22},
+            {"Integer or Float to ?String", "    let s: ?String = k ** 2", 22},
+            {"Float ** to ?Integer", "    let i: ?Integer = 2 ** 0.5", 23},
+            {"a grouped ** to String (T4-GRP-4)", "    let s: String = (2 ** 3)", 22},
+            {"const ** to String", "    const c: String = 2 ** 3", 23},
+        });
+        for (const StaticCase& item : cases) {
+            DYNAMIC_SECTION(item.name) {
+                checkDeclarationError(prefix + std::string(item.line) + "\n    return 0\n" +
+                                          std::string(kTrailingMain),
+                                      SourceLocation{2, item.column}, kTypeMismatch);
+            }
+        }
+    }
+    SECTION("a ** operand of ! is operand of ! must be Boolean at its first byte") {
+        checkDeclarationError(prefix + "    let b: Boolean = !(2 ** 2)\n    return 0\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{2, 24}, kNotOperandBoolean);
+    }
+}
+
+TEST_CASE("T4-OP-CTX-1 ** is allowed in module-level initializers") {
+    SECTION("valid module-level **, including a runtime division by zero") {
+        CHECK_NOTHROW(parseAndValidate("const P: Integer = 2 ** 10\n"
+                                       "const F: Float = 2.0 ** 0.5\n"
+                                       "const H: Object = P ** -1\n"
+                                       "const Q: Integer = (2 ** 3) ** 2\n"
+                                       "const Z: Integer = 0 ** -1\n"
+                                       "const G: Float = F ** P\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("operand errors, pseudo-call operands, and result types at module level") {
+        checkDeclarationError("const E: Integer = 2 ** \"a\"\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 25}, kStarStarOperand);
+        checkDeclarationError("symbol s\nconst W: Integer = s ** 2\n" + std::string(kTrailingMain),
+                              SourceLocation{2, 20}, kStarStarOperand);
+        checkDeclarationError("const R: Integer = 2 ** round(1.5)\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 25}, kNotAllowedInModuleInitializer);
+        checkDeclarationError("const S: String = 2 ** 3\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 19}, kTypeMismatch);
+        checkDeclarationError("const I: Integer = 2.0 ** 2\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 20}, kTypeMismatch);
+    }
+}
+
+TEST_CASE("Plan 0004 section 4.8.7 the deepest accepted ** chains bound the validator") {
+    // The validator walks one recursion level per AST level; a right-nested chain of n `**`
+    // has height n.
+    SECTION("a chain of 255 ** in a function body has height 255") {
+        const std::string source = "function t(): Integer:\n    return 1" +
+                                   repeatedText(" ** 1", 255) + "\n" +
+                                   std::string(kTrailingMain);
+        const Program program = parseSource(source);
+        CHECK_NOTHROW(validateProgram(program));
+        CHECK(expressionHeight(returnedExpression(program, "t")) == 255);
+    }
+    SECTION("a module-level chain of 256 ** has height 256") {
+        const std::string source =
+            "const C: Integer = 1" + repeatedText(" ** 1", 256) + "\n" + std::string(kTrailingMain);
+        const Program program = parseSource(source);
+        CHECK_NOTHROW(validateProgram(program));
+        REQUIRE_FALSE(program.empty());
+        REQUIRE(program[0]->kind() == NodeKind::ConstDecl);
+        const auto& constant = static_cast<const ConstDecl&>(*program[0]);
+        REQUIRE(constant.initializer() != nullptr);
+        CHECK(expressionHeight(*constant.initializer()) == 256);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 15 (sections 4.8.3, 4.8.6, 4.8.7, 4.8.9, 5.3; P2-T5 parts): the operand of a
+// unary minus is checked against {`Integer`, `Float`}. A disjoint, nullable, or bare-symbol
+// operand is a declaration error at the operand's first byte with the message `operand of unary
+// - must be Integer or Float`; a dynamic or wider non-nullable operand is left to runtime. The
+// result's static type is the operand's class, or the internal *Integer or Float* type for an
+// *Integer or Float*, dynamic, or runtime-checked operand. Unary minus is allowed in module-level
+// initializers.
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// Plan 0004 section 5.3 (DQ-22) operand message for unary minus.
+constexpr std::string_view kNegateOperand = "operand of unary - must be Integer or Float";
+
+} // namespace
+
+TEST_CASE("T4-NEG-4 a disjoint, nullable, or bare-symbol operand of unary minus fails") {
+    // Lines 1-4; the statement under test is on line 5, its expression at column 21.
+    const std::string prefix =
+        "function f(): null:\n    pass\n"
+        "function t(q: ?Integer, n: ?Float, b: Boolean, o: ?Object, x: Integer): Integer:\n"
+        "    symbol s\n";
+    const auto cases = std::to_array<OperandCase>({
+        {"-\"a\"", 22, kNegateOperand},
+        {"- \"a\"", 23, kNegateOperand},
+        {"-null", 22, kNegateOperand},
+        {"-true", 22, kNegateOperand},
+        {"-(1 == 1)", 23, kNegateOperand},
+        {"-f", 22, kNegateOperand},
+        {"-s", 22, kNegateOperand},
+        {"-q", 22, kNegateOperand},
+        {"-n", 22, kNegateOperand},
+        {"-typeof(x)", 22, kNegateOperand},
+        {"-!b", 22, kNegateOperand},
+        {"-o", 22, kNegateOperand},
+        {"-(\"a\")", 23, kNegateOperand},
+        {"- -\"a\"", 24, kNegateOperand},
+        {"1 + -\"a\"", 26, kNegateOperand},
+        {"2 ** -null", 27, kNegateOperand},
+        {"!-x", 22, kNotOperandBoolean},
+        {"!-(1.5)", 22, kNotOperandBoolean},
+    });
+    for (const OperandCase& operandCase : cases) {
+        DYNAMIC_SECTION(operandCase.expression) {
+            checkDeclarationError(prefix + "    let r: Object = " +
+                                      std::string(operandCase.expression) + "\n    return 0\n" +
+                                      std::string(kTrailingMain),
+                                  SourceLocation{5, operandCase.column}, operandCase.message);
+        }
+    }
+    SECTION("the same error in main and in a return value") {
+        checkDeclarationError("function main():\n    return -\"a\"\n", SourceLocation{2, 13},
+                              kNegateOperand);
+    }
+}
+
+TEST_CASE("T4-NEG-5 dynamic and wider non-nullable operands of unary minus are left to runtime") {
+    CHECK_NOTHROW(parseAndValidate("function t(o: Object, g: Function, x: Integer, p: Float): "
+                                   "Integer:\n"
+                                   "    let a: Object = -o\n"
+                                   "    let c: Object = -g()\n"
+                                   "    let d: Object = -(o + 1)\n"
+                                   "    let e: Object = -(x ** p)\n"
+                                   "    let h: Object = - -o\n"
+                                   "    echo(-x)\n"
+                                   "    echo(-(1))\n"
+                                   "    echo(- 1)\n"
+                                   "    echo(typeof(-o))\n"
+                                   "    return 0\n" +
+                                   std::string(kTrailingMain)));
+}
+
+TEST_CASE("T4-NEG-5 unary minus result static types") {
+    // Line 1 is the prefix; the statement under test is on line 2.
+    const std::string prefix = "function t(o: Object, x: Integer, p: Float): Integer:\n";
+    SECTION("results that validate, including runtime-checked targets") {
+        CHECK_NOTHROW(parseAndValidate(prefix +
+                                       "    let a: Integer = -x\n"
+                                       "    let b: Float = -(1.5)\n"
+                                       "    let c: Float = -p\n"
+                                       "    let d: Integer = -(2 ** 3)\n"
+                                       "    let e: Integer = -(2 ** -1)\n"
+                                       "    let g: Integer = -o\n"
+                                       "    let h: Float = -o\n"
+                                       "    let i: ?Integer = -x\n"
+                                       "    let j: ?Float = -p\n"
+                                       "    let k: Integer = - -x\n"
+                                       "    let m: Boolean = -(1) == -1\n"
+                                       "    let n: Boolean = -(1.5) == -1.5\n"
+                                       "    let u: Boolean = -(1) == -1.0\n"
+                                       "    let v: Integer = -(1 + 2) * 3\n"
+                                       "    let w: Float = 2 ** -x\n"
+                                       "    let y: Object = -(o * 2)\n"
+                                       "    const z: Integer = -x\n"
+                                       "    x = -x\n"
+                                       "    p = -p\n"
+                                       "    return -x\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("a disjoint result is type mismatch at the -") {
+        const auto cases = std::to_array<StaticCase>({
+            {"Integer to Float", "    let f: Float = -x", 20},
+            {"Float literal to Integer", "    let i: Integer = -(1.5)", 22},
+            {"Float name to Integer", "    let i: Integer = -p", 22},
+            {"Integer to String", "    let s: String = -x", 21},
+            {"Integer or Float to String", "    let s: String = -o", 21},
+            {"Integer or Float to Boolean", "    let b: Boolean = -(2 ** 3)", 22},
+            {"Float to ?String", "    let s: ?String = -p", 22},
+            {"const Integer to Float", "    const c: Float = -x", 22},
+            {"assignment of a Float to an Integer", "    x = -p", 9},
+            {"a negated group to String", "    let s: String = (-x)", 22},
+        });
+        for (const StaticCase& item : cases) {
+            DYNAMIC_SECTION(item.name) {
+                checkDeclarationError(prefix + std::string(item.line) + "\n    return 0\n" +
+                                          std::string(kTrailingMain),
+                                      SourceLocation{2, item.column}, kTypeMismatch);
+            }
+        }
+    }
+}
+
+TEST_CASE("T4-NEG-6 unary minus is allowed in module-level initializers") {
+    SECTION("valid module-level unary minus") {
+        CHECK_NOTHROW(parseAndValidate("const N: Integer = 5\n"
+                                       "const NEG: Integer = -N\n"
+                                       "const M: Integer = -(2 + 3)\n"
+                                       "const C: Float = - 4.0\n"
+                                       "const F: Float = -C\n"
+                                       "const O: Object = -N\n"
+                                       "const P: Integer = -(2 ** 3)\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("const B: Integer = -round(1.5) is still not allowed at round") {
+        checkDeclarationError("const B: Integer = -round(1.5)\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 21}, kNotAllowedInModuleInitializer);
+    }
+    SECTION("a call operand is still not allowed at module level") {
+        checkDeclarationError("function f(): Integer:\n    return 1\n"
+                              "const Q: Integer = -f()\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{3, 21}, kNotAllowedInModuleInitializer);
+    }
+    SECTION("operand errors, use before declaration, and result types at module level") {
+        checkDeclarationError("const E: Integer = -\"a\"\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 21}, kNegateOperand);
+        checkDeclarationError("symbol s\nconst W: Integer = -s\n" + std::string(kTrailingMain),
+                              SourceLocation{2, 21}, kNegateOperand);
+        checkDeclarationError("const Y: Integer = -A\nconst A: Integer = 1\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{1, 21}, kUsedBeforeDeclaration);
+        checkDeclarationError("const N: Integer = 5\nconst S: String = -N\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{2, 19}, kTypeMismatch);
+        checkDeclarationError("const G: Float = -1.5\nconst I: Integer = -G\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{2, 20}, kTypeMismatch);
+    }
+}
+
+TEST_CASE("Plan 0004 section 4.8.7 the deepest accepted unary-minus inputs bound the validator") {
+    // The validator walks one recursion level per AST level; each unary minus adds one level.
+    SECTION("T4-NEG-N-3: -(200 calls) + 54 x 1 has height 255") {
+        const std::string source = "function f(x: Integer): Integer:\n    return x\n"
+                                   "function t(a: Integer): Integer:\n    return -" +
+                                   nestedCallText(200, "a") + repeatedText(" + 1", 54) + "\n" +
+                                   std::string(kTrailingMain);
+        const Program program = parseSource(source);
+        CHECK_NOTHROW(validateProgram(program));
+        CHECK(expressionHeight(returnedExpression(program, "t")) == 255);
+    }
+    SECTION("T4-NEG-N-1: 255 unary minus in a function body have height 255") {
+        const std::string source = "function t(a: Integer): Integer:\n    return " +
+                                   repeatedText("- ", 255) + "a\n" + std::string(kTrailingMain);
+        const Program program = parseSource(source);
+        CHECK_NOTHROW(validateProgram(program));
+        CHECK(expressionHeight(returnedExpression(program, "t")) == 255);
+    }
+    SECTION("T4-NEG-N-1: 256 unary minus in a module-level initializer have height 256") {
+        const std::string source = "const C: Integer = " + repeatedText("- ", 256) + "1\n" +
+                                   std::string(kTrailingMain);
+        const Program program = parseSource(source);
+        CHECK_NOTHROW(validateProgram(program));
+        REQUIRE_FALSE(program.empty());
+        REQUIRE(program[0]->kind() == NodeKind::ConstDecl);
+        const auto& constant = static_cast<const ConstDecl&>(*program[0]);
+        REQUIRE(constant.initializer() != nullptr);
+        CHECK(expressionHeight(*constant.initializer()) == 256);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 17: `floor` and `ceil` (sections 4.7.1, 4.9, 5.3; P3-T1; the static parts of
+// T4-FC-3). The static type of both is `Integer`; names in the argument are resolved with the
+// existing errors, and the argument's type is left to runtime (DQ-5 b); in a module-level
+// initializer either is `not allowed in a module-level initializer` at the keyword (DQ-12).
+// `ciel` is an ordinary name (DQ-6).
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("T4-FC-3 floor and ceil have the static type Integer") {
+    SECTION("let i: Integer = floor(1.5) validates") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n    let i: Integer = floor(1.5)\n"
+                                       "    return i\n"));
+    }
+    SECTION("let f: Float = floor(1.5) is type mismatch at floor") {
+        checkDeclarationError("function main():\n    let f: Float = floor(1.5)\n",
+                              SourceLocation{2, 20}, kTypeMismatch);
+    }
+    SECTION("let f: Float = ceil(1.5) is type mismatch at ceil") {
+        checkDeclarationError("function main():\n    let f: Float = ceil(1.5)\n",
+                              SourceLocation{2, 20}, kTypeMismatch);
+    }
+    constexpr std::array<StaticCase, 7> mismatches{{
+        {"floor to ?Float", "    let f: ?Float = floor(1.5)", 21},
+        {"ceil to String", "    let s: String = ceil(-2.5)", 21},
+        {"floor to Boolean", "    let b: Boolean = floor(1.5)", 22},
+        {"ceil to Symbol", "    let s: Symbol = ceil(1.5)", 21},
+        {"floor to null", "    let n: null = floor(1.5)", 19},
+        {"const ceil to Float", "    const c: Float = ceil(1.5)", 22},
+        {"floor plus an Integer to Float", "    let f: Float = floor(1.5) + 1", 20},
+    }};
+    for (const StaticCase& item : mismatches) {
+        DYNAMIC_SECTION(item.name) {
+            checkDeclarationError("function u(): null:\n" + std::string(item.line) + "\n" +
+                                      std::string(kTrailingMain),
+                                  SourceLocation{2, item.column}, kTypeMismatch);
+        }
+    }
+    SECTION("assignment of ceil(1.5) to a Float variable is type mismatch at ceil") {
+        checkDeclarationError("function main():\n    let f: Float = 1.0\n    f = ceil(1.5)\n",
+                              SourceLocation{3, 9}, kTypeMismatch);
+    }
+    SECTION("! of floor is operand of ! must be Boolean at the keyword") {
+        checkDeclarationError("function main():\n    let b: Boolean = !floor(1.5)\n",
+                              SourceLocation{2, 23}, kNotOperandBoolean);
+    }
+    SECTION("Integer, ?Integer, Object, and ?Object targets and Integer uses validate") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    let a: Integer = floor(1.5)\n"
+                                       "    let b: ?Integer = ceil(2.5)\n"
+                                       "    let c: Object = floor(-0.5)\n"
+                                       "    let d: ?Object = ceil(0.5)\n"
+                                       "    const e: Integer = floor(3.5)\n"
+                                       "    a = ceil(4.5)\n"
+                                       "    let s: String = typeof(floor(1.5))\n"
+                                       "    let q: Boolean = ceil(1.5) == 2\n"
+                                       "    let m: Integer = floor(1.5) % 2\n"
+                                       "    let p: Integer = -ceil(1.5) * 2\n"
+                                       "    let g: Float = floor(10 / 3) / 2\n"
+                                       "    return floor(2.5)\n"));
+    }
+    SECTION("statements and arguments") {
+        CHECK_NOTHROW(parseAndValidate("function g(x: Integer): Integer:\n    return x\n"
+                                       "function main():\n"
+                                       "    floor(1.5)\n"
+                                       "    ceil(2.5)\n"
+                                       "    return g(ceil(1.5))\n"));
+    }
+}
+
+TEST_CASE("Plan 0004 floor and ceil arguments are checked at runtime (DQ-5 b)") {
+    // The argument's static type is never checked against `Float`, so these validate and fail
+    // at runtime with ArgumentType (T4-FC-3).
+    for (const std::string_view call :
+         {"floor(10)", "floor(null)", "ceil(\"a\")", "floor(true)", "ceil(-7)",
+          "floor(ceil(1.5))", "floor(o)", "ceil(n)", "floor(10 % 3)"}) {
+        INFO("call " << call);
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    let o: Object = 1.5\n"
+                                       "    let n: ?Float = null\n"
+                                       "    return " +
+                                       std::string(call) + "\n"));
+    }
+}
+
+TEST_CASE("T4-FC-3 floor and ceil in a module-level initializer are not allowed") {
+    SECTION("const F: Integer = floor(1.5)") {
+        checkDeclarationError("const F: Integer = floor(1.5)\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 20}, kNotAllowedInModuleInitializer);
+    }
+    SECTION("const C: Integer = ceil(1.5)") {
+        checkDeclarationError("const C: Integer = ceil(1.5)\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 20}, kNotAllowedInModuleInitializer);
+    }
+    SECTION("inside an equality, arithmetic, a group, a unary minus, and with a mismatching type") {
+        checkDeclarationError("const B: Boolean = 1 == ceil(1.5)\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 25}, kNotAllowedInModuleInitializer);
+        checkDeclarationError("const N: Integer = 1 + floor(1.5)\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 24}, kNotAllowedInModuleInitializer);
+        checkDeclarationError("const G: Integer = (ceil(1.5))\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 21}, kNotAllowedInModuleInitializer);
+        checkDeclarationError("const M: Integer = -floor(1.5)\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 21}, kNotAllowedInModuleInitializer);
+        checkDeclarationError("const S: Float = floor(1.5)\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 18}, kNotAllowedInModuleInitializer);
+    }
+    SECTION("with an argument that would itself be a declaration error, the keyword wins") {
+        checkDeclarationError("const X: Integer = floor(nope)\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 20}, kNotAllowedInModuleInitializer);
+    }
+}
+
+TEST_CASE("T4-FC-3 names inside a floor or ceil argument are validated") {
+    SECTION("floor(undefinedName) is undefined identifier at the name") {
+        checkDeclarationError("function main():\n    return floor(undefinedName)\n",
+                              SourceLocation{2, 18}, kUndefinedIdentifier);
+    }
+    SECTION("ceil(main) is the main error at main") {
+        checkDeclarationError("function main():\n    return ceil(main)\n",
+                              SourceLocation{2, 17}, kMainName);
+    }
+    SECTION("a local used before its declaration") {
+        checkDeclarationError("function main():\n    floor(x)\n    let x: Float = 1.5\n",
+                              SourceLocation{2, 11}, kUsedBeforeDeclaration);
+    }
+    SECTION("a bare symbol is not allowed as the argument") {
+        checkDeclarationError("function main():\n    symbol s\n    return ceil(s)\n",
+                              SourceLocation{3, 17}, kSymbolNotAllowed);
+    }
+}
+
+TEST_CASE("T4-FC-3 ciel is an ordinary name (DQ-6)") {
+    SECTION("ciel as a function, parameter, let, and const name validates") {
+        CHECK_NOTHROW(parseAndValidate("function ciel(x: Float): Integer:\n"
+                                       "    return ceil(x)\n"
+                                       "function g(cielValue: Integer): Integer:\n"
+                                       "    return cielValue\n"
+                                       "function main():\n"
+                                       "    return g(ciel(1.5))\n"));
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    let ciel: Integer = 5\n"
+                                       "    const cielConstant: Integer = ciel\n"
+                                       "    return cielConstant\n"));
+    }
+    SECTION("ciel(1.5) with no function ciel is undefined identifier at ciel") {
+        checkDeclarationError("function main():\n    return ciel(1.5)\n", SourceLocation{2, 12},
+                              kUndefinedIdentifier);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 18: `intdiv` (sections 4.7.1, 4.10, 5.3; P4-T1; the static parts of
+// T4-IDIV-4). Its static type is `Integer`; names in both arguments are resolved with the
+// existing errors, and the argument types are left to runtime (DQ-5 b); in a module-level
+// initializer it is `not allowed in a module-level initializer` at the keyword (DQ-12).
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("T4-IDIV-4 intdiv has the static type Integer") {
+    SECTION("let b: Integer = intdiv(10, 3) validates") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n    let b: Integer = intdiv(10, 3)\n"
+                                       "    return b\n"));
+    }
+    SECTION("let f: Float = intdiv(1, 2) is type mismatch at intdiv") {
+        checkDeclarationError("function main():\n    let f: Float = intdiv(1, 2)\n",
+                              SourceLocation{2, 20}, kTypeMismatch);
+    }
+    constexpr std::array<StaticCase, 7> mismatches{{
+        {"intdiv to ?Float", "    let f: ?Float = intdiv(1, 2)", 21},
+        {"intdiv to String", "    let s: String = intdiv(-7, 2)", 21},
+        {"intdiv to Boolean", "    let b: Boolean = intdiv(1, 2)", 22},
+        {"intdiv to Symbol", "    let s: Symbol = intdiv(1, 2)", 21},
+        {"intdiv to null", "    let n: null = intdiv(1, 2)", 19},
+        {"const intdiv to Float", "    const c: Float = intdiv(1, 2)", 22},
+        {"intdiv plus an Integer to Float", "    let f: Float = intdiv(1, 2) + 1", 20},
+    }};
+    for (const StaticCase& item : mismatches) {
+        DYNAMIC_SECTION(item.name) {
+            checkDeclarationError("function u(): null:\n" + std::string(item.line) + "\n" +
+                                      std::string(kTrailingMain),
+                                  SourceLocation{2, item.column}, kTypeMismatch);
+        }
+    }
+    SECTION("assignment of intdiv(1, 2) to a Float variable is type mismatch at intdiv") {
+        checkDeclarationError("function main():\n    let f: Float = 1.0\n    f = intdiv(1, 2)\n",
+                              SourceLocation{3, 9}, kTypeMismatch);
+    }
+    SECTION("! of intdiv is operand of ! must be Boolean at the keyword") {
+        checkDeclarationError("function main():\n    let b: Boolean = !intdiv(1, 2)\n",
+                              SourceLocation{2, 23}, kNotOperandBoolean);
+    }
+    SECTION("Integer, ?Integer, Object, and ?Object targets and Integer uses validate") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    let a: Integer = intdiv(10, 3)\n"
+                                       "    let b: ?Integer = intdiv(-7, 2)\n"
+                                       "    let c: Object = intdiv(7, -2)\n"
+                                       "    let d: ?Object = intdiv(0, 5)\n"
+                                       "    const e: Integer = intdiv(6, -3)\n"
+                                       "    a = intdiv(a, 2)\n"
+                                       "    let s: String = typeof(intdiv(7, 2))\n"
+                                       "    let q: Boolean = intdiv(10, 3) == floor(10 / 3)\n"
+                                       "    let m: Integer = intdiv(7, 2) % 2\n"
+                                       "    let p: Integer = -intdiv(7, 2) * 2\n"
+                                       "    let g: Float = intdiv(7, 2) / 2\n"
+                                       "    return intdiv(a, 3)\n"));
+    }
+    SECTION("statements and arguments") {
+        CHECK_NOTHROW(parseAndValidate("function g(x: Integer): Integer:\n    return x\n"
+                                       "function main():\n"
+                                       "    intdiv(7, 2)\n"
+                                       "    return g(intdiv(7, 2))\n"));
+    }
+}
+
+TEST_CASE("Plan 0004 intdiv arguments are checked at runtime (DQ-5 b)") {
+    // The argument static types are never checked against `Integer`, so these validate and fail
+    // at runtime with ArgumentType (T4-IDIV-4).
+    for (const std::string_view call :
+         {"intdiv(10.0, 3)", "intdiv(10, 3.0)", "intdiv(10, null)", "intdiv(\"a\", 1)",
+          "intdiv(true, false)", "intdiv(o, n)", "intdiv(round_float(1.5), 2)",
+          "intdiv(1 / 2, 1)"}) {
+        INFO("call " << call);
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    let o: Object = 1.5\n"
+                                       "    let n: ?Integer = null\n"
+                                       "    return " +
+                                       std::string(call) + "\n"));
+    }
+}
+
+TEST_CASE("T4-IDIV-4 intdiv in a module-level initializer is not allowed") {
+    SECTION("const D: Integer = intdiv(1, 2)") {
+        checkDeclarationError("const D: Integer = intdiv(1, 2)\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 20}, kNotAllowedInModuleInitializer);
+    }
+    SECTION("inside an equality, arithmetic, a group, a unary minus, and with a mismatching type") {
+        checkDeclarationError("const B: Boolean = 1 == intdiv(1, 2)\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{1, 25}, kNotAllowedInModuleInitializer);
+        checkDeclarationError("const N: Integer = 1 + intdiv(1, 2)\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 24}, kNotAllowedInModuleInitializer);
+        checkDeclarationError("const G: Integer = (intdiv(1, 2))\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 21}, kNotAllowedInModuleInitializer);
+        checkDeclarationError("const M: Integer = -intdiv(1, 2)\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 21}, kNotAllowedInModuleInitializer);
+        checkDeclarationError("const S: Float = intdiv(1, 2)\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 18}, kNotAllowedInModuleInitializer);
+    }
+    SECTION("with arguments that would themselves be declaration errors, the keyword wins") {
+        checkDeclarationError("const X: Integer = intdiv(nope, 1)\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 20}, kNotAllowedInModuleInitializer);
+        checkDeclarationError("const Y: Integer = intdiv(1, nope)\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 20}, kNotAllowedInModuleInitializer);
+    }
+}
+
+TEST_CASE("T4-IDIV-4 names inside intdiv arguments are validated") {
+    SECTION("an undefined dividend is undefined identifier at the name") {
+        checkDeclarationError("function main():\n    return intdiv(undefinedName, 1)\n",
+                              SourceLocation{2, 19}, kUndefinedIdentifier);
+    }
+    SECTION("an undefined divisor is undefined identifier at the name") {
+        checkDeclarationError("function main():\n    return intdiv(1, undefinedName)\n",
+                              SourceLocation{2, 22}, kUndefinedIdentifier);
+    }
+    SECTION("the dividend is validated before the divisor") {
+        checkDeclarationError("function main():\n    return intdiv(first, second)\n",
+                              SourceLocation{2, 19}, kUndefinedIdentifier);
+    }
+    SECTION("intdiv(main, 1) is the main error at main") {
+        checkDeclarationError("function main():\n    return intdiv(main, 1)\n",
+                              SourceLocation{2, 19}, kMainName);
+    }
+    SECTION("a local used before its declaration") {
+        checkDeclarationError("function main():\n    intdiv(1, x)\n    let x: Integer = 1\n",
+                              SourceLocation{2, 15}, kUsedBeforeDeclaration);
+    }
+    SECTION("a bare symbol is not allowed as an argument") {
+        checkDeclarationError("function main():\n    symbol s\n    return intdiv(s, 1)\n",
+                              SourceLocation{3, 19}, kSymbolNotAllowed);
     }
 }
 

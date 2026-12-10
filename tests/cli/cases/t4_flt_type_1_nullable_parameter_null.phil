@@ -1,0 +1,6 @@
+function f(x: ?Float): ?Float:
+    return x
+function main():
+    let n: ?Float = f(null)
+    echo(typeof(n))
+    return 0

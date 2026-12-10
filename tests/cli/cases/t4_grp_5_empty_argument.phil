@@ -1,0 +1,4 @@
+function main():
+    f(())
+function f(x: Integer): null:
+    pass

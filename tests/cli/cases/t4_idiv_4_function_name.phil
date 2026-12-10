@@ -1,0 +1,4 @@
+function intdiv(a: Integer, b: Integer): Integer:
+    return 1
+function main():
+    return 0

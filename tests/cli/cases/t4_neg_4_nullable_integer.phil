@@ -1,0 +1,4 @@
+function g(q: ?Integer): Integer:
+    return -q
+function main():
+    return 0

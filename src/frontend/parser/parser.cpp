@@ -4,6 +4,7 @@
 #include "frontend/ast/ast.hpp"
 #include "frontend/lexer/token.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -20,18 +21,50 @@ namespace {
     return kind == TokenKind::TypeInteger || kind == TokenKind::TypeString ||
            kind == TokenKind::TypeFunction || kind == TokenKind::TypeObject ||
            kind == TokenKind::KeywordNull || kind == TokenKind::TypeBoolean ||
-           kind == TokenKind::TypeSymbol;
+           kind == TokenKind::TypeSymbol || kind == TokenKind::TypeFloat;
 }
 
 [[nodiscard]] bool isNullableBaseTypeToken(TokenKind kind) noexcept {
     return kind == TokenKind::TypeInteger || kind == TokenKind::TypeString ||
            kind == TokenKind::TypeFunction || kind == TokenKind::TypeObject ||
-           kind == TokenKind::TypeBoolean || kind == TokenKind::TypeSymbol;
+           kind == TokenKind::TypeBoolean || kind == TokenKind::TypeSymbol ||
+           kind == TokenKind::TypeFloat;
 }
 
 [[nodiscard]] bool isNonDeclarableTypeWord(TokenKind kind) noexcept {
     return kind == TokenKind::TypeImmutableObject || kind == TokenKind::TypeNullObject ||
-           kind == TokenKind::TypeUnsignedInteger || kind == TokenKind::TypeFloat;
+           kind == TokenKind::TypeUnsignedInteger;
+}
+
+/// Whether @p kind is the keyword of a numeric pseudo-function that has a grammar rule (plan 0004
+/// section 4.7.1). `round_float` and `round_float_banker` join in task 8, `floor` and `ceil` in
+/// task 17, and `intdiv` in task 18; until then they stay reserved words with no rule.
+[[nodiscard]] bool isNumericPseudoFunctionKeyword(TokenKind kind) noexcept {
+    return kind == TokenKind::KeywordRound || kind == TokenKind::KeywordRoundBanker ||
+           kind == TokenKind::KeywordRoundFloat ||
+           kind == TokenKind::KeywordRoundFloatBanker || kind == TokenKind::KeywordFloor ||
+           kind == TokenKind::KeywordCeil || kind == TokenKind::KeywordIntdiv;
+}
+
+[[nodiscard]] NumericFunction toNumericFunction(TokenKind kind) {
+    switch (kind) {
+    case TokenKind::KeywordRound:
+        return NumericFunction::Round;
+    case TokenKind::KeywordRoundBanker:
+        return NumericFunction::RoundBanker;
+    case TokenKind::KeywordRoundFloat:
+        return NumericFunction::RoundFloat;
+    case TokenKind::KeywordRoundFloatBanker:
+        return NumericFunction::RoundFloatBanker;
+    case TokenKind::KeywordFloor:
+        return NumericFunction::Floor;
+    case TokenKind::KeywordCeil:
+        return NumericFunction::Ceil;
+    case TokenKind::KeywordIntdiv:
+        return NumericFunction::IntDiv;
+    default:
+        throw InternalError("Parser: invalid numeric pseudo-function token");
+    }
 }
 
 [[nodiscard]] bool isAdjacentQuestion(const Token& questionToken, const Token& nextToken) noexcept {
@@ -55,6 +88,8 @@ namespace {
         return TypeName::Boolean;
     case TokenKind::TypeSymbol:
         return TypeName::Symbol;
+    case TokenKind::TypeFloat:
+        return TypeName::Float;
     default:
         throw InternalError("Parser: invalid type token");
     }
@@ -80,6 +115,25 @@ public:
     }
 
 private:
+    /// An expression subtree together with its tree height (plan 0004 section 4.8.7), carried
+    /// bottom-up from the parse function that built it to its parent.
+    ///
+    /// Height: a literal or name is 0; a UnaryExpr (`!` or unary `-`), a BinaryExpr (any
+    /// operator), a CallExpr,
+    /// an EchoCall, a TypeofCall, and a NumericCall are 1 plus the largest height of their
+    /// operands or arguments (a call's callee name is not an argument). A group is 1 plus the
+    /// height of the expression inside it although it has no node: its height is carried here,
+    /// never stored in the AST. Owns the node; @c node is never null once built.
+    ///
+    /// Declared here, at the top of the private section, so that parse functions declared below
+    /// can return it (plan 0004 task 11; see the section comment above checkExpressionHeight).
+    struct ParsedExpression {
+        /// The subtree; ownership passes to the parent node or to the caller.
+        std::unique_ptr<ASTNode> node{};
+        /// The subtree's height, counting every group that encloses its root (DQ-8).
+        std::size_t height{0};
+    };
+
     [[nodiscard]] const Token& peek(std::size_t offset = 0) const {
         const std::size_t index = position_ + offset;
         if (index >= tokens_.size()) {
@@ -102,6 +156,7 @@ private:
 
     [[nodiscard]] const Token& expect(TokenKind kind, std::string_view message) {
         if (peek().kind != kind) {
+            rejectMinusMinus(peek());
             throw SyntaxError(peek().location, std::string(message));
         }
         return advance();
@@ -128,6 +183,7 @@ private:
                 throw SyntaxError(questionToken.location, std::string(expectedMessage));
             }
             if (!isNullableBaseTypeToken(nextToken.kind)) {
+                rejectMinusMinus(nextToken);
                 throw SyntaxError(nextToken.location, std::string(expectedMessage));
             }
             const Token& baseToken = advance();
@@ -135,6 +191,7 @@ private:
         }
 
         if (!isBaseTypeToken(peek().kind) && !isNonDeclarableTypeWord(peek().kind)) {
+            rejectMinusMinus(peek());
             throw SyntaxError(peek().location, std::string(expectedMessage));
         }
         const Token& typeToken = advance();
@@ -205,11 +262,14 @@ private:
     }
 
     [[nodiscard]] std::unique_ptr<ASTNode> parseStatement() {
+        blockLevel_ = nesting_;
+        rejectMinusMinus(peek());
         if (peek().kind == TokenKind::KeywordReturn) {
             return parseReturnStatement();
         }
         if (peek().kind == TokenKind::KeywordPass) {
             const Token& token = advance();
+            rejectMinusMinus(peek());
             [[maybe_unused]] const Token& newlineAfterPass =
                 expect(TokenKind::Newline, "expected newline after pass");
             return std::make_unique<PassStmt>(token.location);
@@ -240,10 +300,10 @@ private:
         // An identifier can start a call, an assignment, or a syntax error at the next token.
         if (peek().kind == TokenKind::Identifier) {
             if (peek(1).kind == TokenKind::LeftParen) {
-                std::unique_ptr<CallExpr> call = parseCallExpression();
+                ParsedExpression call = parseCallExpression();
                 [[maybe_unused]] const Token& newlineAfterExpr =
                     expect(TokenKind::Newline, "expected newline after expression statement");
-                return std::make_unique<ExprStmt>(std::move(call));
+                return std::make_unique<ExprStmt>(std::move(call.node));
             }
             if (peek(1).kind == TokenKind::Assign) {
                 return parseAssignStatement();
@@ -253,14 +313,22 @@ private:
                 peek(2).kind == TokenKind::Assign) {
                 throw SyntaxError(peek(2).location, "invalid expression");
             }
+            rejectMinusMinus(peek(1));
             throw SyntaxError(peek(1).location, "invalid statement");
         }
         // Plan 0002 §3.3: `exprStmt := ( callExpr | pseudoCall ) NEWLINE`.
         if (peek().kind == TokenKind::KeywordEcho || peek().kind == TokenKind::KeywordTypeof) {
-            std::unique_ptr<ASTNode> pseudoCall = parsePseudoCall();
+            ParsedExpression pseudoCall = parsePseudoCall();
             [[maybe_unused]] const Token& newlineAfterPseudoCall =
                 expect(TokenKind::Newline, "expected newline after expression statement");
-            return std::make_unique<ExprStmt>(std::move(pseudoCall));
+            return std::make_unique<ExprStmt>(std::move(pseudoCall.node));
+        }
+        // Plan 0004 section 4.7.1: a numeric pseudo-call may be a statement like any pseudo-call.
+        if (isNumericPseudoFunctionKeyword(peek().kind)) {
+            ParsedExpression numericCall = parseNumericCall();
+            [[maybe_unused]] const Token& newlineAfterNumericCall =
+                expect(TokenKind::Newline, "expected newline after expression statement");
+            return std::make_unique<ExprStmt>(std::move(numericCall.node));
         }
         throw SyntaxError(peek().location, "invalid statement");
     }
@@ -271,13 +339,14 @@ private:
         if (peek().kind != TokenKind::Newline) {
             value = parseExpression();
         }
+        rejectMinusMinus(peek());
         [[maybe_unused]] const Token& newlineAfterReturn =
             expect(TokenKind::Newline, "expected newline after return");
         return std::make_unique<ReturnStmt>(keyword.location, std::move(value));
     }
 
     [[nodiscard]] std::unique_ptr<ASTNode> parseExpression() {
-        return parseEquality();
+        return parseEquality().node;
     }
 
     /// Parses `pseudoCall := ( 'echo' | 'typeof' ) '(' [ args ] ')'` (plan 0002 §3.3; D8, D16,
@@ -293,10 +362,13 @@ private:
     ///   keyword (D17).
     /// - For `echo` only, an IntegerLiteral (positive or negative) or NullLiteral argument is a
     ///   syntax error at the argument's first byte (D16, D17). Other arguments are accepted.
+    /// - Plan 0004 task 3 (CH7, DQ-5 c, section 4.5): a FloatLiteral argument of `echo`, positive
+    ///   or negative (`echo(1.5)`, `echo(-1.5)`), is the same syntax error at the argument's first
+    ///   byte. `typeof(1.5)` is accepted.
     ///
     /// Pre: peek() is KeywordEcho or KeywordTypeof.
     /// Throws SyntaxError as above; InternalError; std::bad_alloc.
-    [[nodiscard]] std::unique_ptr<ASTNode> parsePseudoCall() {
+    [[nodiscard]] ParsedExpression parsePseudoCall() {
         const Token& keyword = advance();
         if (peek().kind != TokenKind::LeftParen) {
             throw SyntaxError(keyword.location, "expected pseudo-call argument list");
@@ -305,9 +377,12 @@ private:
 
         enterNesting(leftParen.location);
         std::vector<std::unique_ptr<ASTNode>> arguments;
+        std::size_t maximumArgumentHeight = 0;
         if (peek().kind != TokenKind::RightParen) {
             for (;;) {
-                arguments.push_back(parseExpression());
+                ParsedExpression argument = parseEquality();
+                maximumArgumentHeight = std::max(maximumArgumentHeight, argument.height);
+                arguments.push_back(std::move(argument.node));
                 if (peek().kind == TokenKind::Comma) {
                     [[maybe_unused]] const Token& comma = advance();
                     if (peek().kind == TokenKind::RightParen) {
@@ -332,28 +407,78 @@ private:
         if (keyword.kind == TokenKind::KeywordEcho) {
             const NodeKind argumentKind = argument->kind();
             if (argumentKind == NodeKind::IntegerLiteral || argumentKind == NodeKind::NullLiteral ||
-                argumentKind == NodeKind::BooleanLiteral) {
+                argumentKind == NodeKind::BooleanLiteral ||
+                argumentKind == NodeKind::FloatLiteral) {
                 throw SyntaxError(argument->location(), "echo does not accept this literal");
             }
-            return std::make_unique<EchoCall>(keyword.location, std::move(argument));
+            checkExpressionHeight(maximumArgumentHeight + 1, leftParen.location);
+            return ParsedExpression{
+                std::make_unique<EchoCall>(keyword.location, std::move(argument)),
+                maximumArgumentHeight + 1,
+            };
         }
 
         if (keyword.kind != TokenKind::KeywordTypeof) {
             throw InternalError("Parser: invalid pseudo-call keyword");
         }
-        return std::make_unique<TypeofCall>(keyword.location, std::move(argument));
+        checkExpressionHeight(maximumArgumentHeight + 1, leftParen.location);
+        return ParsedExpression{
+            std::make_unique<TypeofCall>(keyword.location, std::move(argument)),
+            maximumArgumentHeight + 1,
+        };
     }
 
-    [[nodiscard]] std::unique_ptr<CallExpr> parseCallExpression() {
-        const Token& name = expect(TokenKind::Identifier, "expected callee identifier");
-        auto callee = std::make_unique<Identifier>(name.location, name.text);
-        const Token& leftParen = expect(TokenKind::LeftParen, "expected ( after callee");
+    /// Parses a numeric pseudo-call `keyword '(' [ args ] ')'` (plan 0004 sections 4.7.1, 4.11,
+    /// 5.2; P1-T3) into a NumericCall located at the keyword.
+    ///
+    /// Rules to implement:
+    /// - The keyword picks the NumericFunction through an exhaustive mapping:
+    ///   `round` is Round and `round_banker` is RoundBanker (tasks 8, 17, and 18 add the others).
+    ///   Plan 0004 task 8: `round_float` is RoundFloat and `round_float_banker` is
+    ///   RoundFloatBanker; isNumericPseudoFunctionKeyword, toNumericFunction, parsePrimary, and
+    ///   the statement route accept both words.
+    /// - A keyword not followed by `(` is the reserved-word syntax error at the keyword, as for
+    ///   `echo` and `typeof` (`return round`, `typeof(round_banker)`, `f(round)`, a statement
+    ///   `round`).
+    /// - The argument list is one parser nesting level, exactly like a call's or `echo`'s: its
+    ///   `(` goes through enterNesting, so level 257 fails at that `(`, and the level is released
+    ///   on every path. A trailing comma is the existing syntax error at the `)`.
+    /// - After the argument list is parsed, a count other than the function's arity (exactly one
+    ///   for `round` and `round_banker`) is a syntax error at the keyword with the existing
+    ///   pseudo-call message (`round()`, `round(1.5, 2)`, `round_banker()`,
+    ///   `round_banker(1.5, 0)`).
+    /// - Plan 0004 task 8: `round_float` and `round_float_banker` take one or two arguments
+    ///   (`value`, then the optional `precision`); any other count (`round_float()`,
+    ///   `round_float(1.5, 2, 3)`, `round_float_banker()`) is a syntax error at the keyword. The
+    ///   second argument, if present, becomes the node's second argument.
+    /// - `floor` is Floor and `ceil` is Ceil (plan 0004 section 4.9). Each takes exactly one
+    ///   argument, like `round`; any other count (`floor()`, `floor(1.5, 2)`, `ceil()`) is a
+    ///   syntax error at the keyword with `pseudo-call requires exactly one argument`.
+    /// - `intdiv` is IntDiv (plan 0004 section 4.10). It takes exactly two arguments (`dividend`,
+    ///   then `divisor`); any other count (`intdiv(1)`, `intdiv(1, 2, 3)`, `intdiv()`) is a
+    ///   syntax error at the keyword with `pseudo-call requires exactly two arguments`. The
+    ///   second argument becomes the node's second argument.
+    /// - Argument expressions are not restricted: `round(1)`, `round(null)`, and `round("a")`
+    ///   parse; their types are checked at runtime (DQ-5 b).
+    ///
+    /// Pre: isNumericPseudoFunctionKeyword(peek().kind).
+    /// Throws SyntaxError as above and as parseExpression; InternalError; std::bad_alloc.
+    [[nodiscard]] ParsedExpression parseNumericCall() {
+        const Token& keyword = advance();
+        const NumericFunction function = toNumericFunction(keyword.kind);
+        if (peek().kind != TokenKind::LeftParen) {
+            throw SyntaxError(keyword.location, "expected pseudo-call argument list");
+        }
+        const Token& leftParen = advance();
 
         enterNesting(leftParen.location);
         std::vector<std::unique_ptr<ASTNode>> arguments;
+        std::size_t maximumArgumentHeight = 0;
         if (peek().kind != TokenKind::RightParen) {
             for (;;) {
-                arguments.push_back(parseExpression());
+                ParsedExpression argument = parseEquality();
+                maximumArgumentHeight = std::max(maximumArgumentHeight, argument.height);
+                arguments.push_back(std::move(argument.node));
                 if (peek().kind == TokenKind::Comma) {
                     [[maybe_unused]] const Token& comma = advance();
                     if (peek().kind == TokenKind::RightParen) {
@@ -369,7 +494,83 @@ private:
         [[maybe_unused]] const Token& rightParen =
             expect(TokenKind::RightParen, "expected ) after arguments");
         leaveNesting();
-        return std::make_unique<CallExpr>(std::move(callee), std::move(arguments));
+
+        std::size_t minimumArgumentCount = 1;
+        std::size_t maximumArgumentCount = 0;
+        switch (function) {
+        case NumericFunction::Round:
+        case NumericFunction::RoundBanker:
+        case NumericFunction::Floor:
+        case NumericFunction::Ceil:
+            maximumArgumentCount = 1;
+            break;
+        case NumericFunction::RoundFloat:
+        case NumericFunction::RoundFloatBanker:
+            maximumArgumentCount = 2;
+            break;
+        case NumericFunction::IntDiv:
+            minimumArgumentCount = 2;
+            maximumArgumentCount = 2;
+            break;
+        }
+
+        if (arguments.size() < minimumArgumentCount || arguments.size() > maximumArgumentCount) {
+            if (maximumArgumentCount == 1) {
+                throw SyntaxError(keyword.location, "pseudo-call requires exactly one argument");
+            }
+            if (minimumArgumentCount == 2) {
+                throw SyntaxError(keyword.location, "pseudo-call requires exactly two arguments");
+            }
+            throw SyntaxError(keyword.location, "pseudo-call requires one or two arguments");
+        }
+
+        std::unique_ptr<ASTNode> secondArgument = nullptr;
+        if (arguments.size() == 2) {
+            secondArgument = std::move(arguments[1]);
+        }
+
+        checkExpressionHeight(maximumArgumentHeight + 1, leftParen.location);
+        return ParsedExpression{
+            std::make_unique<NumericCall>(keyword.location, function,
+                                          std::move(arguments.front()),
+                                          std::move(secondArgument)),
+            maximumArgumentHeight + 1,
+        };
+    }
+
+    [[nodiscard]] ParsedExpression parseCallExpression() {
+        const Token& name = expect(TokenKind::Identifier, "expected callee identifier");
+        auto callee = std::make_unique<Identifier>(name.location, name.text);
+        const Token& leftParen = expect(TokenKind::LeftParen, "expected ( after callee");
+
+        enterNesting(leftParen.location);
+        std::vector<std::unique_ptr<ASTNode>> arguments;
+        std::size_t maximumArgumentHeight = 0;
+        if (peek().kind != TokenKind::RightParen) {
+            for (;;) {
+                ParsedExpression argument = parseEquality();
+                maximumArgumentHeight = std::max(maximumArgumentHeight, argument.height);
+                arguments.push_back(std::move(argument.node));
+                if (peek().kind == TokenKind::Comma) {
+                    [[maybe_unused]] const Token& comma = advance();
+                    if (peek().kind == TokenKind::RightParen) {
+                        leaveNesting();
+                        throw SyntaxError(peek().location, "trailing comma in argument list");
+                    }
+                    continue;
+                }
+                break;
+            }
+        }
+
+        [[maybe_unused]] const Token& rightParen =
+            expect(TokenKind::RightParen, "expected ) after arguments");
+        leaveNesting();
+        checkExpressionHeight(maximumArgumentHeight + 1, leftParen.location);
+        return ParsedExpression{
+            std::make_unique<CallExpr>(std::move(callee), std::move(arguments)),
+            maximumArgumentHeight + 1,
+        };
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -417,6 +618,7 @@ private:
     /// Throws SyntaxError as above and as the called parse functions; InternalError;
     /// std::bad_alloc.
     [[nodiscard]] ModuleItem parseModuleItem() {
+        blockLevel_ = nesting_;
         if (peek().kind == TokenKind::KeywordFunction) {
             return parseFunctionDecl();
         }
@@ -430,6 +632,7 @@ private:
             const Token& nameToken = parseSymbolDeclarationName();
             return std::make_shared<const SymbolDecl>(nameToken.location, nameToken.text);
         }
+        rejectMinusMinus(peek());
         throw SyntaxError(peek().location, "invalid module item");
     }
 
@@ -439,8 +642,8 @@ private:
     /// Rules to implement (§5.2; each error is at the token where the missing part is expected):
     /// - The name must be an Identifier; a reserved word (including the plan 0003 words) is an
     ///   error at the word (T3-LEX-3). Then `:`, then a type through parseDeclaredType (which
-    ///   gains `Boolean`, `Symbol`, `?Boolean`, `?Symbol`; `? Boolean` fails at `?`, `?null` at
-    ///   `null`, `Float` at the word, as plan 0002 for parameters).
+    ///   gains `Boolean`, `Symbol`, `?Boolean`, `?Symbol`, `Float`, and `?Float`; `? Boolean`
+    ///   fails at `?`, `?null` at `null`, as plan 0002 for parameters).
     /// - After the type, either NEWLINE (no initializer) or `=` followed by an expression; an `=`
     ///   with no expression is an error at the token after it. A further `=` after the
     ///   initializer is an error at that `=` (D7, `let x: Integer = y = 1`).
@@ -462,6 +665,7 @@ private:
         if (peek().kind == TokenKind::Assign) {
             [[maybe_unused]] const Token& assign = advance();
             initializer = parseExpression();
+            rejectMinusMinus(peek());
             if (peek().kind == TokenKind::Assign) {
                 throw SyntaxError(peek().location, "expected newline");
             }
@@ -506,6 +710,7 @@ private:
         const Token& nameToken = expect(TokenKind::Identifier, "expected assignment target");
         [[maybe_unused]] const Token& assign = expect(TokenKind::Assign, "expected =");
         std::unique_ptr<ASTNode> value = parseExpression();
+        rejectMinusMinus(peek());
         if (peek().kind == TokenKind::Assign) {
             throw SyntaxError(peek().location, "expected newline");
         }
@@ -513,8 +718,8 @@ private:
         return std::make_unique<AssignStmt>(nameToken.location, nameToken.text, std::move(value));
     }
 
-    /// Parses `equality := unary { ( '==' | '!=' ) unary }` (§4.4, §4.11.2, §4.11.3, §4.12;
-    /// D16) into a left-associative chain of BinaryExpr nodes (`Equal` or `NotEqual`), each
+    /// Parses `equality := additive { ( '==' | '!=' ) additive }` (§4.4, §4.11.2, §4.11.3,
+    /// §4.12; D16) into a left-associative chain of BinaryExpr nodes (`Equal` or `NotEqual`), each
     /// located at its left operand with operatorLocation at its operator token.
     ///
     /// Rules to implement (§6.1):
@@ -526,9 +731,9 @@ private:
     /// - An operator with no following operand (end of line, `)`, `,`, `=`) is an error at the
     ///   token where the operand is expected; `=` is never part of an expression (D7).
     ///
-    /// Throws SyntaxError as above and as parseUnary; InternalError; std::bad_alloc.
-    [[nodiscard]] std::unique_ptr<ASTNode> parseEquality() {
-        std::unique_ptr<ASTNode> left = parseUnary();
+    /// Throws SyntaxError as above and as parseAdditive; InternalError; std::bad_alloc.
+    [[nodiscard]] ParsedExpression parseEquality() {
+        ParsedExpression left = parseAdditive();
         if (peek().kind != TokenKind::EqualEqual && peek().kind != TokenKind::BangEqual) {
             return left;
         }
@@ -537,14 +742,20 @@ private:
         try {
             while (peek().kind == TokenKind::EqualEqual || peek().kind == TokenKind::BangEqual) {
                 const Token& operatorToken = advance();
+                checkExpressionHeight(left.height + 1, operatorToken.location);
                 enterNesting(operatorToken.location);
                 ++openedLevels;
-                std::unique_ptr<ASTNode> right = parseUnary();
+                ParsedExpression right = parseAdditive();
+                const std::size_t expressionHeight = 1 + std::max(left.height, right.height);
+                checkExpressionHeight(expressionHeight, operatorToken.location);
                 const BinaryOperator op = operatorToken.kind == TokenKind::EqualEqual
                                               ? BinaryOperator::Equal
                                               : BinaryOperator::NotEqual;
-                left = std::make_unique<BinaryExpr>(op, operatorToken.location, std::move(left),
-                                                    std::move(right));
+                left = ParsedExpression{
+                    std::make_unique<BinaryExpr>(op, operatorToken.location, std::move(left.node),
+                                                 std::move(right.node)),
+                    expressionHeight,
+                };
             }
         } catch (...) {
             for (std::size_t index = 0; index < openedLevels; ++index) {
@@ -558,41 +769,422 @@ private:
         return left;
     }
 
-    /// Parses `unary := '!' primary | primary` (§4.4, §4.11.1, §4.12; DA5) into a UnaryExpr
-    /// (`Not`) located at the `!`, or returns the primary.
+    /// Parses `additive := multiplicative { ( '+' | '-' ) multiplicative }` into a
+    /// left-associative chain of BinaryExpr nodes (`Add` or `Subtract`), each located at its left
+    /// operand with operatorLocation at its operator token. A `Minus` token here always follows a
+    /// complete operand, so it is binary subtraction.
     ///
-    /// Rules to implement:
-    /// - `!` adds one nesting level for its operand through enterNesting at the `!` (§6.1), and
-    ///   releases it after the operand.
-    /// - `!` directly followed by another `!` (`!!x`, `! !x`) is a syntax error at the second `!`
-    ///   with the message `repeated ! is not allowed` (DA5, §5.2). This is checked before any
-    ///   further token is consumed, so a run of 100,000 `!` fails at the second one.
-    /// - `!` with no following operand is an error at the token where the operand is expected.
-    ///   A `!` inside a call argument starts a new expression (`!f(!x)` is valid).
+    /// Contract:
+    /// - Iterative: one loop, never one C++ frame per operator, so a 100,000-operator chain fails
+    ///   with the nesting syntax error, not a stack overflow.
+    /// - Each operator enters one nesting level at its token before its right operand is parsed;
+    ///   the levels are released when the chain ends, also on the error path. The operator that
+    ///   would open level 257 is `nesting exceeds parser limit` at that operator.
+    /// - Tree height: before the right operand is parsed, a left operand whose height plus one
+    ///   breaks the height rule is `nesting exceeds parser limit` at the operator; after it is
+    ///   parsed, the new node's height (one plus the taller operand) is checked at the operator.
+    /// - An operator with no following operand is `invalid expression` at the token where the
+    ///   operand is expected (the newline, `)`, `,`, or another operator).
     ///
-    /// Throws SyntaxError as above and as parsePrimary; InternalError; std::bad_alloc.
-    [[nodiscard]] std::unique_ptr<ASTNode> parseUnary() {
-        if (peek().kind != TokenKind::Bang) {
-            return parsePrimary();
+    /// @return The chain, or the single multiplicative operand when no `+` or `-` follows it, with
+    ///         its tree height.
+    /// @throws SyntaxError as above and as parseMultiplicative; InternalError; std::bad_alloc.
+    [[nodiscard]] ParsedExpression parseAdditive() {
+        ParsedExpression left = parseMultiplicative();
+        if (peek().kind != TokenKind::Plus && peek().kind != TokenKind::Minus) {
+            return left;
         }
 
-        const Token& bangToken = advance();
-        if (peek().kind == TokenKind::Bang) {
-            throw SyntaxError(peek().location, "repeated ! is not allowed");
-        }
-
-        enterNesting(bangToken.location);
+        std::size_t openedLevels = 0;
         try {
-            std::unique_ptr<ASTNode> operand = parsePrimary();
-            leaveNesting();
-            return std::make_unique<UnaryExpr>(bangToken.location, UnaryOperator::Not,
-                                               std::move(operand));
+            while (peek().kind == TokenKind::Plus || peek().kind == TokenKind::Minus) {
+                const Token& operatorToken = advance();
+                checkExpressionHeight(left.height + 1, operatorToken.location);
+                enterNesting(operatorToken.location);
+                ++openedLevels;
+                ParsedExpression right = parseMultiplicative();
+                const std::size_t expressionHeight = 1 + std::max(left.height, right.height);
+                checkExpressionHeight(expressionHeight, operatorToken.location);
+                const BinaryOperator op =
+                    operatorToken.kind == TokenKind::Plus ? BinaryOperator::Add
+                                                          : BinaryOperator::Subtract;
+                left = ParsedExpression{
+                    std::make_unique<BinaryExpr>(op, operatorToken.location, std::move(left.node),
+                                                 std::move(right.node)),
+                    expressionHeight,
+                };
+            }
         } catch (...) {
-            leaveNesting();
+            for (std::size_t index = 0; index < openedLevels; ++index) {
+                leaveNesting();
+            }
             throw;
         }
+        for (std::size_t index = 0; index < openedLevels; ++index) {
+            leaveNesting();
+        }
+        return left;
     }
 
+    /// Parses `multiplicative := unary { ( '*' | '/' | '%' ) unary }` into a left-associative
+    /// chain of BinaryExpr nodes (`Multiply`, `Divide`, or `Remainder`), each located at its left
+    /// operand with operatorLocation at its operator token.
+    ///
+    /// Contract: the same as parseAdditive (an iterative loop; one nesting level per operator,
+    /// released on every path; the tree-height checks at the operator; a missing operand is
+    /// `invalid expression` where the operand is expected), with parseUnary operands.
+    ///
+    /// @return The chain, or the single unary operand when no `*`, `/`, or `%` follows it, with
+    ///         its tree height.
+    /// @throws SyntaxError as above and as parseUnary; InternalError; std::bad_alloc.
+    [[nodiscard]] ParsedExpression parseMultiplicative() {
+        ParsedExpression left = parseUnary();
+        if (peek().kind != TokenKind::Star && peek().kind != TokenKind::Slash &&
+            peek().kind != TokenKind::Percent) {
+            return left;
+        }
+
+        std::size_t openedLevels = 0;
+        try {
+            while (peek().kind == TokenKind::Star || peek().kind == TokenKind::Slash ||
+                   peek().kind == TokenKind::Percent) {
+                const Token& operatorToken = advance();
+                checkExpressionHeight(left.height + 1, operatorToken.location);
+                enterNesting(operatorToken.location);
+                ++openedLevels;
+                ParsedExpression right = parseUnary();
+                const std::size_t expressionHeight = 1 + std::max(left.height, right.height);
+                checkExpressionHeight(expressionHeight, operatorToken.location);
+                BinaryOperator op = BinaryOperator::Multiply;
+                switch (operatorToken.kind) {
+                case TokenKind::Star:
+                    op = BinaryOperator::Multiply;
+                    break;
+                case TokenKind::Slash:
+                    op = BinaryOperator::Divide;
+                    break;
+                case TokenKind::Percent:
+                    op = BinaryOperator::Remainder;
+                    break;
+                default:
+                    throw InternalError("Parser: invalid multiplicative operator");
+                }
+                left = ParsedExpression{
+                    std::make_unique<BinaryExpr>(op, operatorToken.location, std::move(left.node),
+                                                 std::move(right.node)),
+                    expressionHeight,
+                };
+            }
+        } catch (...) {
+            for (std::size_t index = 0; index < openedLevels; ++index) {
+                leaveNesting();
+            }
+            throw;
+        }
+        for (std::size_t index = 0; index < openedLevels; ++index) {
+            leaveNesting();
+        }
+        return left;
+    }
+
+    /// Parses `unary := '!' notOperand | negation | power`, with `notOperand := negation | power`,
+    /// `negation := '-' negOperand`, and `negOperand := '!' notOperand | negation | primary`.
+    /// Returns a UnaryExpr (`Not` for `!`, `Negate` for a `Minus` token) located at its operator
+    /// token, or the power when no prefix operator starts the operand. The operand of `!` is a
+    /// whole `power`, so `!a ** b` is `!(a ** b)`; the operand of a unary minus is never the base
+    /// of an ungrouped `**`, so `-!x ** 2` is `-(!(x ** 2))`.
+    ///
+    /// Contract:
+    /// - A run of prefix operators (`!` and `-` in any order) is read with one loop, never with
+    ///   one C++ frame per operator: each operator enters one nesting level through enterNesting
+    ///   at its token, then the innermost operand is parsed, then the nodes are built from the
+    ///   inside out; every level is released when the run ends, also on the error path. The
+    ///   operator that would open level 257 is `nesting exceeds parser limit` at that operator,
+    ///   so a line of 100,000 space-separated `-` fails at the 256th or 257th `-` with no stack
+    ///   overflow.
+    /// - Tree height: each node's height is one plus its operand's height, checked at its `!` or
+    ///   `-` through checkExpressionHeight.
+    /// - `!` directly followed by another `!` (`!!x`, `! !x`, `-!!b`) is a syntax error at the
+    ///   second `!` with the message `repeated ! is not allowed`. This is checked before any
+    ///   further token is consumed, so a run of 100,000 `!` fails at the second one.
+    /// - A `primary` that is the operand of a unary minus and is directly followed by a `**`
+    ///   token is a syntax error at the last unary `-` before it, with the message `unary minus
+    ///   cannot be applied to the base of **; use parentheses, as in -(x ** 2) or (-x) ** 2`
+    ///   (`-x ** 2`, `- 2 ** 2`, `-(x) ** 2`, `!-x ** 2`; at the second `-` of `- -x ** 2`).
+    ///   When that `primary` is a negative literal token (`- -2 ** 2`), the negative-literal-base
+    ///   error is reported instead, at the literal's `-`.
+    /// - A prefix operator with no following operand is `invalid expression` at the token where
+    ///   the operand is expected (the newline for `return -` at the end of a line or file, the
+    ///   `)` for `f(-)`, the `+` for `- +1`). A `MinusMinus` token in operand position is
+    ///   rejected as described at rejectMinusMinus.
+    ///
+    /// @return The operand expression with its tree height.
+    /// @throws SyntaxError as above and as parsePower and parsePrimary; InternalError;
+    ///         std::bad_alloc.
+    [[nodiscard]] ParsedExpression parseUnary() {
+        if (peek().kind != TokenKind::Bang && peek().kind != TokenKind::Minus) {
+            return parsePower();
+        }
+
+        std::vector<std::pair<SourceLocation, UnaryOperator>> prefixes;
+        std::size_t openedLevels = 0;
+        ParsedExpression operand;
+        try {
+            while (peek().kind == TokenKind::Bang || peek().kind == TokenKind::Minus) {
+                const Token& operatorToken = advance();
+                if (operatorToken.kind == TokenKind::Bang && peek().kind == TokenKind::Bang) {
+                    throw SyntaxError(peek().location, "repeated ! is not allowed");
+                }
+                enterNesting(operatorToken.location);
+                ++openedLevels;
+                prefixes.emplace_back(operatorToken.location,
+                                      operatorToken.kind == TokenKind::Bang
+                                          ? UnaryOperator::Not
+                                          : UnaryOperator::Negate);
+            }
+
+            if (prefixes.back().second == UnaryOperator::Not) {
+                operand = parsePower();
+            } else {
+                const Token& operandToken = peek();
+                rejectMinusMinus(operandToken);
+                const bool negativeLiteral =
+                    (operandToken.kind == TokenKind::IntegerLiteral ||
+                     operandToken.kind == TokenKind::FloatLiteral) &&
+                    !operandToken.text.empty() &&
+                    operandToken.text.front() == static_cast<char>(45);
+                const SourceLocation operandLocation = operandToken.location;
+                operand = parsePrimary();
+                if (peek().kind == TokenKind::StarStar) {
+                    if (negativeLiteral) {
+                        throw SyntaxError(operandLocation,
+                                          "negative literal cannot be the base of **; "
+                                          "use parentheses, as in (-2) ** 2");
+                    }
+                    throw SyntaxError(prefixes.back().first,
+                                      "unary minus cannot be applied to the base of **; "
+                                      "use parentheses, as in -(x ** 2) or (-x) ** 2");
+                }
+            }
+
+            for (std::size_t index = prefixes.size(); index > 0; --index) {
+                const SourceLocation operatorLocation = prefixes[index - 1].first;
+                const UnaryOperator op = prefixes[index - 1].second;
+                const std::size_t expressionHeight = operand.height + 1;
+                checkExpressionHeight(expressionHeight, operatorLocation);
+                operand = ParsedExpression{
+                    std::make_unique<UnaryExpr>(operatorLocation, op, std::move(operand.node)),
+                    expressionHeight,
+                };
+            }
+        } catch (...) {
+            for (std::size_t index = 0; index < openedLevels; ++index) {
+                leaveNesting();
+            }
+            throw;
+        }
+
+        for (std::size_t index = 0; index < openedLevels; ++index) {
+            leaveNesting();
+        }
+        return operand;
+    }
+
+    /// Parses `power := primary [ '**' exponent ]` with `exponent := '-' expOperand | power` into
+    /// a right-associative chain of BinaryExpr nodes (`Power`), each located at its left operand
+    /// with operatorLocation at its `**` token: `a ** b ** c` is `a ** (b ** c)`.
+    ///
+    /// Contract:
+    /// - Iterative: the chain's operands and `**` tokens are read with one loop and the
+    ///   right-nested tree is then built from the right end, never with one C++ frame per `**`,
+    ///   so a 100,000-operator chain fails with the nesting syntax error, not a stack overflow.
+    /// - Each `**` enters one nesting level at its token before its right operand is parsed; the
+    ///   levels are released when the chain ends, also on the error path. The `**` that would
+    ///   open level 257 is `nesting exceeds parser limit` at that `**`.
+    /// - Tree height: before the right operand of a `**` is parsed, an operand to its left whose
+    ///   height plus one breaks the height rule is `nesting exceeds parser limit` at that `**`;
+    ///   while the tree is built, each new node's height (one plus the taller operand) is checked
+    ///   at its `**`.
+    /// - An operand is a `primary`, so the right operand of `**` can't start with `!`: `2 ** !b`
+    ///   and `1 ** ** 2` are `invalid expression` at the token where the operand is expected.
+    ///   A right operand that starts with a `Minus` token is a negated exponent, parsed by
+    ///   parseNegatedExponent; it ends the chain (`2 ** -x` is `2 ** (-x)`).
+    /// - A negative literal token (`Integer` or `Float`) directly followed by a `**` token, as
+    ///   the base or as an exponent's base, is a syntax error at the literal's `-` with the
+    ///   message `negative literal cannot be the base of **; use parentheses, as in (-2) ** 2`.
+    ///   A group ends the literal's reach: `(-2) ** 2` is valid and `(-2 ** 2)` is the error.
+    ///
+    /// @return The chain, or the single primary when no `**` follows it, with its tree height.
+    /// @throws SyntaxError as above and as parsePrimary; InternalError; std::bad_alloc.
+    [[nodiscard]] ParsedExpression parsePower() {
+        const auto parseOperand = [this]() {
+            const Token& token = peek();
+            rejectMinusMinus(token);
+            const bool negativeLiteral =
+                (token.kind == TokenKind::IntegerLiteral ||
+                 token.kind == TokenKind::FloatLiteral) &&
+                !token.text.empty() && token.text.front() == static_cast<char>(45);
+            const SourceLocation tokenLocation = token.location;
+            ParsedExpression operand = parsePrimary();
+            if (negativeLiteral && peek().kind == TokenKind::StarStar) {
+                throw SyntaxError(tokenLocation,
+                                  "negative literal cannot be the base of **; "
+                                  "use parentheses, as in (-2) ** 2");
+            }
+            return operand;
+        };
+
+        std::vector<ParsedExpression> operands;
+        std::vector<SourceLocation> operators;
+        operands.push_back(parseOperand());
+        if (peek().kind != TokenKind::StarStar) {
+            return std::move(operands.front());
+        }
+
+        std::size_t openedLevels = 0;
+        ParsedExpression result;
+        try {
+            while (peek().kind == TokenKind::StarStar) {
+                const Token& operatorToken = advance();
+                checkExpressionHeight(operands.back().height + 1, operatorToken.location);
+                enterNesting(operatorToken.location);
+                ++openedLevels;
+                operators.push_back(operatorToken.location);
+                if (peek().kind == TokenKind::Minus) {
+                    operands.push_back(parseNegatedExponent());
+                } else {
+                    operands.push_back(parseOperand());
+                }
+            }
+
+            result = std::move(operands.back());
+            for (std::size_t index = operators.size(); index > 0; --index) {
+                ParsedExpression left = std::move(operands[index - 1]);
+                const std::size_t height = 1 + std::max(left.height, result.height);
+                checkExpressionHeight(height, operators[index - 1]);
+                result = ParsedExpression{
+                    std::make_unique<BinaryExpr>(BinaryOperator::Power, operators[index - 1],
+                                                 std::move(left.node), std::move(result.node)),
+                    height,
+                };
+            }
+        } catch (...) {
+            for (std::size_t index = 0; index < openedLevels; ++index) {
+                leaveNesting();
+            }
+            throw;
+        }
+
+        for (std::size_t index = 0; index < openedLevels; ++index) {
+            leaveNesting();
+        }
+        return result;
+    }
+
+    /// Parses the `'-' expOperand` alternative of `exponent`, with
+    /// `expOperand := '-' expOperand | primary`: the right operand of a `**` that starts with a
+    /// `Minus` token. Returns nested UnaryExpr (`Negate`) nodes, each located at its `-`, around
+    /// the `primary`: `2 ** -x` is `2 ** (-x)` and `2 ** - -x` is `2 ** (-(-x))`.
+    ///
+    /// Contract:
+    /// - The run of `-` tokens is read with a loop, never with one C++ frame per `-`: each `-`
+    ///   enters one nesting level through enterNesting at its token, the levels are released when
+    ///   the operand is complete, also on the error path, and the nodes are built from the
+    ///   inside out. Each node's height is one plus its operand's height, checked at its `-`.
+    /// - A `primary` directly followed by a `**` token is a syntax error at the last `-` before
+    ///   it, with the message `unary minus cannot be applied to the base of **; use
+    ///   parentheses, as in -(x ** 2) or (-x) ** 2` (`2 ** -x ** 2`); when the `primary` is a
+    ///   negative literal token, the negative-literal-base error is reported at the literal's
+    ///   `-` instead. So the returned operand is never followed by `**`, and it ends the chain.
+    /// - A missing operand (`return 2 ** -` at the end of a line) is `invalid expression` at the
+    ///   token where the operand is expected; `!` there (`2 ** -!b`) is `invalid expression` at
+    ///   the `!`.
+    ///
+    /// Pre: peek() is Minus, directly after a `**` token.
+    /// @return The negated exponent with its tree height.
+    /// @throws SyntaxError as above and as parsePrimary; InternalError; std::bad_alloc.
+    [[nodiscard]] ParsedExpression parseNegatedExponent() {
+        if (peek().kind != TokenKind::Minus) {
+            throw InternalError("Parser: expected unary - in exponent");
+        }
+
+        std::vector<SourceLocation> minusLocations;
+        std::size_t openedLevels = 0;
+        ParsedExpression operand;
+        try {
+            while (peek().kind == TokenKind::Minus) {
+                const Token& minusToken = advance();
+                enterNesting(minusToken.location);
+                ++openedLevels;
+                minusLocations.push_back(minusToken.location);
+            }
+
+            const Token& operandToken = peek();
+            rejectMinusMinus(operandToken);
+            const bool negativeLiteral =
+                (operandToken.kind == TokenKind::IntegerLiteral ||
+                 operandToken.kind == TokenKind::FloatLiteral) &&
+                !operandToken.text.empty() && operandToken.text.front() == static_cast<char>(45);
+            const SourceLocation operandLocation = operandToken.location;
+            operand = parsePrimary();
+
+            if (peek().kind == TokenKind::StarStar) {
+                if (negativeLiteral) {
+                    throw SyntaxError(operandLocation,
+                                      "negative literal cannot be the base of **; "
+                                      "use parentheses, as in (-2) ** 2");
+                }
+                throw SyntaxError(minusLocations.back(),
+                                  "unary minus cannot be applied to the base of **; "
+                                  "use parentheses, as in -(x ** 2) or (-x) ** 2");
+            }
+
+            for (std::size_t index = minusLocations.size(); index > 0; --index) {
+                const SourceLocation operatorLocation = minusLocations[index - 1];
+                const std::size_t expressionHeight = operand.height + 1;
+                checkExpressionHeight(expressionHeight, operatorLocation);
+                operand = ParsedExpression{
+                    std::make_unique<UnaryExpr>(operatorLocation, UnaryOperator::Negate,
+                                                std::move(operand.node)),
+                    expressionHeight,
+                };
+            }
+        } catch (...) {
+            for (std::size_t index = 0; index < openedLevels; ++index) {
+                leaveNesting();
+            }
+            throw;
+        }
+
+        for (std::size_t index = 0; index < openedLevels; ++index) {
+            leaveNesting();
+        }
+        return operand;
+    }
+
+    /// Rejects a reserved `MinusMinus` token (two adjacent `-` characters).
+    ///
+    /// `--` is reserved for a future decrement operator and is not part of any grammar rule.
+    /// Wherever the parser would otherwise report @p token as unexpected, in operand position
+    /// (`return --x`), after a complete operand (`return 5--1`, `return x--`), or at the start
+    /// or in the middle of a statement (`--x` alone on a line, `pass --1`), a MinusMinus token is
+    /// a syntax error at the token (the first of the two `-`) with the message `-- is not an
+    /// operator; put a space between the two - signs`.
+    ///
+    /// expect calls this on every mismatch, so every "expected ..." route (a call, pseudo-call,
+    /// or numeric pseudo-call argument list closed by `--`, a statement or declaration end, a
+    /// function header) reports this error; the other routes that report the current token
+    /// (types, statement and module-item starts, the token after a statement-start name) call
+    /// it before throwing.
+    ///
+    /// @param token The token the parser is about to report.
+    /// @throws SyntaxError as above when @p token is a MinusMinus token; nothing otherwise.
+    void rejectMinusMinus(const Token& token) const {
+        if (token.kind == TokenKind::MinusMinus) {
+            throw SyntaxError(token.location,
+                              "-- is not an operator; put a space between the two - signs");
+        }
+    }
     /// Parses `primary := INTEGER | STRING | 'null' | 'true' | 'false' | IDENT | callExpr |
     /// pseudoCall` (§4.4): the plan 0002 alternatives that parseExpression parses today, plus
     /// `true` and `false` as BooleanLiteral nodes located at the keyword.
@@ -601,49 +1193,171 @@ private:
     /// `echo` literal rule extends to BooleanLiteral: `echo(true)` and `echo(false)` are syntax
     /// errors at the argument's first byte; `typeof(true)` is accepted (§4.11.5, C10).
     ///
+    /// Plan 0004 task 3 (section 4.4, P1-T3): `primary` also has the alternative `FLOAT`. A
+    /// FloatLiteral token becomes a FloatLiteral node holding Token::floatValue, located at the
+    /// token (the `-` of a negative literal).
+    ///
+    /// Plan 0004 task 6 (section 4.7.1, P1-T3): `pseudoCall` also covers the numeric
+    /// pseudo-functions with a grammar rule (`round`, `round_banker`), parsed by
+    /// parseNumericCall.
+    ///
+    /// Plan 0004 task 11 (sections 4.8.1, 4.8.8; DQ-8): `primary` also has the alternative
+    /// `group`. A LeftParen here is never a call's: a call's `(` is consumed by the Identifier
+    /// case through parseCallExpression and a pseudo-call's by parsePseudoCall or
+    /// parseNumericCall, so the LeftParen case is parseGroup.
+    ///
     /// Throws SyntaxError as above and as the called parse functions; InternalError;
     /// std::bad_alloc.
-    [[nodiscard]] std::unique_ptr<ASTNode> parsePrimary() {
+    [[nodiscard]] ParsedExpression parsePrimary() {
+        rejectMinusMinus(peek());
         switch (peek().kind) {
         case TokenKind::IntegerLiteral: {
             const Token& token = advance();
-            return std::make_unique<IntegerLiteral>(token.location, token.integerValue);
+            return ParsedExpression{
+                std::make_unique<IntegerLiteral>(token.location, token.integerValue),
+                0,
+            };
+        }
+        case TokenKind::FloatLiteral: {
+            const Token& token = advance();
+            return ParsedExpression{
+                std::make_unique<FloatLiteral>(token.location, token.floatValue),
+                0,
+            };
         }
         case TokenKind::StringLiteral: {
             const Token& token = advance();
-            return std::make_unique<StringLiteral>(token.location, token.stringValue);
+            return ParsedExpression{
+                std::make_unique<StringLiteral>(token.location, token.stringValue),
+                0,
+            };
         }
         case TokenKind::KeywordNull: {
             const Token& token = advance();
-            return std::make_unique<NullLiteral>(token.location);
+            return ParsedExpression{std::make_unique<NullLiteral>(token.location), 0};
         }
         case TokenKind::KeywordTrue: {
             const Token& token = advance();
-            return std::make_unique<BooleanLiteral>(token.location, true);
+            return ParsedExpression{
+                std::make_unique<BooleanLiteral>(token.location, true),
+                0,
+            };
         }
         case TokenKind::KeywordFalse: {
             const Token& token = advance();
-            return std::make_unique<BooleanLiteral>(token.location, false);
+            return ParsedExpression{
+                std::make_unique<BooleanLiteral>(token.location, false),
+                0,
+            };
         }
         case TokenKind::Identifier: {
             if (peek(1).kind == TokenKind::LeftParen) {
                 return parseCallExpression();
             }
             const Token& token = advance();
-            return std::make_unique<Identifier>(token.location, token.text);
+            return ParsedExpression{std::make_unique<Identifier>(token.location, token.text), 0};
         }
         case TokenKind::KeywordEcho:
         case TokenKind::KeywordTypeof:
             return parsePseudoCall();
+        case TokenKind::KeywordRound:
+        case TokenKind::KeywordRoundBanker:
+        case TokenKind::KeywordRoundFloat:
+        case TokenKind::KeywordRoundFloatBanker:
+        case TokenKind::KeywordFloor:
+        case TokenKind::KeywordCeil:
+        case TokenKind::KeywordIntdiv:
+            return parseNumericCall();
+        case TokenKind::LeftParen:
+            return parseGroup();
         default:
             throw SyntaxError(peek().location, "invalid expression");
         }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Plan 0004 task 11 (sections 4.8.7, 4.8.8, 5.2, 6.1; P2-T3 parts; CH14, CH15; DQ-8, DQ-15,
+    // DQ-16): grouping parentheses and the expression tree-height rule. Groups make no AST node
+    // and no new enumerator, so the validator, the evaluator, and every other AST walk are
+    // unchanged. The top-down nesting count (enterNesting) stays as it is and still bounds the
+    // parser's recursion; the height rule is a second, bottom-up check with the same limit.
+    // ---------------------------------------------------------------------------------------------
+
+    /// Enforces the tree-height rule (plan 0004 section 4.8.7, section 5.2 last row) for a node
+    /// or group of height @p height that is about to be created or closed.
+    ///
+    /// Rule to implement: if the block level of the statement that holds the expression
+    /// (function body 1, module-level initializer 0; plan 0003 section 6.1) plus @p height
+    /// exceeds `maxNesting_` (256), throw `SyntaxError(location, "nesting exceeds parser
+    /// limit")`. @p location is the node's operator token, its `!`, its call or pseudo-call
+    /// `(`, or the group's `(`. For a left-associative chain whose left operand is already too
+    /// tall, the caller checks at the operator before parsing its right operand. The block
+    /// level is the value of `nesting_` when the statement's or initializer's top-level
+    /// expression starts (before any expression level is opened); the generator records it.
+    ///
+    /// @param height The height of the node or group being created or closed.
+    /// @param location Where a violation is reported.
+    /// @throws SyntaxError as above. Never throws for an accepted height.
+    ///
+    void checkExpressionHeight(std::size_t height, SourceLocation location) const {
+        if (blockLevel_ + height > maxNesting_) {
+            throw SyntaxError(location, "nesting exceeds parser limit");
+        }
+    }
+
+    /// Parses `group := '(' expression ')'` (plan 0004 sections 4.8.1, 4.8.8; DQ-8, DQ-15) and
+    /// returns the inner expression's node: no AST node is made for the group, so diagnostics
+    /// about the grouped expression point at the inner expression.
+    ///
+    /// Rules to implement:
+    /// - The `(` enters one parser nesting level through enterNesting at the `(` (level 257 is
+    ///   `nesting exceeds parser limit` at that `(`, before any recursion), and the level is
+    ///   released at the `)` and on every error path.
+    /// - Empty `()` is `invalid expression` at the `)` (the existing missing-operand route:
+    ///   parseExpression reaching parsePrimary's default case at the `)` gives exactly this).
+    /// - After the inner expression, any token other than `)` (a newline, end of file, `,`, or
+    ///   another token) is `expected ) after expression` at that token (DQ-18).
+    /// - The group's height is 1 plus the inner expression's height; closing a group whose
+    ///   height breaks the tree-height rule is `nesting exceeds parser limit` at the group's
+    ///   `(`, detected when its `)` is reached (checkExpressionHeight).
+    /// - Anything after the `)` belongs to the enclosing rule: `(f)(1)` and `(1)(2)` fail at
+    ///   the second `(` with the enclosing rule's existing message, and an unmatched `)` fails
+    ///   there too. A group is never a callee and is never a statement (parseStatement keeps
+    ///   `invalid statement` at a statement-start `(`).
+    /// - No C++ frame per group beyond the existing parseExpression recursion, which the
+    ///   top-down count bounds at 256 nested calls; a line of 100,000 `(` fails at the `(` that
+    ///   would open level 257 with no stack overflow.
+    ///
+    /// Pre: peek() is LeftParen in operand position.
+    /// Throws SyntaxError as above and as parseExpression; InternalError; std::bad_alloc.
+    ///
+    [[nodiscard]] ParsedExpression parseGroup() {
+        const Token& leftParen = advance();
+        enterNesting(leftParen.location);
+        ParsedExpression grouped;
+        try {
+            grouped = parseEquality();
+            rejectMinusMinus(peek());
+            if (peek().kind != TokenKind::RightParen) {
+                throw SyntaxError(peek().location, "expected ) after expression");
+            }
+            [[maybe_unused]] const Token& rightParen = advance();
+        } catch (...) {
+            leaveNesting();
+            throw;
+        }
+
+        leaveNesting();
+        const std::size_t groupHeight = grouped.height + 1;
+        checkExpressionHeight(groupHeight, leftParen.location);
+        return ParsedExpression{std::move(grouped.node), groupHeight};
     }
 
     std::span<const Token> tokens_;
     std::size_t position_{0};
     std::size_t maxNesting_;
     std::size_t nesting_{0};
+    std::size_t blockLevel_{0};
 };
 
 Parser::Parser(std::span<const Token> tokens, std::size_t maxNesting) noexcept

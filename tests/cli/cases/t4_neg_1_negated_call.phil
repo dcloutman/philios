@@ -1,0 +1,4 @@
+function f(v: Integer): Integer:
+    return v
+function main():
+    return -f(1)

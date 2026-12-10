@@ -1,0 +1,5 @@
+function g(): Object:
+    echo("g")
+    return "a"
+function main():
+    return -g()

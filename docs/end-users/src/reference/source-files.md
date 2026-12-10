@@ -52,7 +52,7 @@ A name, or identifier, is lexed as a maximal word matching `[A-Za-z_][A-Za-z0-9_
 - Names are case-sensitive.
 
 ## Reserved Words
-These 35 words are reserved. A reserved word cannot be used as a function name or parameter name.
+These 42 words are reserved. A reserved word cannot be used as a function name or parameter name.
 
 | | | | | |
 |---|---|---|---|---|
@@ -63,10 +63,12 @@ These 35 words are reserved. A reserved word cannot be used as a function name o
 | `with` | `export` | `import` | `not` | `goto` |
 | `isa` | `echo` | `typeof` | `let` | `const` |
 | `true` | `false` | `symbol` | `Boolean` | `Symbol` |
+| `round` | `round_banker` | `round_float` | `round_float_banker` | `floor` |
+| `ceil` | `intdiv` |  |  |  |
 
-These words currently have language meaning: `function`, `return`, `null`, `pass`, `Integer`, `String`, `Function`, `Object`, `Boolean`, `Symbol`, `let`, `const`, `true`, `false`, `symbol`, `echo`, and `typeof`.
+These words currently have language meaning: `function`, `return`, `null`, `pass`, `Integer`, `String`, `Function`, `Object`, `Boolean`, `Symbol`, `Float`, `let`, `const`, `true`, `false`, `symbol`, `echo`, `typeof`, `round`, `round_banker`, `round_float`, `round_float_banker`, `floor`, `ceil`, and `intdiv`.
 
-`not`, `goto`, and `isa` are reserved but have no meaning yet. `ImmutableObject`, `NullObject`, `UnsignedInteger`, and `Float` are also reserved and not valid as declared types.
+`not`, `goto`, and `isa` are reserved but have no meaning yet. `ImmutableObject`, `NullObject`, and `UnsignedInteger` are also reserved and not valid as declared types.
 
 Reserved words match whole names only, and matching is case-sensitive.
 
@@ -76,12 +78,21 @@ Reserved words match whole names only, and matching is case-sensitive.
 - A positive integer literal is a sequence of decimal digits, such as `0` or `42`.
 - Positive literals may not have a leading zero (`007` is an error).
 - The largest positive literal is `9223372036854775807`.
-- A negative integer literal is allowed only where an expression starts: after `return`, after `(`, after `,`, after `=`, after `==`, after `!=`, or after `!`.
+- A negative integer literal token is allowed only where an operand starts: after `return`, after `(` (including a grouping `(`), after `,`, after `=`, after `==`, after `!=`, after `!`, or directly after `+`, `-`, `*`, `/`, `%`, or `**`.
 - In those contexts, `-` must be immediately followed by a digit from `1` to `9`.
 - `-0`, `-00`, `-007`, and `-0abc` are lexical errors.
 - The smallest literal is `-9223372036854775808`; a larger magnitude is a lexical error.
 - A literal cannot be directly followed by a letter or underscore. For example, `12abc` and `-1abc` are errors.
-- Every other use of `-` is a syntax error in this version.
+- Two adjacent `-` characters are one reserved `--` token, not two minus tokens.
+- A negative literal token is not the same thing as unary minus. For example, `-1` can be one literal token, while `- 1` is unary minus applied to the literal `1`.
+
+### Float Literals
+- A float literal has decimal digits, then `.`, then decimal digits, for example `1.0`, `0.5`, or `-12.25`.
+- `.` is accepted only as the separator inside a float literal; any other `.` is a lexical error.
+- Positive float literals may not start with a leading zero before another digit (`01.5` is an error).
+- Negative float literals follow the same position rule as negative integer literal tokens.
+- `-0.0` is a lexical error (`negative zero literal`).
+- Float literals outside range are lexical errors (`float literal out of range`).
 
 ### String Literals
 - A string literal is enclosed in double quotes, such as `"hello"`.
@@ -102,8 +113,12 @@ Reserved words match whole names only, and matching is case-sensitive.
 `null` is the single value of the `null` type. See [Types](types.md).
 
 ## Punctuation
-The punctuation characters outside strings and comments are `(`, `)`, `:`, `,`, `;`, `-`, `?`, `!`, `=`, `==`, and `!=`.
+The punctuation characters outside strings and comments are `(`, `)`, `:`, `,`, `;`, `-`, `?`, `!`, `=`, `==`, `!=`, `+`, `*`, `**`, `/`, `%`, and `--`.
 
-Tokenization uses maximal munch for `==` and `!=`: `===` lexes as `==` then `=`, and `!==` lexes as `!=` then `=`.
+Tokenization uses maximal munch for `==`, `!=`, `**`, and `--`: `===` lexes as `==` then `=`, `!==` lexes as `!=` then `=`, `***` lexes as `**` then `*`, and `---` lexes as `--` then `-`.
 
-`?` is valid only as part of a nullable type name (`?Integer`, `?String`, `?Function`, `?Object`, `?Boolean`, or `?Symbol`). Any other use of `?` is a syntax error.
+`//` and `/*` are still comment starters and are checked before `/` as an operator token.
+
+`--` is reserved for a future decrement operator and is currently always a syntax error.
+
+`?` is valid only as part of a nullable type name (`?Integer`, `?String`, `?Function`, `?Object`, `?Boolean`, `?Symbol`, or `?Float`). Any other use of `?` is a syntax error.

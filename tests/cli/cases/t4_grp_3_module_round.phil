@@ -1,0 +1,3 @@
+const P: Integer = (round(1.5))
+function main():
+    return 0

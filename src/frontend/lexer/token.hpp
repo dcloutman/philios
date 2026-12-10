@@ -2,7 +2,8 @@
 
 /// @file
 /// @brief Token kinds and the token record produced by the lexer (plan 0001 §3.3, D27; plan 0002
-///        §3.2; plan 0003 §4.2).
+///        §3.2; plan 0003 §4.2; plan 0004 §4.4, §4.7.1; operator tokens: plan 0004 sections
+///        4.8.1 and 4.8.2).
 
 #include "common/errors.hpp"
 
@@ -12,9 +13,9 @@
 
 namespace philios {
 
-/// @brief Every token kind. Each of the 35 reserved words (plan 0002 §3.2; plan 0003 §4.2.2) has
-///        its own keyword kind (plan 0001 D27); the lexer never emits a reserved word as
-///        TokenKind::Identifier.
+/// @brief Every token kind. Each of the 39 reserved words (plan 0002 §3.2; plan 0003 §4.2.2;
+///        plan 0004 §4.7.1) has its own keyword kind (plan 0001 D27); the lexer never emits a
+///        reserved word as TokenKind::Identifier.
 enum class TokenKind {
     Identifier,     ///< `[A-Za-z_][A-Za-z0-9_]*` that is not a reserved word and matches
                     ///< `_*[A-Za-z][A-Za-z0-9_]*` (plan 0003 §4.2.1). Any other such word is
@@ -22,13 +23,30 @@ enum class TokenKind {
     IntegerLiteral, ///< Decimal literal, positive or negative (plan 0002 §3.2); value in
                     ///< Token::integerValue. A negative literal's text and location include
                     ///< its `-`.
+    FloatLiteral,   ///< `[ '-' ] wholeDigits '.' fractionDigits` (plan 0004 §4.4); the correctly
+                    ///< rounded value (finite, never `-0.0`) is in Token::floatValue. A
+                    ///< negative literal's text and location include its `-`; it is allowed
+                    ///< exactly where a negative IntegerLiteral is.
     StringLiteral,  ///< Double-quoted literal; escape-processed bytes in Token::stringValue.
     LeftParen,      ///< `(`
     RightParen,     ///< `)`
     Colon,          ///< `:`
     Comma,          ///< `,`
-    Minus,          ///< `-` that does not begin a negative integer literal (plan 0002 §3.2). Each
-                    ///< `-` is its own token; no grammar rule accepts it in plan 0002.
+    Minus,          ///< `-` that does not begin a negative literal (plan 0002 section 3.2) and
+                    ///< is not the first byte of a MinusMinus pair (plan 0004 section 4.8.2).
+                    ///< Binary subtraction after an operand; unary minus where an operand is
+                    ///< expected.
+    MinusMinus,     ///< Two adjacent `-` outside strings and comments, one token by maximal
+                    ///< munch, in every position (plan 0004 section 4.8.2, DQ-21); located at
+                    ///< the first `-`. Reserved for a future decrement operator; no grammar
+                    ///< rule accepts it. It is never a negative-literal position.
+    Plus,           ///< `+` (plan 0004 section 4.8.1, CH10). There is no unary plus.
+    Star,           ///< `*` not immediately followed by `*` (plan 0004 section 4.8.1).
+    StarStar,       ///< `**`, one token by maximal munch: `***` is StarStar then Star (plan
+                    ///< 0004 section 4.8.1).
+    Slash,          ///< `/` that does not begin a `//` or `/*` comment, including a `/` that is
+                    ///< the last byte of the source (plan 0004 section 4.8.1).
+    Percent,        ///< `%` (plan 0004 section 4.8.1).
     Question,       ///< `?`; used only as the nullable prefix of a type name (plan 0002 §3.3).
     Bang,           ///< `!` not immediately followed by `=`; prefix logical NOT (plan 0003
                     ///< §4.2.3).
@@ -85,13 +103,31 @@ enum class TokenKind {
     KeywordSymbol, ///< `symbol`
     TypeBoolean,   ///< `Boolean`
     TypeSymbol,    ///< `Symbol`
+
+    // Reserved by plan 0004 Part 1 (§4.7.1, CH5). Each begins a rounding pseudo-call; a bare
+    // word or a word in a name position is a syntax error at the word.
+    KeywordRound,            ///< `round`
+    KeywordRoundBanker,      ///< `round_banker`
+    KeywordRoundFloat,       ///< `round_float`
+    KeywordRoundFloatBanker, ///< `round_float_banker`
+
+    // Reserved by plan 0004 Part 3 (§4.9, CH5, DQ-6). Each begins a `Float` to `Integer`
+    // pseudo-call; a bare word or a word in a name position is a syntax error at the word. The
+    // misspelling `ciel` is not reserved.
+    KeywordFloor, ///< `floor`
+    KeywordCeil,  ///< `ceil`
+
+    // Reserved by plan 0004 Part 4 (§4.10, CH5). Begins the `Integer` floor-division pseudo-call;
+    // a bare word or a word in a name position is a syntax error at the word.
+    KeywordIntdiv, ///< `intdiv`
 };
 
 /// @brief One token.
 ///
 /// Plain aggregate. Ownership: `text` is a non-owning view into the source buffer passed to the
 /// Lexer; the buffer must outlive the token and must not be mutated or moved while the token
-/// exists (§3.9). `stringValue` is owned.
+/// exists (§3.9). `stringValue` is owned. `floatValue` is last so that existing positional
+/// initializers keep their meaning.
 struct Token {
     TokenKind kind{TokenKind::EndOfInput}; ///< The token kind.
     SourceLocation location{};             ///< Location of the token's first byte.
@@ -99,6 +135,8 @@ struct Token {
                                            ///< NEWLINE/INDENT/DEDENT/EndOfInput tokens).
     std::int64_t integerValue{0};          ///< Value of an IntegerLiteral; 0 otherwise.
     std::string stringValue{};             ///< Escape-processed bytes of a StringLiteral.
+    double floatValue{0.0};                ///< Value of a FloatLiteral (plan 0004 §4.4): finite,
+                                           ///< never `-0.0`; 0.0 otherwise.
 };
 
 } // namespace philios

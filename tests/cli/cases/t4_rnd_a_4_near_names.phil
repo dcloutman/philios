@@ -1,0 +1,5 @@
+function Round(rounding: Integer): Integer:
+    let round_: Integer = rounding
+    return round_
+function main():
+    return Round(5)

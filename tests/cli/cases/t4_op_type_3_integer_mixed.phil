@@ -1,0 +1,3 @@
+function main():
+    let i: Integer = 1 + 0.5
+    return i

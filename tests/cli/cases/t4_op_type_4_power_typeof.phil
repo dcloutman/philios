@@ -1,0 +1,4 @@
+function main():
+    echo(typeof(2 ** 2))
+    echo(typeof(2 ** -1))
+    echo(typeof(1 ** -1))

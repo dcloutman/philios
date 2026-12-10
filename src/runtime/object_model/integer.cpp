@@ -22,4 +22,8 @@ bool Integer::equals(const Integer& other) const noexcept {
     return value_ == other.value_;
 }
 
+std::int64_t Integer::value() const noexcept {
+    return value_;
+}
+
 } // namespace philios

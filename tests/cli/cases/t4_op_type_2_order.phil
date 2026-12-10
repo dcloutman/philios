@@ -1,0 +1,8 @@
+function g(): Object:
+    echo("g")
+    return 1
+function h(): Integer:
+    echo("h")
+    return 1
+function main():
+    return g() + h()

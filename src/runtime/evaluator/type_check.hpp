@@ -21,10 +21,13 @@ namespace philios {
 /// | `Function` | Function |
 /// | `Boolean`  | Boolean |
 /// | `Symbol`   | Symbol |
-/// | `Object`   | Integer, String, Function, Boolean, Symbol (every non-`null` value) |
+/// | `Float`    | Float (plan 0004 section 4.3) |
+/// | `Object`   | Integer, Float, String, Function, Boolean, Symbol (every non-`null` value) |
 /// | `Null`     | NullObject only |
 ///
-/// When @p declared.nullable is true, NullObject is accepted in addition. No value is converted.
+/// When @p declared.nullable is true, NullObject is accepted in addition. No value is converted
+/// (an Integer never satisfies `Float`, and a Float never satisfies `Integer`; plan 0004
+/// section 4.3).
 /// This is the only place a value is compared with a declared type; the argument check (at call
 /// time, at the argument) and the return check (at the `return`) both use it. Decides by
 /// Object::objectType only (no `dynamic_cast` or `typeid`); Boolean and Symbol have their own
@@ -41,6 +44,7 @@ namespace philios {
 ///
 /// Integer → `"Integer"`, String → `"String"`, Function → `"Function"`, NullObject → `"null"`,
 /// Boolean → `"Boolean"`, Symbol → `"Symbol"`.
+/// Float → `"Float"` (plan 0004 §4.5, CH2).
 /// Never returns an internal class name such as `NullObject` or `ImmutableObject`. Decides by
 /// Object::objectType only.
 /// @param value Borrowed for the duration of the call.
@@ -59,6 +63,7 @@ namespace philios {
 /// | `Integer`    | the two `std::int64_t` values are equal (exact; no conversion, §6.2) |
 /// | `String`     | the lengths are equal and then the bytes are equal (linear, §6.3) |
 /// | `Boolean`    | both are `true` or both are `false` |
+/// | `Float`      | the two Float::value() results are equal under IEEE-754 `==` (plan 0004, DQ-3) |
 /// | `NullObject` | always (`null == null`) |
 /// | `Function`, `Symbol`, and every other reference-like class | both are the same instance |
 ///

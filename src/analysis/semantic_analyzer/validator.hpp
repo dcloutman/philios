@@ -31,6 +31,38 @@ namespace philios {
 /// during this call. The validator returns no artifact, writes no side table, and writes nothing
 /// into the AST.
 ///
+/// Plan 0004 section 4.3 (P1-T7): a `Float` literal (FloatLiteral) has the static type `Float`,
+/// in function bodies and in module-level initializers, so `let i: Integer = 1.0` is `type
+/// mismatch` at the literal and `!-1.5` is `operand of ! must be Boolean` at the literal.
+///
+/// Plan 0004 sections 4.7.1, 5.3 (P1-T7): a numeric pseudo-call (NumericCall), as an expression
+/// or wrapped in an ExprStmt, has a static type fixed by its NumericFunction (`Integer` for
+/// `round` and `round_banker`; `Float` for `round_float` and `round_float_banker`, task 8).
+/// Names inside its arguments are resolved with the existing
+/// declaration errors (undefined name, use of `main`, use before declaration, bare symbol), and
+/// the argument types are left to runtime (DQ-5 b), so `round(1)` validates. In a module-level
+/// initializer a numeric pseudo-call is `not allowed in a module-level initializer` at the
+/// keyword (DQ-5 a).
+///
+/// Arithmetic operators (`+`, `-`, `*`, `/`, `%`, `**`) check each operand's static type in
+/// source order, left operand first: `+`, `-`, `*`, `/`, and `**` accept `Integer` and `Float`,
+/// and `%` accepts only `Integer`. A disjoint, nullable, or bare-symbol operand is a declaration
+/// error at the operand's first byte (`operand of <op> must be Integer or Float`, or `operand of %
+/// must be Integer`); a dynamic or wider non-nullable operand is left to runtime. The result's
+/// static type is `Float` for `/`, `Integer` for `%`, and for `+`, `-`, `*` `Integer` when both
+/// operands are `Integer`, `Float` when either is `Float`, and otherwise an internal *Integer or
+/// Float* type that is valid against `Object` and `?Object`, checked at runtime against
+/// `Integer`, `?Integer`, `Float`, and `?Float`, and a `type mismatch` against every other type.
+/// For `**` it is `Float` when either operand is `Float` and otherwise *Integer or Float*.
+/// Arithmetic is allowed in module-level initializers.
+///
+/// Unary minus accepts the same operands as binary `-`: a disjoint, nullable, or bare-symbol
+/// operand is a declaration error at the operand's first byte with the message `operand of
+/// unary - must be Integer or Float`, and a dynamic or wider non-nullable operand is left to
+/// runtime. Its static type is `Integer` for an `Integer` operand, `Float` for a `Float`
+/// operand, and *Integer or Float* otherwise. As the operand of `!`, a unary minus is `operand
+/// of ! must be Boolean` at its `-`. Unary minus is allowed in module-level initializers.
+///
 /// @param program The parsed program; borrowed for the duration of the call. Must contain only
 ///        parser-produced nodes (never test-only ASTNode subclasses).
 /// @throws DeclarationError for the first violation, at the location given by §4 (line 1,

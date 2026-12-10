@@ -1,0 +1,2 @@
+function main():
+    let round_float_banker: Float = 1.5

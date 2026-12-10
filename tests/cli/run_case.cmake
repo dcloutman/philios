@@ -4,8 +4,11 @@
 # prefix, or empty on success), and stdout: by default stdout must be empty; with
 # EXPECT_STDOUT_HEX it must equal those exact bytes. Large and structural inputs are generated
 # here, at test time, into the build directory; they are never committed. The run-time limit
-# (TIMEOUT) is 10 seconds for every MODE except `long_line`, which gets 20 seconds (plan 0002
-# architecture decisions §6 item 8: its 2 MiB input takes 8 to 9.3 seconds under ASan).
+# (TIMEOUT) is 90 seconds for every MODE that generates a large or deeply nested input, and 10
+# seconds for every other MODE. Under a parallel ASan ctest run, generated inputs take several
+# times longer than alone (for example, the 2 MiB `long_line` input takes 8 to 9.3 seconds alone
+# and over 20 seconds under load; plan 0002 architecture decisions §6 item 8). These tests must
+# always run; the long limit keeps them from failing on load alone.
 #
 # Invoked as `cmake -D<var>=<value> ... -P run_case.cmake`. Variables:
 #   PHILIOS_BIN      Absolute path of the philios executable (required).
@@ -26,6 +29,10 @@
 #                      deep_calls      100,000 nested well-formed calls
 #                      long_line       a single-line call statement; the file is SIZE bytes
 #                      long_identifier a call of one identifier; the file is SIZE bytes
+#                      long_float_fraction
+#                                      `main`'s body is `echo(typeof(1.<fraction>))` whose fraction
+#                                      is 1 MiB (1,048,576) of `5`, then a comment line pads the
+#                                      file to exactly SIZE bytes (plan 0004 T4-FLT-LEX-11)
 #                      call_chain      main -> f2 -> ... -> fDEPTH (call depth DEPTH)
 #                      eval_depth      the T-SEC-4 worst case (calls nested to the parser limit)
 #                      pseudo_nesting  `main`'s body is `echo(` followed by NESTING - 2 nested
@@ -40,6 +47,69 @@
 #                                      example main.phil and philios.json) into WORK_DIR under the
 #                                      same names; subdirectories are not copied (plan 0002 task 6,
 #                                      T2-DOC-1; architecture decisions §6 item 7)
+#                      group_nesting   `main` returns NESTING nested grouping parentheses around
+#                                      the literal EXIT_VALUE (plan 0004 T4-GRP-N-1, T4-GRP-N-2);
+#                                      the first `(` is at line 2, column 12
+#                      group_nesting_module
+#                                      `const N: Integer = ` then NESTING nested grouping
+#                                      parentheses around the literal EXIT_VALUE, then `main`
+#                                      returning N (plan 0004 T4-GRP-N-1); the first `(` is at
+#                                      line 1, column 20
+#                      group_open      `main` returns 100,000 `(` followed by `1` and no `)` (plan
+#                                      0004 T4-GRP-N-2); the first `(` is at line 2, column 12
+#                      chain_plus, chain_minus, chain_star
+#                                      `main` returns `1` followed by NESTING ` + 1`, ` - 1`, or
+#                                      ` * 1` (plan 0004 T4-OP-N-1, T4-OP-N-2); the first operator
+#                                      is at line 2, column 14, and each next one 4 columns later
+#                      chain_plus_module, chain_minus_module, chain_star_module
+#                                      `const N: Integer = 1` followed by NESTING operators as
+#                                      above, then `main` returning N (plan 0004 T4-OP-N-1); the
+#                                      first operator is at line 1, column 22
+#                      chain_power, chain_power_module
+#                                      `main` returns `2` followed by NESTING ` ** 1`, or
+#                                      `const N: Integer = 2` followed by NESTING ` ** 1` and then
+#                                      `main` returning N (plan 0004 T4-OP-N-1, T4-OP-N-2); the
+#                                      right-nested chain evaluates to 2; the first `**` is at
+#                                      line 2, column 14 (line 1, column 22 for the module form),
+#                                      and each next one 5 columns later
+#                      negate_chain, negate_chain_module
+#                                      `main` declares `x` holding 5 and returns NESTING `- `
+#                                      followed by `x`, or `const N: Integer = ` NESTING `- ` and
+#                                      `5`, then `main` returning N (plan 0004 T4-NEG-N-1,
+#                                      T4-NEG-N-2); the first `-` is at line 3, column 12 (line 1,
+#                                      column 20 for the module form), and each next one 2 columns
+#                                      later
+#                      minus_run       `main` declares `x` holding 5 and returns 100,000 adjacent
+#                                      `-` followed by `x` (plan 0004 T4-NEG-10); the first `-` is
+#                                      at line 3, column 12
+#                      negate_deep_calls
+#                                      `main` returns a unary minus over 200 nested calls of the
+#                                      identity `f` around `a` (holding 0), followed by NESTING
+#                                      ` + 1` (plan 0004 T4-NEG-N-3); the return is on line 5 and
+#                                      the first `+` at column 615
+#                      deep_left_calls `main` returns 200 nested calls of the identity `f` around
+#                                      `a` (holding 0), followed by NESTING ` + 1` (plan 0004
+#                                      T4-OP-N-3); the return is on line 5 and the first `+` at
+#                                      column 614
+#                      deep_left_star  `main` returns `a` (holding 1) followed by 200 ` * a`, then
+#                                      NESTING ` + 1` (plan 0004 T4-OP-N-3); the return is on line
+#                                      3 and the first `+` at column 814
+#                      nested_chains   `main` returns DEPTH nested calls of the identity `f`; the
+#                                      innermost argument is `x` (holding 0), and each call's
+#                                      argument is followed by a chain of ` + 1`: 100 for every
+#                                      call but the outermost, NESTING for the outermost (plan 0004
+#                                      T4-OP-N-4); the return is on line 5, column 5
+#                      group_alternating
+#                                      `main` returns NESTING levels of `(1 + `, then `1` and one
+#                                      `)` per level (plan 0004 T4-GRP-N-1); the k-th `+` is at
+#                                      line 2, column 15 + 5 (k - 1)
+#                      group_deep_calls, group_deep_calls_double, group_deep_calls_after
+#                                      `main` returns a group holding 200 nested calls of the
+#                                      identity `f` around `a` (holding 0) and NESTING ` + 1`; the
+#                                      `_double` form wraps that group in a second group, and the
+#                                      `_after` form puts the chain after the group (plan 0004
+#                                      T4-GRP-N-3); the return is on line 5 and the first `(` at
+#                                      column 12
 #   FIXTURE          Source fixture for the file-based modes.
 #   FIXTURE_DIR      Absolute path of the source directory for MODE copy_folder. It is only read,
 #                    never modified, and must be an existing directory. The driver fails before
@@ -254,6 +324,17 @@ elseif(MODE STREQUAL "long_identifier")
   string(REPEAT "a" ${identifier_length} identifier)
   file(WRITE "${main_file}" "${head}${identifier}${tail}")
   check_generated_size()
+elseif(MODE STREQUAL "long_float_fraction")
+  # Plan 0004 T4-FLT-LEX-11: one Float literal with a 1 MiB fraction in a SIZE-byte file. The
+  # padding comment line is `//`, `x` characters, and an LF.
+  set(head "function main():\n    echo(typeof(1.")
+  set(tail "))\n//")
+  string(REPEAT "5" 1048576 fraction)
+  string(LENGTH "${head}${tail}" fixed_length)
+  math(EXPR padding_length "${SIZE} - ${fixed_length} - 1048576 - 1")
+  string(REPEAT "x" ${padding_length} padding)
+  file(WRITE "${main_file}" "${head}${fraction}${tail}${padding}\n")
+  check_generated_size()
 elseif(MODE STREQUAL "call_chain")
   # main (depth 1) -> f2 -> ... -> fDEPTH, which returns 7. fK (K >= 2) is declared on line
   # 2K - 1 and calls fK+1 on line 2K, column 12; main calls f2 on line 2, column 12.
@@ -303,13 +384,133 @@ elseif(MODE STREQUAL "copy_folder")
     cmake_path(GET fixture_entry FILENAME fixture_name)
     file(COPY_FILE "${fixture_entry}" "${WORK_DIR}/${fixture_name}")
   endforeach()
+elseif(MODE STREQUAL "group_nesting")
+  # Plan 0004 T4-GRP-N-1, T4-GRP-N-2: `main`'s body is level 1 and each group adds one level.
+  string(REPEAT "(" ${NESTING} opens)
+  string(REPEAT ")" ${NESTING} closes)
+  file(WRITE "${main_file}" "function main():\n    return ${opens}${EXIT_VALUE}${closes}\n")
+elseif(MODE STREQUAL "group_nesting_module")
+  # Plan 0004 T4-GRP-N-1: a module-level initializer is level 0.
+  string(REPEAT "(" ${NESTING} opens)
+  string(REPEAT ")" ${NESTING} closes)
+  file(WRITE "${main_file}"
+       "const N: Integer = ${opens}${EXIT_VALUE}${closes}\nfunction main():\n    return N\n")
+elseif(MODE STREQUAL "group_open")
+  # Plan 0004 T4-GRP-N-2: 100,000 grouping `(` with no `)`.
+  string(REPEAT "(" 100000 opens)
+  file(WRITE "${main_file}" "function main():\n    return ${opens}1\n")
+elseif(MODE MATCHES "^chain_(plus|minus|star)(_module)?$")
+  # Plan 0004 T4-OP-N-1, T4-OP-N-2: a left-associative chain of NESTING operators.
+  if(CMAKE_MATCH_1 STREQUAL "plus")
+    set(chain_operator "+")
+  elseif(CMAKE_MATCH_1 STREQUAL "minus")
+    set(chain_operator "-")
+  else()
+    set(chain_operator "*")
+  endif()
+  set(chain_module "${CMAKE_MATCH_2}")
+  string(REPEAT " ${chain_operator} 1" ${NESTING} chain_tail)
+  if(chain_module STREQUAL "")
+    file(WRITE "${main_file}" "function main():\n    return 1${chain_tail}\n")
+  else()
+    file(WRITE "${main_file}"
+         "const N: Integer = 1${chain_tail}\nfunction main():\n    return N\n")
+  endif()
+elseif(MODE STREQUAL "deep_left_calls")
+  # Plan 0004 T4-OP-N-3: a deep left operand (200 calls) under a chain of NESTING `+`.
+  string(REPEAT "f(" 200 opens)
+  string(REPEAT ")" 200 closes)
+  string(REPEAT " + 1" ${NESTING} chain_tail)
+  file(WRITE "${main_file}"
+       "function f(x: Integer): Integer:\n    return x\nfunction main():\n"
+       "    let a: Integer = 0\n    return ${opens}a${closes}${chain_tail}\n")
+elseif(MODE STREQUAL "deep_left_star")
+  # Plan 0004 T4-OP-N-3: a deep left operand (a `*` chain of 200) under a chain of NESTING `+`.
+  string(REPEAT " * a" 200 product_tail)
+  string(REPEAT " + 1" ${NESTING} chain_tail)
+  file(WRITE "${main_file}"
+       "function main():\n    let a: Integer = 1\n    return a${product_tail}${chain_tail}\n")
+elseif(MODE STREQUAL "nested_chains")
+  # Plan 0004 T4-OP-N-4: DEPTH nested calls, each argument followed by a `+` chain.
+  set(nested_argument "x")
+  math(EXPR inner_levels "${DEPTH} - 1")
+  string(REPEAT " + 1" 100 inner_tail)
+  if(inner_levels GREATER 0)
+    foreach(level RANGE 1 ${inner_levels})
+      set(nested_argument "f(${nested_argument}${inner_tail})")
+    endforeach()
+  endif()
+  string(REPEAT " + 1" ${NESTING} outer_tail)
+  set(nested_argument "f(${nested_argument}${outer_tail})")
+  file(WRITE "${main_file}"
+       "function f(x: Integer): Integer:\n    return x\nfunction main():\n"
+       "    let x: Integer = 0\n    return ${nested_argument}\n")
+elseif(MODE STREQUAL "group_alternating")
+  # Plan 0004 T4-GRP-N-1: NESTING levels of `(1 + `, each adding a group and a `+`.
+  string(REPEAT "(1 + " ${NESTING} opens)
+  string(REPEAT ")" ${NESTING} closes)
+  file(WRITE "${main_file}" "function main():\n    return ${opens}1${closes}\n")
+elseif(MODE MATCHES "^group_deep_calls(_double|_after)?$")
+  # Plan 0004 T4-GRP-N-3: a group around 200 nested calls and a chain of NESTING `+`.
+  set(group_form "${CMAKE_MATCH_1}")
+  string(REPEAT "f(" 200 opens)
+  string(REPEAT ")" 200 closes)
+  string(REPEAT " + 1" ${NESTING} chain_tail)
+  if(group_form STREQUAL "_after")
+    set(group_expression "(${opens}a${closes})${chain_tail}")
+  elseif(group_form STREQUAL "_double")
+    set(group_expression "((${opens}a${closes}${chain_tail}))")
+  else()
+    set(group_expression "(${opens}a${closes}${chain_tail})")
+  endif()
+  file(WRITE "${main_file}"
+       "function f(x: Integer): Integer:\n    return x\nfunction main():\n"
+       "    let a: Integer = 0\n    return ${group_expression}\n")
+elseif(MODE MATCHES "^chain_power(_module)?$")
+  # Plan 0004 T4-OP-N-1, T4-OP-N-2: a right-associative chain of NESTING `**` operators.
+  string(REPEAT " ** 1" ${NESTING} chain_tail)
+  if(CMAKE_MATCH_1 STREQUAL "")
+    file(WRITE "${main_file}" "function main():\n    return 2${chain_tail}\n")
+  else()
+    file(WRITE "${main_file}"
+         "const N: Integer = 2${chain_tail}\nfunction main():\n    return N\n")
+  endif()
+elseif(MODE MATCHES "^negate_chain(_module)?$")
+  # Plan 0004 T4-NEG-N-1, T4-NEG-N-2: a run of NESTING space-separated unary minus operators.
+  string(REPEAT "- " ${NESTING} prefix_run)
+  if(CMAKE_MATCH_1 STREQUAL "")
+    file(WRITE "${main_file}"
+         "function main():\n    let x: Integer = 5\n    return ${prefix_run}x\n")
+  else()
+    file(WRITE "${main_file}"
+         "const N: Integer = ${prefix_run}5\nfunction main():\n    return N\n")
+  endif()
+elseif(MODE STREQUAL "minus_run")
+  # Plan 0004 T4-NEG-10: 100,000 adjacent `-` characters before `x`.
+  string(REPEAT "-" 100000 minus_run)
+  file(WRITE "${main_file}"
+       "function main():\n    let x: Integer = 5\n    return ${minus_run}x\n")
+elseif(MODE STREQUAL "negate_deep_calls")
+  # Plan 0004 T4-NEG-N-3: a unary minus over 200 nested calls under a chain of NESTING `+`.
+  string(REPEAT "f(" 200 opens)
+  string(REPEAT ")" 200 closes)
+  string(REPEAT " + 1" ${NESTING} chain_tail)
+  file(WRITE "${main_file}"
+       "function f(x: Integer): Integer:\n    return x\nfunction main():\n"
+       "    let a: Integer = 0\n    return -${opens}a${closes}${chain_tail}\n")
 else()
   message(FATAL_ERROR "run_case.cmake: unknown MODE '${MODE}'")
 endif()
 
 set(run_timeout 10)
-if(MODE STREQUAL "long_line")
-  set(run_timeout 20)
+string(CONCAT generated_mode_regex
+       "^(sized|nesting|deep_open|deep_calls|long_line|long_identifier|long_float_fraction"
+       "|call_chain|eval_depth|pseudo_nesting|group_nesting|group_nesting_module|group_open"
+       "|chain_(plus|minus|star|power)(_module)?|deep_left_calls|deep_left_star|nested_chains"
+       "|group_alternating|group_deep_calls(_double|_after)?"
+       "|negate_chain(_module)?|minus_run|negate_deep_calls)$")
+if(MODE MATCHES "${generated_mode_regex}")
+  set(run_timeout 90)
 endif()
 
 set(stdout_file "${WORK_DIR}/stdout.bin")
@@ -461,6 +662,23 @@ if(NOT failures STREQUAL "")
 endif()
 
 # Remove large generated inputs; small cases stay in the build tree for inspection.
-if(MODE MATCHES "^(sized|deep_open|deep_calls|long_line|long_identifier|nesting|call_chain|eval_depth)$")
+if(MODE MATCHES "^(sized|deep_open|deep_calls|long_line|long_identifier|long_float_fraction|nesting|call_chain|eval_depth)$")
+  file(REMOVE_RECURSE "${WORK_DIR}")
+endif()
+# Plan 0004 task 11: the generated grouping inputs are removed the same way.
+if(MODE MATCHES "^(group_nesting|group_nesting_module|group_open)$")
+  file(REMOVE_RECURSE "${WORK_DIR}")
+endif()
+# Plan 0004 task 12: the generated arithmetic inputs are removed the same way.
+if(MODE MATCHES "^(chain_(plus|minus|star)(_module)?|deep_left_calls|deep_left_star)$"
+   OR MODE MATCHES "^(nested_chains|group_alternating|group_deep_calls(_double|_after)?)$")
+  file(REMOVE_RECURSE "${WORK_DIR}")
+endif()
+# Plan 0004 task 14: the generated `**` chain inputs are removed the same way.
+if(MODE MATCHES "^chain_power(_module)?$")
+  file(REMOVE_RECURSE "${WORK_DIR}")
+endif()
+# Plan 0004 task 15: the generated unary-minus inputs are removed the same way.
+if(MODE MATCHES "^(negate_chain(_module)?|minus_run|negate_deep_calls)$")
   file(REMOVE_RECURSE "${WORK_DIR}")
 endif()

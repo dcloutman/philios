@@ -1,0 +1,2 @@
+function main():
+    round_float(1.5, null)

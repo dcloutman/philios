@@ -2,6 +2,12 @@
 //
 // Plan 0003 task 9 (§5.4): the RuntimeErrorKind values AssignmentType, OperandType,
 // ConstantReassignment, and ConstantNullWrite.
+//
+// Plan 0004 task 6 (section 5.4): the RuntimeErrorKind value IntegerRange.
+//
+// Plan 0004 task 8 (section 5.4): the RuntimeErrorKind value NonFiniteResult.
+//
+// Plan 0004 task 12 (section 5.4): the RuntimeErrorKind value DivisionByZero.
 
 #include "common/errors.hpp"
 
@@ -134,6 +140,112 @@ TEST_CASE("Plan 0003 §5.4 each new runtime error kind is a located runtime diag
         CHECK(copy.kind() == kindCase.kind);
         CHECK(copy.location() == kindCase.location);
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 6 (section 5.4, CH8; P1-T8): the new RuntimeErrorKind IntegerRange. Its message,
+// `result out of Integer range`, is given by the evaluator that raises it; the message,
+// location, and kind of an IntegerRange raised by a script are checked in evaluate_test.cpp.
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("Plan 0004 IntegerRange is a runtime error kind distinct from every other kind") {
+    const std::vector<RuntimeErrorKind> otherKinds{
+        RuntimeErrorKind::UndefinedIdentifier,  RuntimeErrorKind::NotCallable,
+        RuntimeErrorKind::ArgumentCount,        RuntimeErrorKind::ArgumentType,
+        RuntimeErrorKind::ReturnType,           RuntimeErrorKind::MissingReturn,
+        RuntimeErrorKind::CallDepthExceeded,    RuntimeErrorKind::EvaluationDepthExceeded,
+        RuntimeErrorKind::OutputWrite,          RuntimeErrorKind::AssignmentType,
+        RuntimeErrorKind::OperandType,          RuntimeErrorKind::ConstantReassignment,
+        RuntimeErrorKind::ConstantNullWrite};
+    for (const RuntimeErrorKind other : otherKinds) {
+        CHECK(RuntimeErrorKind::IntegerRange != other);
+    }
+}
+
+TEST_CASE("Plan 0004 IntegerRange is a located runtime diagnostic that keeps its message") {
+    const RuntimeError error(RuntimeErrorKind::IntegerRange, SourceLocation{2, 12},
+                             "result out of Integer range");
+    CHECK(error.kind() == RuntimeErrorKind::IntegerRange);
+    CHECK(error.errorClass() == ErrorClass::Runtime);
+    CHECK(error.location() == SourceLocation{2, 12});
+    CHECK(formatDiagnostic(error) ==
+          "main.phil:2:12: runtime error: result out of Integer range");
+
+    // A copy keeps the kind (CERT ERR60: copying never throws).
+    const RuntimeError copy = error;
+    CHECK(copy.kind() == RuntimeErrorKind::IntegerRange);
+    CHECK(copy.location() == SourceLocation{2, 12});
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 8 (sections 4.6, 5.4, CH8; P1-T8): the new RuntimeErrorKind NonFiniteResult.
+// Its message, `result is not a finite number`, is given by the evaluator that raises it; the
+// message, location, and kind of a NonFiniteResult raised by a script are checked in
+// evaluate_test.cpp.
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("Plan 0004 NonFiniteResult is a runtime error kind distinct from every other kind") {
+    const std::vector<RuntimeErrorKind> otherKinds{
+        RuntimeErrorKind::UndefinedIdentifier,  RuntimeErrorKind::NotCallable,
+        RuntimeErrorKind::ArgumentCount,        RuntimeErrorKind::ArgumentType,
+        RuntimeErrorKind::ReturnType,           RuntimeErrorKind::MissingReturn,
+        RuntimeErrorKind::CallDepthExceeded,    RuntimeErrorKind::EvaluationDepthExceeded,
+        RuntimeErrorKind::OutputWrite,          RuntimeErrorKind::AssignmentType,
+        RuntimeErrorKind::OperandType,          RuntimeErrorKind::ConstantReassignment,
+        RuntimeErrorKind::ConstantNullWrite,    RuntimeErrorKind::IntegerRange};
+    for (const RuntimeErrorKind other : otherKinds) {
+        CHECK(RuntimeErrorKind::NonFiniteResult != other);
+    }
+}
+
+TEST_CASE("Plan 0004 NonFiniteResult is a located runtime diagnostic that keeps its message") {
+    const RuntimeError error(RuntimeErrorKind::NonFiniteResult, SourceLocation{2, 12},
+                             "result is not a finite number");
+    CHECK(error.kind() == RuntimeErrorKind::NonFiniteResult);
+    CHECK(error.errorClass() == ErrorClass::Runtime);
+    CHECK(error.location() == SourceLocation{2, 12});
+    CHECK(formatDiagnostic(error) ==
+          "main.phil:2:12: runtime error: result is not a finite number");
+
+    // A copy keeps the kind (CERT ERR60: copying never throws).
+    const RuntimeError copy = error;
+    CHECK(copy.kind() == RuntimeErrorKind::NonFiniteResult);
+    CHECK(copy.location() == SourceLocation{2, 12});
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 12 (section 5.4, P2-T6): the new RuntimeErrorKind DivisionByZero. Its message,
+// `division by zero`, is given by the evaluator that raises it; the message, location, and kind
+// of a DivisionByZero raised by a script are checked in evaluate_test.cpp.
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("Plan 0004 DivisionByZero is a runtime error kind distinct from every other kind") {
+    const std::vector<RuntimeErrorKind> otherKinds{
+        RuntimeErrorKind::UndefinedIdentifier,  RuntimeErrorKind::NotCallable,
+        RuntimeErrorKind::ArgumentCount,        RuntimeErrorKind::ArgumentType,
+        RuntimeErrorKind::ReturnType,           RuntimeErrorKind::MissingReturn,
+        RuntimeErrorKind::CallDepthExceeded,    RuntimeErrorKind::EvaluationDepthExceeded,
+        RuntimeErrorKind::OutputWrite,          RuntimeErrorKind::AssignmentType,
+        RuntimeErrorKind::OperandType,          RuntimeErrorKind::ConstantReassignment,
+        RuntimeErrorKind::ConstantNullWrite,    RuntimeErrorKind::IntegerRange,
+        RuntimeErrorKind::NonFiniteResult};
+    for (const RuntimeErrorKind other : otherKinds) {
+        CHECK(RuntimeErrorKind::DivisionByZero != other);
+    }
+}
+
+TEST_CASE("Plan 0004 DivisionByZero is a located runtime diagnostic that keeps its message") {
+    const RuntimeError error(RuntimeErrorKind::DivisionByZero, SourceLocation{2, 14},
+                             "division by zero");
+    CHECK(error.kind() == RuntimeErrorKind::DivisionByZero);
+    CHECK(error.errorClass() == ErrorClass::Runtime);
+    CHECK(error.location() == SourceLocation{2, 14});
+    CHECK(formatDiagnostic(error) == "main.phil:2:14: runtime error: division by zero");
+
+    // A copy keeps the kind (CERT ERR60: copying never throws).
+    const RuntimeError copy = error;
+    CHECK(copy.kind() == RuntimeErrorKind::DivisionByZero);
+    CHECK(copy.location() == SourceLocation{2, 14});
 }
 
 } // namespace philios::test

@@ -1,0 +1,4 @@
+function main():
+    let x: Integer = 3
+    let y: Integer = 2
+    return x * -y ** 2

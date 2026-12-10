@@ -1,0 +1,5 @@
+function ciel(x: Integer): Integer:
+    return x
+function main():
+    let cielValue: Integer = ciel(5)
+    return cielValue

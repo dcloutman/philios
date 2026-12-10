@@ -9,18 +9,23 @@
 #include "runtime/evaluator/completion.hpp"
 #include "runtime/evaluator/execution_context.hpp"
 #include "runtime/evaluator/type_check.hpp"
+#include "runtime/numeric/arithmetic.hpp"
+#include "runtime/numeric/rounding.hpp"
 #include "runtime/object_model/boolean.hpp"
+#include "runtime/object_model/float_object.hpp"
 #include "runtime/object_model/integer.hpp"
 #include "runtime/object_model/object.hpp"
 #include "runtime/object_model/string_object.hpp"
 #include "runtime/object_model/symbol.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace philios {
@@ -69,6 +74,320 @@ namespace {
                                    callSite)};
 }
 
+/// Checks that @p operand has a class the arithmetic operator @p op accepts: `Integer` or
+/// `Float` for `Add`, `Subtract`, `Multiply`, `Divide`, and `Power`; only `Integer` for
+/// `Remainder`.
+///
+/// @param op An arithmetic operator.
+/// @param operand The evaluated operand; borrowed for the duration of the call.
+/// @param operandLocation The operand's first byte, where a violation is reported.
+/// @throws RuntimeError of kind OperandType at @p operandLocation with the message
+///         `operand type does not match operator` if the class is not accepted; InternalError
+///         if @p op is not an arithmetic operator; std::bad_alloc.
+void requireArithmeticOperand(BinaryOperator op, const Object& operand,
+                              SourceLocation operandLocation) {
+    const ObjectType operandType = operand.objectType();
+    switch (op) {
+    case BinaryOperator::Add:
+    case BinaryOperator::Subtract:
+    case BinaryOperator::Multiply:
+    case BinaryOperator::Divide:
+    case BinaryOperator::Power:
+        if (operandType == ObjectType::Integer || operandType == ObjectType::Float) {
+            return;
+        }
+        break;
+    case BinaryOperator::Remainder:
+        if (operandType == ObjectType::Integer) {
+            return;
+        }
+        break;
+    case BinaryOperator::Equal:
+    case BinaryOperator::NotEqual:
+        throwInternal("BinaryExpr::evaluate: invalid arithmetic operator");
+    }
+
+    throw RuntimeError(RuntimeErrorKind::OperandType, operandLocation,
+                       "operand type does not match operator");
+}
+
+/// Computes `lhs ** rhs` for two `Integer` operands.
+///
+/// An exponent of at least 0 gives an `Integer`, the exact power modulo 2^64. A negative
+/// exponent gives a `Float` made through the `Float` factory: `1.0` for base 1, `1.0` or `-1.0`
+/// by the exponent's parity for base -1, and otherwise the power of the converted base, which
+/// is never larger than `0.5` in magnitude.
+///
+/// @param operatorLocation The `**` token, where a computation error is reported.
+/// @param lhs The base (the left operand's value).
+/// @param rhs The exponent (the right operand's value).
+/// @return A new `Integer` or `Float`, never null; the caller owns it.
+/// @throws RuntimeError of kind DivisionByZero (message `division by zero`) at
+///         @p operatorLocation for a base of 0 with a negative exponent; InternalError;
+///         std::bad_alloc.
+[[nodiscard]] std::shared_ptr<Object> computeIntegerPower(SourceLocation operatorLocation,
+                                                          std::int64_t lhs,
+                                                          std::int64_t rhs) {
+    const IntegerPowerResult result = integerPower(lhs, rhs);
+    if (const auto* integerValue = std::get_if<std::int64_t>(&result)) {
+        return std::make_shared<Integer>(*integerValue);
+    }
+    if (const auto* floatValue = std::get_if<double>(&result)) {
+        return Float::create(*floatValue);
+    }
+
+    const auto* error = std::get_if<ArithmeticError>(&result);
+    if (error == nullptr) {
+        throwInternal("BinaryExpr::evaluate: invalid integer power result");
+    }
+    switch (*error) {
+    case ArithmeticError::DivisionByZero:
+        throw RuntimeError(RuntimeErrorKind::DivisionByZero, operatorLocation,
+                           "division by zero");
+    case ArithmeticError::NonFiniteResult:
+        throwInternal("BinaryExpr::evaluate: integer power result must be finite");
+    case ArithmeticError::IntegerRange:
+        throwInternal("BinaryExpr::evaluate: integer power wraps and has no range error");
+    }
+    throwInternal("BinaryExpr::evaluate: invalid integer power result");
+}
+
+/// Computes the arithmetic operator @p op on two operands that requireArithmeticOperand has
+/// accepted.
+///
+/// Two `Integer` operands of `Add`, `Subtract`, `Multiply`, or `Remainder` give an `Integer`
+/// (wrapping for the first three). Two `Integer` operands of `Power` give the result of
+/// computeIntegerPower. Otherwise each `Integer` operand is converted to the nearest `double`
+/// and the result is a `Float` made through the `Float` factory (`Divide` always gives a
+/// `Float`).
+///
+/// @param op An arithmetic operator.
+/// @param operatorLocation The operator token, where a computation error is reported.
+/// @param lhs The evaluated left operand; borrowed for the duration of the call.
+/// @param rhs The evaluated right operand; borrowed for the duration of the call.
+/// @return A new `Integer` or `Float`, never null; the caller owns it.
+/// @throws RuntimeError of kind DivisionByZero (message `division by zero`) for a zero divisor
+///         of `Divide` or `Remainder` or a zero base of `Power` with a negative exponent, or of
+///         kind NonFiniteResult (message `result is not a finite number`) for a `Float` result
+///         that is not finite, all at @p operatorLocation; InternalError if @p op is not an
+///         arithmetic operator or an operand's class is not accepted; std::bad_alloc.
+[[nodiscard]] std::shared_ptr<Object> computeArithmetic(BinaryOperator op,
+                                                        SourceLocation operatorLocation,
+                                                        const Object& lhs,
+                                                        const Object& rhs) {
+    auto throwArithmeticError = [operatorLocation](ArithmeticError error) {
+        switch (error) {
+        case ArithmeticError::DivisionByZero:
+            throw RuntimeError(RuntimeErrorKind::DivisionByZero, operatorLocation,
+                               "division by zero");
+        case ArithmeticError::NonFiniteResult:
+            throw RuntimeError(RuntimeErrorKind::NonFiniteResult, operatorLocation,
+                               "result is not a finite number");
+        case ArithmeticError::IntegerRange:
+            throwInternal("BinaryExpr::evaluate: arithmetic operators have no range error");
+        }
+        throwInternal("BinaryExpr::evaluate: invalid arithmetic error");
+    };
+
+    const bool lhsInteger = lhs.objectType() == ObjectType::Integer;
+    const bool rhsInteger = rhs.objectType() == ObjectType::Integer;
+
+    if (lhsInteger && rhsInteger && op != BinaryOperator::Divide) {
+        const auto& leftInteger = static_cast<const Integer&>(lhs);
+        const auto& rightInteger = static_cast<const Integer&>(rhs);
+
+        switch (op) {
+        case BinaryOperator::Add:
+            return std::make_shared<Integer>(
+                wrappingAdd(leftInteger.value(), rightInteger.value()));
+        case BinaryOperator::Subtract:
+            return std::make_shared<Integer>(
+                wrappingSubtract(leftInteger.value(), rightInteger.value()));
+        case BinaryOperator::Multiply:
+            return std::make_shared<Integer>(
+                wrappingMultiply(leftInteger.value(), rightInteger.value()));
+        case BinaryOperator::Power:
+            return computeIntegerPower(operatorLocation, leftInteger.value(),
+                                       rightInteger.value());
+        case BinaryOperator::Remainder: {
+            const IntegerResult result =
+                integerRemainder(leftInteger.value(), rightInteger.value());
+            if (const auto* value = std::get_if<std::int64_t>(&result)) {
+                return std::make_shared<Integer>(*value);
+            }
+            const auto* error = std::get_if<ArithmeticError>(&result);
+            if (error == nullptr) {
+                throwInternal("BinaryExpr::evaluate: invalid integer remainder result");
+            }
+            throwArithmeticError(*error);
+        }
+        case BinaryOperator::Divide:
+            break;
+        case BinaryOperator::Equal:
+        case BinaryOperator::NotEqual:
+            throwInternal("BinaryExpr::evaluate: invalid arithmetic operator");
+        }
+    }
+
+    auto asFloat = [](const Object& operand) {
+        switch (operand.objectType()) {
+        case ObjectType::Integer:
+            return integerToFloat(static_cast<const Integer&>(operand).value());
+        case ObjectType::Float:
+            return static_cast<const Float&>(operand).value();
+        case ObjectType::String:
+        case ObjectType::Boolean:
+        case ObjectType::Function:
+        case ObjectType::Null:
+        case ObjectType::Symbol:
+            throwInternal("BinaryExpr::evaluate: unsupported arithmetic operand");
+        }
+        throwInternal("BinaryExpr::evaluate: unsupported arithmetic operand");
+    };
+
+    const double lhsFloat = asFloat(lhs);
+    const double rhsFloat = asFloat(rhs);
+
+    FloatResult result{0.0};
+    switch (op) {
+    case BinaryOperator::Add:
+        result = floatAdd(lhsFloat, rhsFloat);
+        break;
+    case BinaryOperator::Subtract:
+        result = floatSubtract(lhsFloat, rhsFloat);
+        break;
+    case BinaryOperator::Multiply:
+        result = floatMultiply(lhsFloat, rhsFloat);
+        break;
+    case BinaryOperator::Divide:
+        result = floatDivide(lhsFloat, rhsFloat);
+        break;
+    case BinaryOperator::Power:
+        result = floatPower(lhsFloat, rhsFloat);
+        break;
+    case BinaryOperator::Remainder:
+        throwInternal("BinaryExpr::evaluate: unsupported float remainder");
+    case BinaryOperator::Equal:
+    case BinaryOperator::NotEqual:
+        throwInternal("BinaryExpr::evaluate: invalid arithmetic operator");
+    }
+
+    if (const auto* value = std::get_if<double>(&result)) {
+        return Float::create(*value);
+    }
+    const auto* error = std::get_if<ArithmeticError>(&result);
+    if (error == nullptr) {
+        throwInternal("BinaryExpr::evaluate: invalid float arithmetic result");
+    }
+    throwArithmeticError(*error);
+    throwInternal("BinaryExpr::evaluate: unreachable arithmetic path");
+}
+
+/// Computes the unary minus of an evaluated operand.
+///
+/// An `Integer` operand gives a new `Integer` holding its two's complement negation modulo 2^64,
+/// so the minimum `Integer` negates to itself; no signed overflow is performed. A `Float`
+/// operand gives a new `Float`, made through the `Float` factory, holding the operand with its
+/// sign flipped, so a zero result is `0.0` and never `-0.0`. Unary minus has no computation
+/// error.
+///
+/// @param operand The evaluated operand; borrowed for the duration of the call.
+/// @param operandLocation The operand's first byte, where a class violation is reported.
+/// @return A new `Integer` or `Float` of the operand's class, never null; the caller owns it.
+/// @throws RuntimeError of kind OperandType at @p operandLocation with the message
+///         `operand type does not match operator` if the operand is neither an `Integer` nor a
+///         `Float`; InternalError; std::bad_alloc.
+[[nodiscard]] std::shared_ptr<Object> computeNegation(const Object& operand,
+                                                 SourceLocation operandLocation) {
+    switch (operand.objectType()) {
+    case ObjectType::Integer:
+        return std::make_shared<Integer>(
+            wrappingNegate(static_cast<const Integer&>(operand).value()));
+    case ObjectType::Float:
+        return Float::create(floatNegate(static_cast<const Float&>(operand).value()));
+    case ObjectType::String:
+    case ObjectType::Null:
+    case ObjectType::Function:
+    case ObjectType::Boolean:
+    case ObjectType::Symbol:
+        throw RuntimeError(RuntimeErrorKind::OperandType, operandLocation,
+                           "operand type does not match operator");
+    }
+    throwInternal("UnaryExpr::evaluate: unsupported unary - operand");
+}
+
+/// Evaluates one `intdiv` argument exactly once and checks that its value is an `Integer`.
+///
+/// @param argument The argument expression; borrowed for the duration of the call.
+/// @param context The execution context of the running program.
+/// @param environment The environment the argument is evaluated in; non-null.
+/// @return The argument's `Integer` value, read through Integer::value().
+/// @throws RuntimeError of kind ArgumentType at the argument's first byte with the message
+///         `argument type does not match parameter type` if the value is not an `Integer`; any
+///         error raised by the argument; InternalError; std::bad_alloc.
+[[nodiscard]] std::int64_t evaluateIntegerArgument(
+    const ASTNode& argument, ExecutionContext& context,
+    const std::shared_ptr<Environment>& environment) {
+    const Completion completion = argument.evaluate(context, environment);
+    if (completion.kind != CompletionKind::Normal) {
+        throwInternal("NumericCall::evaluate: argument completion must be Normal");
+    }
+    if (completion.value == nullptr) {
+        throwInternal("NumericCall::evaluate: null argument value");
+    }
+
+    const std::shared_ptr<Object> value = completion.value;
+    if (value->objectType() != ObjectType::Integer) {
+        throw RuntimeError(RuntimeErrorKind::ArgumentType, argument.location(),
+                           "argument type does not match parameter type");
+    }
+    return static_cast<const Integer&>(*value).value();
+}
+
+/// Evaluates an `intdiv` pseudo-call after its evaluation-depth guard and environment check:
+/// the dividend, then (only if the dividend is an `Integer`) the divisor, then floorDivide.
+///
+/// @param call The `IntDiv` NumericCall; borrowed for the duration of the call.
+/// @param context The execution context of the running program.
+/// @param environment The environment the arguments are evaluated in; non-null.
+/// @return A Normal completion holding a new `Integer`, never null; the caller owns it.
+/// @throws RuntimeError of kind ArgumentType at an argument whose value is not an `Integer`;
+///         RuntimeError of kind DivisionByZero (message `division by zero`) or IntegerRange
+///         (message `result out of Integer range`) at the keyword; any error raised by an
+///         argument; InternalError if the divisor argument is missing; std::bad_alloc.
+[[nodiscard]] Completion evaluateIntegerDivision(const NumericCall& call,
+                                                 ExecutionContext& context,
+                                                 const std::shared_ptr<Environment>& environment) {
+    const ASTNode* divisorArgument = call.secondArgument();
+    if (divisorArgument == nullptr) {
+        throwInternal("NumericCall::evaluate: missing intdiv divisor");
+    }
+
+    const std::int64_t dividend = evaluateIntegerArgument(call.firstArgument(), context,
+                                                          environment);
+    const std::int64_t divisor = evaluateIntegerArgument(*divisorArgument, context, environment);
+
+    const IntegerResult result = floorDivide(dividend, divisor);
+    if (const auto* value = std::get_if<std::int64_t>(&result)) {
+        return Completion{CompletionKind::Normal, std::make_shared<Integer>(*value)};
+    }
+    const auto* error = std::get_if<ArithmeticError>(&result);
+    if (error == nullptr) {
+        throwInternal("NumericCall::evaluate: invalid intdiv result");
+    }
+    switch (*error) {
+    case ArithmeticError::DivisionByZero:
+        throw RuntimeError(RuntimeErrorKind::DivisionByZero, call.location(),
+                           "division by zero");
+    case ArithmeticError::IntegerRange:
+        throw RuntimeError(RuntimeErrorKind::IntegerRange, call.location(),
+                           "result out of Integer range");
+    case ArithmeticError::NonFiniteResult:
+        throwInternal("NumericCall::evaluate: intdiv result has no Float form");
+    }
+    throwInternal("NumericCall::evaluate: invalid intdiv result");
+}
+
 } // namespace
 
 Completion Identifier::evaluate(ExecutionContext& context,
@@ -97,6 +416,16 @@ Completion IntegerLiteral::evaluate(ExecutionContext& context,
     }
 
     return Completion{CompletionKind::Normal, std::make_shared<Integer>(value())};
+}
+
+Completion FloatLiteral::evaluate(ExecutionContext& context,
+                                  const std::shared_ptr<Environment>& environment) const {
+    const EvaluationDepthGuard depthGuard(context, location());
+    if (environment == nullptr) {
+        throw InternalError("FloatLiteral::evaluate: null environment");
+    }
+
+    return Completion{CompletionKind::Normal, Float::create(value())};
 }
 
 Completion StringLiteral::evaluate(ExecutionContext& context,
@@ -216,6 +545,114 @@ Completion TypeofCall::evaluate(ExecutionContext& context,
                       std::make_shared<String>(std::string(scriptTypeName(*argumentValue)))};
 }
 
+Completion NumericCall::evaluate(ExecutionContext& context,
+                                 const std::shared_ptr<Environment>& environment) const {
+    const EvaluationDepthGuard depthGuard(context, location());
+    if (environment == nullptr) {
+        throwInternal("NumericCall::evaluate: null environment");
+    }
+
+    if (function() == NumericFunction::IntDiv) {
+        return evaluateIntegerDivision(*this, context, environment);
+    }
+
+    const Completion valueCompletion = firstArgument().evaluate(context, environment);
+    if (valueCompletion.kind != CompletionKind::Normal) {
+        throwInternal("NumericCall::evaluate: argument completion must be Normal");
+    }
+    if (valueCompletion.value == nullptr) {
+        throwInternal("NumericCall::evaluate: null argument value");
+    }
+
+    const std::shared_ptr<Object> valueObject = valueCompletion.value;
+    if (valueObject->objectType() != ObjectType::Float) {
+        throw RuntimeError(RuntimeErrorKind::ArgumentType, firstArgument().location(),
+                           "argument type does not match parameter type");
+    }
+    const double value = static_cast<const Float&>(*valueObject).value();
+
+    std::optional<std::int64_t> rounded;
+    switch (function()) {
+    case NumericFunction::Round:
+        if (secondArgument() != nullptr) {
+            throwInternal("NumericCall::evaluate: unexpected second argument");
+        }
+        rounded = roundHalfAwayFromZero(value);
+        break;
+    case NumericFunction::RoundBanker:
+        if (secondArgument() != nullptr) {
+            throwInternal("NumericCall::evaluate: unexpected second argument");
+        }
+        rounded = roundHalfToEven(value);
+        break;
+    case NumericFunction::Floor:
+        if (secondArgument() != nullptr) {
+            throwInternal("NumericCall::evaluate: unexpected second argument");
+        }
+        rounded = floorToInteger(value);
+        break;
+    case NumericFunction::Ceil:
+        if (secondArgument() != nullptr) {
+            throwInternal("NumericCall::evaluate: unexpected second argument");
+        }
+        rounded = ceilToInteger(value);
+        break;
+    case NumericFunction::IntDiv:
+        throwInternal("NumericCall::evaluate: intdiv takes no Float argument");
+    case NumericFunction::RoundFloat:
+    case NumericFunction::RoundFloatBanker: {
+        std::int64_t precision = 0;
+        if (secondArgument() != nullptr) {
+            const Completion precisionCompletion = secondArgument()->evaluate(context, environment);
+            if (precisionCompletion.kind != CompletionKind::Normal) {
+                throwInternal("NumericCall::evaluate: precision completion must be Normal");
+            }
+            if (precisionCompletion.value == nullptr) {
+                throwInternal("NumericCall::evaluate: null precision value");
+            }
+
+            const std::shared_ptr<Object> precisionObject = precisionCompletion.value;
+            if (precisionObject->objectType() != ObjectType::Integer) {
+                throw RuntimeError(RuntimeErrorKind::ArgumentType, secondArgument()->location(),
+                                   "argument type does not match parameter type");
+            }
+            precision = static_cast<const Integer&>(*precisionObject).value();
+        }
+
+        TieRule tieRule = TieRule::HalfAwayFromZero;
+        switch (function()) {
+        case NumericFunction::RoundFloat:
+            tieRule = TieRule::HalfAwayFromZero;
+            break;
+        case NumericFunction::RoundFloatBanker:
+            tieRule = TieRule::HalfToEven;
+            break;
+        case NumericFunction::Round:
+        case NumericFunction::RoundBanker:
+        case NumericFunction::Floor:
+        case NumericFunction::Ceil:
+        case NumericFunction::IntDiv:
+            throwInternal("NumericCall::evaluate: invalid precision-rounding function");
+        }
+
+        const std::optional<double> roundedFloat = roundToPrecision(value, tieRule, precision);
+        if (!roundedFloat.has_value()) {
+            throw RuntimeError(RuntimeErrorKind::NonFiniteResult, location(),
+                               "result is not a finite number");
+        }
+
+        return Completion{CompletionKind::Normal, Float::create(*roundedFloat)};
+    }
+    }
+
+    if (!rounded.has_value()) {
+        throw RuntimeError(RuntimeErrorKind::IntegerRange, location(),
+                           "result out of Integer range");
+    }
+
+    return Completion{CompletionKind::Normal, std::make_shared<Integer>(*rounded)};
+}
+
 Completion ReturnStmt::evaluate(ExecutionContext& context,
                                 const std::shared_ptr<Environment>& environment) const {
     const EvaluationDepthGuard depthGuard(context, location());
@@ -328,6 +765,9 @@ Completion UnaryExpr::evaluate(ExecutionContext& context,
         return Completion{CompletionKind::Normal,
                           std::make_shared<Boolean>(
                               !static_cast<const Boolean&>(*operandCompletion.value).value())};
+    case UnaryOperator::Negate:
+        return Completion{CompletionKind::Normal,
+                          computeNegation(*operandCompletion.value, operand().location())};
     }
     throwInternal("UnaryExpr::evaluate: unknown operator");
 }
@@ -349,6 +789,20 @@ Completion BinaryExpr::evaluate(ExecutionContext& context,
         throwInternal("BinaryExpr::evaluate: null left value");
     }
 
+    switch (op()) {
+    case BinaryOperator::Add:
+    case BinaryOperator::Subtract:
+    case BinaryOperator::Multiply:
+    case BinaryOperator::Divide:
+    case BinaryOperator::Remainder:
+    case BinaryOperator::Power:
+        requireArithmeticOperand(op(), *leftCompletion.value, left().location());
+        break;
+    case BinaryOperator::Equal:
+    case BinaryOperator::NotEqual:
+        break;
+    }
+
     const Completion rightCompletion = right().evaluate(context, ownedEnvironment);
     if (rightCompletion.kind != CompletionKind::Normal) {
         throwInternal("BinaryExpr::evaluate: right completion must be Normal");
@@ -357,12 +811,25 @@ Completion BinaryExpr::evaluate(ExecutionContext& context,
         throwInternal("BinaryExpr::evaluate: null right value");
     }
 
-    const bool equal = valuesEqual(*leftCompletion.value, *rightCompletion.value);
     switch (op()) {
-    case BinaryOperator::Equal:
+    case BinaryOperator::Equal: {
+        const bool equal = valuesEqual(*leftCompletion.value, *rightCompletion.value);
         return Completion{CompletionKind::Normal, std::make_shared<Boolean>(equal)};
-    case BinaryOperator::NotEqual:
+    }
+    case BinaryOperator::NotEqual: {
+        const bool equal = valuesEqual(*leftCompletion.value, *rightCompletion.value);
         return Completion{CompletionKind::Normal, std::make_shared<Boolean>(!equal)};
+    }
+    case BinaryOperator::Add:
+    case BinaryOperator::Subtract:
+    case BinaryOperator::Multiply:
+    case BinaryOperator::Divide:
+    case BinaryOperator::Remainder:
+    case BinaryOperator::Power:
+        requireArithmeticOperand(op(), *rightCompletion.value, right().location());
+        return Completion{CompletionKind::Normal,
+                          computeArithmetic(op(), operatorLocation(), *leftCompletion.value,
+                                            *rightCompletion.value)};
     }
     throwInternal("BinaryExpr::evaluate: unknown operator");
 }

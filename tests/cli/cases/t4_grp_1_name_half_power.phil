@@ -1,0 +1,4 @@
+function main():
+    let b: Float = -8.0
+    let r: Float = (b) ** 0.5
+    return 0

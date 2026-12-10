@@ -1,0 +1,3 @@
+function main():
+    let b: Integer = -1
+    return b ** 9223372036854775807

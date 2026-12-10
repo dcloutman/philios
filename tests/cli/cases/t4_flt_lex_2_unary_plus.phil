@@ -1,0 +1,2 @@
+function main():
+    let b: Float = +1.1

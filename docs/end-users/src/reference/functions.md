@@ -11,7 +11,7 @@ function name (parameter: Type, other: Type): ReturnType:
 ```
 
 - Every function except `main` must declare a return type.
-- Available declared types are `Integer`, `String`, `Function`, `Boolean`, `Symbol`, `Object`, `null`, `?Integer`, `?String`, `?Function`, `?Boolean`, `?Symbol`, and `?Object`.
+- Available declared types are `Integer`, `String`, `Function`, `Boolean`, `Symbol`, `Float`, `Object`, `null`, `?Integer`, `?String`, `?Function`, `?Boolean`, `?Symbol`, `?Float`, and `?Object`.
 
 ## Statements
 A function body must contain at least one statement.
@@ -29,11 +29,11 @@ A function body must contain at least one statement.
 
 ## Return Rules (D29)
 - `null` functions: `return`, `return null`, and falling off the end all return `null`.
-- `?T` functions (`?Integer`, `?String`, `?Function`, `?Boolean`, `?Symbol`, `?Object`):
+- `?T` functions (`?Integer`, `?String`, `?Function`, `?Boolean`, `?Symbol`, `?Float`, `?Object`):
   - `return` is allowed and behaves exactly as `return null`.
   - `return null` is allowed.
   - Falling off the end is a runtime error (missing return).
-- `Integer`, `String`, `Function`, `Boolean`, `Symbol`, and `Object` functions:
+- `Integer`, `String`, `Function`, `Boolean`, `Symbol`, `Float`, and `Object` functions:
   - must use `return <expr>`;
   - bare `return` is a declaration error;
   - falling off the end is a runtime error.
@@ -55,26 +55,28 @@ Every program must have exactly one `main` function.
 - Parameters are assignable and checked against their declared types on assignment.
 
 ## Pseudo-functions
-Philios currently provides two pseudo-functions, `echo` and `typeof`. A pseudo-function is a built-in part of the language, not a `Function` value.
+Philios currently provides nine pseudo-functions: `echo`, `typeof`, `round`, `round_banker`, `round_float`, `round_float_banker`, `floor`, `ceil`, and `intdiv`. A pseudo-function is a built-in part of the language, not a `Function` value.
 
-- A pseudo-function can only be called. `echo(...)` and `typeof(...)` are the only valid forms.
+- A pseudo-function can only be called.
 - It cannot be referenced, passed, returned, or used as a type. For example, `return echo`, `apply(typeof, 1)`, and `typeof(echo)` are syntax errors at the bare word.
 - `echo` and `typeof` are reserved words, so no function or parameter can use either name.
-- A pseudo-call takes exactly one argument. `echo()`, `echo("a", "b")`, `typeof()`, and `typeof(1, 2)` are syntax errors at the `echo` or `typeof` keyword.
+- `echo`, `typeof`, `round`, `round_banker`, `floor`, and `ceil` take exactly one argument. `echo()`, `echo("a", "b")`, `typeof()`, and `typeof(1, 2)` are syntax errors at the `echo` or `typeof` keyword.
+- `round_float` and `round_float_banker` take one or two arguments.
+- `intdiv` takes exactly two arguments.
 - The argument is checked like any other expression before the program runs. An undefined name or any use of `main` is a declaration error, so `typeof(main)` is a declaration error at `main`.
 - A pseudo-call may be a statement on its own line. Its result is then discarded, so `typeof(1)` alone on a line is valid.
 - A pseudo-call does not count toward the call depth limit. Its argument list does count toward the nesting limit of 256, like a call's argument list. See [Errors and Limits](errors-and-limits.md).
 
 ### `echo(String str): null`
 - The argument is evaluated exactly once.
-- If the argument is an integer literal, such as `echo(42)` or `echo(-1)`, the `null` literal, or a Boolean literal (`echo(true)` or `echo(false)`), the program is rejected with a syntax error at the argument before it runs. A string literal is accepted.
+- If the argument (including one wrapped in grouping parentheses) is an integer literal, such as `echo(42)` or `echo(-1)`, a float literal, such as `echo(1.5)` or `echo(-1.5)`, the `null` literal, or a Boolean literal (`echo(true)` or `echo(false)`), the program is rejected with a syntax error at the argument before it runs. A string literal is accepted.
 - Any other argument, such as a name or a call, is checked when it is evaluated. If its value is not a `String`, evaluation raises a runtime argument-type error at the argument, and nothing is written.
 - On success, `echo` writes the string's bytes exactly to standard output, with no line break added, flushes, and returns `null`.
 - If writing or flushing fails, for example because of a broken pipe, a full device, or a closed standard output, evaluation raises a runtime output-write error at the `echo` keyword. Its message contains `standard output`.
 
 ### `typeof(expr): String`
 - `typeof` takes exactly one argument of any type, including `null`. It accepts integer and `null` literals.
-- It returns one of the script-level names: `Integer`, `String`, `Function`, `Boolean`, `Symbol`, or `null`.
+- It returns one of the script-level names: `Integer`, `String`, `Function`, `Boolean`, `Symbol`, `Float`, or `null`.
 - It reports the runtime type, not the declared type. For a parameter `x: Object` holding `1`, `typeof(x)` returns `"Integer"`.
 - `typeof` has no runtime error of its own. At runtime it can raise only errors from evaluating its argument and the evaluation depth limit error.
 
@@ -87,16 +89,38 @@ function main():
     echo(typeof(null))
 ```
 
+
+### Numeric pseudo-functions
+
+| Pseudo-function | Return type | Arity |
+|---|---|---|
+| `round(x)` | `Integer` | 1 |
+| `round_banker(x)` | `Integer` | 1 |
+| `round_float(x[, precision])` | `Float` | 1 or 2 |
+| `round_float_banker(x[, precision])` | `Float` | 1 or 2 |
+| `floor(x)` | `Integer` | 1 |
+| `ceil(x)` | `Integer` | 1 |
+| `intdiv(dividend, divisor)` | `Integer` | 2 |
+
+- These pseudo-functions are always called by keyword; the bare words are syntax errors.
+- They are not allowed in module-level initializers.
+- `intdiv` floors toward negative infinity.
+
 ### Pseudo-function Errors
 
 | Condition | Detected | Class | Location | Exit status |
 |---|---|---|---|---|
-| `echo` or `typeof` not followed by `(`, or used as a function or parameter name | before the program runs (parsing) | syntax | the word | 65 |
-| A pseudo-call with no arguments or more than one | before the program runs (parsing) | syntax | the `echo` or `typeof` keyword | 65 |
-| `echo` with an integer literal (positive or negative), a Boolean literal, or the `null` literal as its argument | before the program runs (parsing) | syntax | the argument's first character | 65 |
+| `echo`, `typeof`, `round`, `round_banker`, `round_float`, `round_float_banker`, `floor`, `ceil`, or `intdiv` not followed by `(`, or used as a function, parameter, `let`, `const`, or `symbol` name | before the program runs (parsing) | syntax | the word | 65 |
+| A pseudo-call with the wrong number of arguments: `echo`, `typeof`, `round`, `round_banker`, `floor`, or `ceil` without exactly one; `round_float` or `round_float_banker` without one or two; `intdiv` without exactly two | before the program runs (parsing) | syntax | the pseudo-function keyword | 65 |
+| `echo` with an integer literal (positive or negative), a float literal (positive or negative), a Boolean literal, or the `null` literal as its argument, also when the literal is inside grouping parentheses (`echo((1))`) | before the program runs (parsing) | syntax | the literal's first character | 65 |
 | Argument lists nested more than 256 deep, counting pseudo-call argument lists | before the program runs (parsing) | syntax | the `(` that opens level 257 | 65 |
 | An undefined name, or any use of `main`, in the argument | before the program runs (validation) | declaration | the name | 65 |
+| A numeric pseudo-call (`round`, `round_banker`, `round_float`, `round_float_banker`, `floor`, `ceil`, or `intdiv`) in a module-level initializer | before the program runs (validation) | declaration | the keyword | 65 |
 | `echo`'s argument evaluates to a value that is not a `String` | while the program runs | runtime (argument type) | the argument's first character | 70 |
+| A numeric pseudo-call argument has the wrong class: the value of `round`, `round_banker`, `round_float`, `round_float_banker`, `floor`, or `ceil` is not a `Float`; a `precision` is not an `Integer`; an `intdiv` argument is not an `Integer` | while the program runs | runtime (argument type) | the argument's first character | 70 |
+| `round`, `round_banker`, `floor`, `ceil`, or `intdiv` produces a value outside the `Integer` range (message `result out of Integer range`) | while the program runs | runtime (Integer range) | the keyword | 70 |
+| `round_float` or `round_float_banker` produces a result that is not finite (message `result is not a finite number`) | while the program runs | runtime (non-finite result) | the keyword | 70 |
+| `intdiv` with a divisor of `0` (message `division by zero`) | while the program runs | runtime (division by zero) | the `intdiv` keyword | 70 |
 | Writing to or flushing standard output fails | while the program runs | runtime (output write; the message contains `standard output`) | the `echo` keyword | 70 |
 
 A syntax or declaration error stops the program before it runs, so no `echo` call writes anything. After a runtime error, output already written by earlier `echo` calls stays on standard output.

@@ -65,6 +65,20 @@ std::int64_t IntegerLiteral::value() const noexcept {
     return value_;
 }
 
+// FloatLiteral stores its value and has no children.
+FloatLiteral::FloatLiteral(SourceLocation location, double value) noexcept
+    : ASTNode(location), value_(value) {}
+
+NodeKind FloatLiteral::kind() const noexcept {
+    return NodeKind::FloatLiteral;
+}
+
+void FloatLiteral::detachChildren([[maybe_unused]] std::unique_ptr<ASTNode>& worklistHead) noexcept {}
+
+double FloatLiteral::value() const noexcept {
+    return value_;
+}
+
 StringLiteral::StringLiteral(SourceLocation location, std::string value) noexcept
     : ASTNode(location), value_(std::move(value)) {}
 
@@ -181,6 +195,47 @@ const ASTNode& TypeofCall::argument() const noexcept {
     return *argument_;
 }
 
+// NumericCall owns its arguments and takes part in the iterative destruction protocol, as
+// BinaryExpr does (plan 0004 section 6.1). The parser enforces arity, so the node accepts a second
+// argument for any NumericFunction.
+NumericCall::NumericCall(SourceLocation location, NumericFunction function,
+                         std::unique_ptr<ASTNode> firstArgument,
+                         std::unique_ptr<ASTNode> secondArgument)
+    : ASTNode(location), function_(function), firstArgument_(std::move(firstArgument)),
+      secondArgument_(std::move(secondArgument)) {
+    if (!firstArgument_) {
+        throw InternalError("NumericCall: null first argument");
+    }
+}
+
+NumericCall::~NumericCall() {
+    std::unique_ptr<ASTNode> worklist;
+    pushOntoWorklist(worklist, std::move(firstArgument_));
+    pushOntoWorklist(worklist, std::move(secondArgument_));
+    destroyWorklist(worklist);
+}
+
+NodeKind NumericCall::kind() const noexcept {
+    return NodeKind::NumericCall;
+}
+
+void NumericCall::detachChildren(std::unique_ptr<ASTNode>& worklistHead) noexcept {
+    pushOntoWorklist(worklistHead, std::move(firstArgument_));
+    pushOntoWorklist(worklistHead, std::move(secondArgument_));
+}
+
+NumericFunction NumericCall::function() const noexcept {
+    return function_;
+}
+
+const ASTNode& NumericCall::firstArgument() const noexcept {
+    return *firstArgument_;
+}
+
+const ASTNode* NumericCall::secondArgument() const noexcept {
+    return secondArgument_.get();
+}
+
 ExprStmt::ExprStmt(std::unique_ptr<ASTNode> expression)
     : ASTNode(expression ? expression->location() : SourceLocation{}),
       expression_(std::move(expression)) {
@@ -189,7 +244,7 @@ ExprStmt::ExprStmt(std::unique_ptr<ASTNode> expression)
     }
     const NodeKind expressionKind = expression_->kind();
     if (expressionKind != NodeKind::CallExpr && expressionKind != NodeKind::EchoCall &&
-        expressionKind != NodeKind::TypeofCall) {
+        expressionKind != NodeKind::TypeofCall && expressionKind != NodeKind::NumericCall) {
         throw InternalError("ExprStmt: expression must be a call or pseudo-call");
     }
 }

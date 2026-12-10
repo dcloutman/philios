@@ -18,6 +18,7 @@ enum class ObjectType {
     Function, ///< Function
     Boolean,  ///< Boolean (plan 0003 §4.3)
     Symbol,   ///< Symbol (plan 0003 §4.3, §4.9)
+    Float,    ///< Float (plan 0004 §4.3)
 };
 
 /// @brief Ancestor of every Philios value (D1). There are no native primitives.

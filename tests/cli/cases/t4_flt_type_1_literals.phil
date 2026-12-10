@@ -1,0 +1,6 @@
+function main():
+    let a: Float = 1.0
+    let o: Object = 1.5
+    echo(typeof(1.5))
+    echo(typeof(o))
+    return 0

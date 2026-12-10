@@ -1,0 +1,4 @@
+const TAU: Float = 2.0 * 3.14159
+const N: Integer = 2 + 3 * 4
+function main():
+    return N

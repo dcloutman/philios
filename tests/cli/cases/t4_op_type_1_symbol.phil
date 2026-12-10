@@ -1,0 +1,3 @@
+function main():
+    symbol s
+    return 1 + s

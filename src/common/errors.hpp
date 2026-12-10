@@ -48,9 +48,20 @@ enum class RuntimeErrorKind {
     EvaluationDepthExceeded,  ///< Evaluation depth would exceed `kMaxEvalDepth` (D24).
     OutputWrite,              ///< `echo` could not write or flush its bytes (plan 0002 §3.6, D18).
     AssignmentType,           ///< An initializer or assignment value fails its target's type.
-    OperandType,              ///< A `!` operand is not a `Boolean` (plan 0003 §4.11.1).
+    OperandType,              ///< An operand's class is not accepted by `!` or arithmetic.
     ConstantReassignment,     ///< A write to a constant that already holds a non-null value.
     ConstantNullWrite,        ///< A nullable-constant write produces `null` (plan 0003 §4.7).
+    /// `round()` or `round_banker()` (later also `floor()`, `ceil()`, `intdiv()`) produces a
+    /// value outside -2^63 .. 2^63 - 1; raised at the keyword with the message
+    /// `result out of Integer range` (plan 0004 section 5.4, DQ-5 e).
+    IntegerRange,
+    /// A `Float` result would be NaN or +-Infinity: `round_float()` or `round_float_banker()`
+    /// overflows (later also `+`, `-`, `*`, `/`, `**`); raised at the keyword or operator token
+    /// with the message `result is not a finite number` (plan 0004 sections 4.6, 5.4; D9, D10).
+    NonFiniteResult,
+    /// A zero divisor: `/` or `%` with a divisor of `0` or `0.0`. Raised at the operator token
+    /// with the message `division by zero`.
+    DivisionByZero,
 };
 
 /// @brief Returns the lowercase class name used in diagnostics: `lexical`, `syntax`,

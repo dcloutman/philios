@@ -1,0 +1,4 @@
+function f(round_float: Float): null:
+    pass
+function main():
+    pass

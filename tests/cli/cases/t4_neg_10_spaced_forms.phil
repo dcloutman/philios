@@ -1,0 +1,6 @@
+function main():
+    let x: Integer = 5
+    let a: Integer = - -x
+    let b: Integer = 0 - -x
+    let c: Integer = -/*c*/-x
+    return a + b + c - 10

@@ -62,6 +62,8 @@ enum class NodeKind {
     BooleanLiteral, ///< `true` or `false` (plan 0003 §4.3).
     UnaryExpr,      ///< A unary operator applied to one operand (plan 0003 §4.12).
     BinaryExpr,     ///< A binary operator applied to two operands (plan 0003 §4.12).
+    FloatLiteral,   ///< A `Float` literal, positive or negative (plan 0004 section 4.4, P1-T2).
+    NumericCall,    ///< A numeric pseudo-call such as `round(value)` (plan 0004 section 4.11).
 };
 
 /// @brief The type word of a parsed `typeName` (plan 0001 §3.4; plan 0002 §3.3, §3.4). Compared
@@ -74,12 +76,17 @@ enum class TypeName {
     Object,   ///< `Object`: accepts every non-`null` value (plan 0002 D9)
     Boolean,  ///< `Boolean` (plan 0003 §4.3)
     Symbol,   ///< `Symbol` (plan 0003 §4.3)
+    Float,    ///< `Float`: finite IEEE-754 binary64 values (plan 0004 section 4.3, CH1)
 };
 
 /// @brief The operator of a UnaryExpr (plan 0003 §4.12). New unary operators add enumerators,
 ///        not node classes.
 enum class UnaryOperator {
     Not, ///< `!` (plan 0003 §4.11.1)
+    /// Unary `-` on an `Integer` or `Float` operand. The result has the operand's class: an
+    /// `Integer` negates with wrapping modulo 2^64 (the negation of the minimum value is itself),
+    /// and a `Float` flips its sign, never giving a negative zero.
+    Negate,
 };
 
 /// @brief The operator of a BinaryExpr (plan 0003 §4.12). New binary operators add enumerators,
@@ -87,6 +94,40 @@ enum class UnaryOperator {
 enum class BinaryOperator {
     Equal,    ///< `==` (plan 0003 §4.11.2)
     NotEqual, ///< `!=` (plan 0003 §4.11.3)
+    Add,       ///< `+` on `Integer` and `Float` operands.
+    Subtract,  ///< Binary `-` on `Integer` and `Float` operands.
+    Multiply,  ///< `*` on `Integer` and `Float` operands.
+    Divide,    ///< `/` on `Integer` and `Float` operands; the result is always a `Float`.
+    Remainder, ///< `%` on `Integer` operands only; the result has the sign of the dividend.
+    /// `**` on `Integer` and `Float` operands; right-associative. `Integer ** Integer` is an
+    /// `Integer` for an exponent of at least 0 and a `Float` for a negative exponent.
+    Power,
+};
+
+/// @brief The pseudo-function of a NumericCall (plan 0004 section 4.11). New numeric
+///        pseudo-functions add enumerators, not node classes (plan 0003 section 4.12).
+///
+/// Plan 0004 task 6 adds `Round` and `RoundBanker`. Tasks 8, 17, and 18 add `RoundFloat`,
+/// `RoundFloatBanker`, `Floor`, `Ceil`, and `IntDiv`. Every `switch` on this enumeration is
+/// exhaustive and has no `default:` label.
+enum class NumericFunction {
+    Round,       ///< `round(value)`: `Float` to `Integer`, ties away from zero (section 4.7.3).
+    RoundBanker, ///< `round_banker(value)`: `Float` to `Integer`, ties to even (section 4.7.3).
+    /// `round_float(value)` or `round_float(value, precision)`: `Float` to `Float` at a decimal
+    /// precision (default `0`), ties away from zero (section 4.7.4; plan 0004 task 8).
+    RoundFloat,
+    /// `round_float_banker(value)` or `round_float_banker(value, precision)`: as RoundFloat,
+    /// ties to even (section 4.7.4; plan 0004 task 8).
+    RoundFloatBanker,
+    /// `floor(value)`: `Float` to `Integer`, the greatest integer less than or equal to `value`
+    /// (section 4.9).
+    Floor,
+    /// `ceil(value)`: `Float` to `Integer`, the least integer greater than or equal to `value`
+    /// (section 4.9).
+    Ceil,
+    /// `intdiv(dividend, divisor)`: `Integer` floor division, the greatest integer less than or
+    /// equal to the exact quotient (section 4.10).
+    IntDiv,
 };
 
 /// @brief A parsed `typeName` (plan 0002 §3.3, §3.4): a base type word and the optional `?`
@@ -95,7 +136,8 @@ enum class BinaryOperator {
 /// A plain aggregate stored by value in Param, FunctionDecl, LetDecl, and ConstDecl; it owns
 /// nothing. The thirteen declarable types (plan 0003 §4.3) are the seven base words with
 /// `nullable == false` and `Integer`, `String`, `Function`, `Object`, `Boolean`, and `Symbol` with
-/// `nullable == true`. Invariant (enforced by the parser, not by
+/// `nullable == true`. Plan 0004 section 4.3 adds `Float` and `?Float` (fifteen in total; CH1).
+/// `UnsignedInteger` stays non-declarable (D2). Invariant (enforced by the parser, not by
 /// this type): `nullable` is never true together with `TypeName::Null` (`?null` is a syntax
 /// error, D10). Unit tests may build other values directly.
 struct DeclaredType {
@@ -224,6 +266,47 @@ public:
 
 private:
     std::int64_t value_;
+};
+
+/// @brief A decimal `Float` literal, positive or negative (plan 0004 sections 4.3, 4.4, 4.6;
+///        P1-T2). Each evaluation creates a new `Float` object through Float::create, as
+///        IntegerLiteral does for `Integer`; no `Float` instance is cached, shared, or `static`
+///        (plan 0004 section 4.3 "Runtime representation", section 6.3).
+///
+/// Holds the lexer's correctly rounded `double` (Token::floatValue). The node stores the value
+/// unchanged and checks nothing: the lexer guarantees a finite value that is never `-0.0`
+/// (plan 0004 section 4.4), and Float::create re-checks finiteness and normalizes zero when the
+/// node is evaluated (section 4.6). A negative literal such as `-0.5` is one node holding the
+/// negative value, located at its `-`; it is not a unary operator applied to `0.5`.
+class FloatLiteral final : public ASTNode {
+public:
+    /// @param location Location of the literal's first byte (its `-` if negative).
+    /// @param value The literal's value. Expected finite and not `-0.0` (lexer guarantee); a
+    ///        non-finite value is stored as given and makes evaluate() raise InternalError.
+    /// @throws Nothing.
+    FloatLiteral(SourceLocation location, double value) noexcept;
+
+    [[nodiscard]] NodeKind kind() const noexcept override;
+    /// @brief Creates a new `Float` holding value() (plan 0004 P1-T8).
+    ///
+    /// Takes the evaluation-depth guard first, like every other node (plan 0001 D24).
+    /// @return A Normal completion whose value is a new, uniquely owned `Float`.
+    /// @throws RuntimeError (EvaluationDepthExceeded) at the literal's location when the
+    ///         evaluation-depth limit is reached; InternalError for a null @p environment or
+    ///         (through Float::create) a non-finite value; std::bad_alloc.
+    [[nodiscard]] Completion evaluate(ExecutionContext& context,
+                                      const std::shared_ptr<Environment>& environment)
+        const override;
+    /// @brief Does nothing: a FloatLiteral has no children.
+    /// @throws Nothing; allocates nothing.
+    void detachChildren(std::unique_ptr<ASTNode>& worklistHead) noexcept override;
+
+    /// @brief The literal's value, bit-exactly as given to the constructor.
+    /// @throws Nothing.
+    [[nodiscard]] double value() const noexcept;
+
+private:
+    double value_;
 };
 
 /// @brief A string literal holding its escape-processed bytes. Each evaluation creates a new
@@ -395,14 +478,136 @@ private:
     std::unique_ptr<ASTNode> argument_;
 };
 
+/// @brief A numeric pseudo-call: `round(value)`, `round_banker(value)`, and, in later tasks, the
+///        other numeric pseudo-functions (plan 0004 sections 4.7.1, 4.11; P1-T2).
+///
+/// One node class for every numeric pseudo-function: function() names which one (plan 0003
+/// section 4.12: enumerators, not one class per operation). It holds a first argument and an
+/// optional second argument. The node does not check arity: the parser enforces each
+/// enumerator's arity (section 4.7.1: `round` and `round_banker` take exactly one argument;
+/// `round_float` and `round_float_banker` take one or two), and evaluate() raises InternalError
+/// for a node that breaks it. `intdiv` takes exactly two arguments (section 4.10).
+///
+/// A built-in language construct, not a Philios call (see EchoCall): evaluating it adds no call
+/// depth, creates no Environment, and runs no call-depth guard. It counts toward the
+/// evaluation-depth limit like any node (section 4.7.1 "Nesting"). It runs no script code
+/// itself; its arguments may.
+class NumericCall final : public ASTNode {
+public:
+    /// @param location Location of the pseudo-function keyword (the evaluation-depth error and
+    ///        computation errors such as `IntegerRange`, `NonFiniteResult`, and `DivisionByZero`
+    ///        are reported there, section 5.4).
+    /// @param function Which numeric pseudo-function this is.
+    /// @param firstArgument The first argument (`value` for the rounding functions, `dividend`
+    ///        for `intdiv`); ownership is taken.
+    /// @param secondArgument The second argument (`precision` for `round_float` and
+    ///        `round_float_banker`, `divisor` for `intdiv`), or null if there is none; ownership
+    ///        is taken.
+    /// @pre @p firstArgument is non-null.
+    /// @throws InternalError if @p firstArgument is null.
+    NumericCall(SourceLocation location, NumericFunction function,
+                std::unique_ptr<ASTNode> firstArgument, std::unique_ptr<ASTNode> secondArgument);
+
+    /// @brief Iterative destruction of both arguments (plan 0004 section 6.1).
+    /// @throws Nothing; allocates nothing.
+    ~NumericCall() override;
+    NumericCall(const NumericCall&) = delete;
+    NumericCall& operator=(const NumericCall&) = delete;
+    NumericCall(NumericCall&&) = delete;
+    NumericCall& operator=(NumericCall&&) = delete;
+
+    [[nodiscard]] NodeKind kind() const noexcept override;
+
+    /// @brief Evaluates the pseudo-call (plan 0004 sections 4.7.1, 4.7.3; plan 0003 D5).
+    ///
+    /// For `Round` and `RoundBanker`, in order:
+    /// 1. the evaluation-depth guard at the keyword;
+    /// 2. the first argument, evaluated exactly once into an owning local;
+    /// 3. the check that it is a `Float` (a `null` or an `Integer` such as `round(1)` fails);
+    /// 4. the rounding core (`roundHalfAwayFromZero` for `Round`, `roundHalfToEven` for
+    ///    `RoundBanker`, `src/runtime/numeric/rounding.hpp`).
+    /// @return A Normal completion holding a new `Integer` with the rounded value.
+    ///
+    /// For `RoundFloat` and `RoundFloatBanker` (plan 0004 section 4.7.4, task 8), in order:
+    /// 1. the evaluation-depth guard at the keyword;
+    /// 2. the first argument (`value`), evaluated exactly once into an owning local, and the
+    ///    check that it is a `Float`;
+    /// 3. only if that check passed and a second argument (`precision`) is present: that
+    ///    argument, evaluated exactly once into an owning local, and the check that it is an
+    ///    `Integer`, read through Integer::value(); an omitted `precision` is `0`;
+    /// 4. `roundToPrecision(value, rule, precision)` with TieRule::HalfAwayFromZero for
+    ///    `RoundFloat` and TieRule::HalfToEven for `RoundFloatBanker`.
+    /// @return A Normal completion holding a new `Float` made by Float::create, so a zero result
+    ///         is `+0.0` (section 4.6, DQ-3).
+    ///
+    /// For `Floor` and `Ceil` (plan 0004 section 4.9), in order:
+    /// 1. the evaluation-depth guard at the keyword;
+    /// 2. the first argument, evaluated exactly once into an owning local, and the check that it
+    ///    is a `Float` (a `null` or an `Integer` such as `floor(10)` fails);
+    /// 3. the rounding core (`floorToInteger` for `Floor`, `ceilToInteger` for `Ceil`,
+    ///    `src/runtime/numeric/rounding.hpp`).
+    /// @return A Normal completion holding a new `Integer` with the floored or ceiled value.
+    /// @throws RuntimeError of kind IntegerRange at the keyword, with the message
+    ///         `result out of Integer range`, if a `Floor` or `Ceil` result is outside
+    ///         -2^63 .. 2^63 - 1.
+    ///
+    /// For `IntDiv` (plan 0004 section 4.10), in order:
+    /// 1. the evaluation-depth guard at the keyword;
+    /// 2. the first argument (`dividend`), evaluated exactly once into an owning local, and the
+    ///    check that it is an `Integer` (a `null` or a `Float` such as `intdiv(10.0, 3)` fails);
+    /// 3. only if that check passed: the second argument (`divisor`), evaluated exactly once into
+    ///    an owning local, and the check that it is an `Integer`;
+    /// 4. `floorDivide(dividend, divisor)` (`src/runtime/numeric/arithmetic.hpp`), on values read
+    ///    through Integer::value().
+    /// @return A Normal completion holding a new `Integer` with the floor of the exact quotient.
+    /// @throws RuntimeError of kind ArgumentType at an argument's first byte if its value is not
+    ///         an `Integer`; RuntimeError of kind DivisionByZero at the keyword, with the message
+    ///         `division by zero`, if the divisor is 0; RuntimeError of kind IntegerRange at the
+    ///         keyword, with the message `result out of Integer range`, for a dividend of
+    ///         -2^63 and a divisor of -1; InternalError if the second argument is missing.
+    /// @throws RuntimeError of kind ArgumentType at the first argument's first byte if its value
+    ///         is not a `Float`, or at the second argument's first byte if its value is not an
+    ///         `Integer`; RuntimeError of kind IntegerRange at the keyword, with the message
+    ///         `result out of Integer range`, if a `Round` or `RoundBanker` result is outside
+    ///         -2^63 .. 2^63 - 1; RuntimeError of kind NonFiniteResult at the keyword, with the
+    ///         message `result is not a finite number`, if a `RoundFloat` or `RoundFloatBanker`
+    ///         result is not finite; RuntimeError of kind EvaluationDepthExceeded at the keyword;
+    ///         any error raised by an argument; InternalError (a null environment, or a second
+    ///         argument for a one-argument function); std::bad_alloc.
+    [[nodiscard]] Completion evaluate(ExecutionContext& context,
+                                      const std::shared_ptr<Environment>& environment)
+        const override;
+    void detachChildren(std::unique_ptr<ASTNode>& worklistHead) noexcept override;
+
+    /// @brief Which numeric pseudo-function this is.
+    /// @throws Nothing.
+    [[nodiscard]] NumericFunction function() const noexcept;
+
+    /// @brief The first argument.
+    /// @pre detachChildren has not been called.
+    /// @throws Nothing.
+    [[nodiscard]] const ASTNode& firstArgument() const noexcept;
+
+    /// @brief The second argument (borrowed, nullable); null if there is none or after
+    ///        detachChildren.
+    /// @throws Nothing.
+    [[nodiscard]] const ASTNode* secondArgument() const noexcept;
+
+private:
+    NumericFunction function_;
+    std::unique_ptr<ASTNode> firstArgument_;
+    std::unique_ptr<ASTNode> secondArgument_;
+};
+
 /// @brief A call or pseudo-call used as a statement; its result is discarded (plan 0002 §3.3:
 ///        `exprStmt := ( callExpr | pseudoCall ) NEWLINE`).
 class ExprStmt final : public ASTNode {
 public:
-    /// @param expression The call (CallExpr) or pseudo-call (EchoCall or TypeofCall); ownership
-    ///        is taken. Its location is the statement's.
+    /// @param expression The call (CallExpr) or pseudo-call (EchoCall, TypeofCall, or
+    ///        NumericCall); ownership is taken. Its location is the statement's.
     /// @pre @p expression is non-null and its kind() is NodeKind::CallExpr, NodeKind::EchoCall,
-    ///      or NodeKind::TypeofCall.
+    ///      NodeKind::TypeofCall, or NodeKind::NumericCall (plan 0004: a numeric pseudo-call may
+    ///      be a statement like any pseudo-call).
     /// @throws InternalError if a precondition is violated.
     explicit ExprStmt(std::unique_ptr<ASTNode> expression);
 
@@ -419,7 +624,8 @@ public:
         const override;
     void detachChildren(std::unique_ptr<ASTNode>& worklistHead) noexcept override;
 
-    /// @brief The call or pseudo-call; its kind() is CallExpr, EchoCall, or TypeofCall.
+    /// @brief The call or pseudo-call; its kind() is CallExpr, EchoCall, TypeofCall, or
+    ///        NumericCall.
     /// @pre detachChildren has not been called.
     /// @throws Nothing.
     [[nodiscard]] const ASTNode& expression() const noexcept;
@@ -611,10 +817,12 @@ private:
     bool value_;
 };
 
-/// @brief A unary operator applied to one operand (plan 0003 §4.11.1, §4.12): `!primary`.
+/// @brief A unary operator applied to one operand: `!` or unary `-`.
 ///
 /// The single unary-operator node: a new unary operator adds a UnaryOperator enumerator, not a
-/// node class (§4.12). The parser guarantees the operand is a `primary` (never another `!`, DA5).
+/// node class. The parser never builds a `Not` node whose operand is another `Not` node; the
+/// operand of a `Negate` node may be any expression the parser accepts there, including another
+/// UnaryExpr.
 class UnaryExpr final : public ASTNode {
 public:
     /// @param location Location of the operator token (the expression's first byte).
@@ -634,14 +842,20 @@ public:
 
     [[nodiscard]] NodeKind kind() const noexcept override;
 
-    /// @brief Evaluates the operator (plan 0003 §4.11.1, §4.14.1).
+    /// @brief Evaluates the operator.
     ///
-    /// For `Not`: the evaluation-depth guard, then the operand into an owning local, then the
-    /// unconditional `ObjectType::Boolean` check.
-    /// @return A Normal completion holding a `Boolean` that is the negation of the operand.
-    /// @throws RuntimeError of kind OperandType at the operand's first byte if the operand is not
-    ///         a `Boolean`; RuntimeError of kind EvaluationDepthExceeded; any error raised by the
-    ///         operand; InternalError; std::bad_alloc.
+    /// Takes the evaluation-depth guard, evaluates the operand completely into an owning local,
+    /// then checks the operand's class unconditionally: `Boolean` for `Not`; `Integer` or `Float`
+    /// for `Negate`. The operator itself runs no script code.
+    /// @return A Normal completion holding a new object: for `Not`, a `Boolean` that is the
+    ///         logical negation of the operand; for `Negate`, an object of the operand's class
+    ///         holding its arithmetic negation (an `Integer` wraps modulo 2^64; a `Float` zero
+    ///         result is `0.0`, never `-0.0`).
+    /// @throws RuntimeError of kind OperandType at the operand's first byte, with the message
+    ///         `operand type does not match operator`, if the operand's class is not accepted;
+    ///         RuntimeError of kind EvaluationDepthExceeded; any error raised by the operand;
+    ///         InternalError for a null environment or a malformed operand completion;
+    ///         std::bad_alloc.
     [[nodiscard]] Completion evaluate(ExecutionContext& context,
                                       const std::shared_ptr<Environment>& environment)
         const override;
@@ -662,15 +876,19 @@ private:
 };
 
 /// @brief A binary operator applied to two operands (plan 0003 §4.11.2, §4.11.3, §4.12):
-///        `left == right` or `left != right`.
+///        `left == right`, `left != right`, or an arithmetic operation `left + right`,
+///        `left - right`, `left * right`, `left / right`, `left % right`, or `left ** right`.
 ///
 /// The single binary-operator node: a new binary operator adds a BinaryOperator enumerator, not a
 /// node class (§4.12). Equality chains are left-associative (D16), so `a == b == c` is a
-/// BinaryExpr whose left operand is the BinaryExpr `a == b`.
+/// BinaryExpr whose left operand is the BinaryExpr `a == b`. The arithmetic operators other than
+/// `**` are left-associative as well, so `a - b - c` is `(a - b) - c`. `**` is
+/// right-associative, so `a ** b ** c` is a BinaryExpr whose right operand is `b ** c`.
 class BinaryExpr final : public ASTNode {
 public:
     /// @param op The operator.
-    /// @param operatorLocation Location of the operator token (`==` or `!=`).
+    /// @param operatorLocation Location of the operator token (`==`, `!=`, `+`, `-`, `*`, `/`,
+    ///        `%`, or `**`).
     /// @param left The left operand; ownership is taken. Its location is the expression's.
     /// @param right The right operand; ownership is taken.
     /// @pre @p left and @p right are non-null.
@@ -692,10 +910,25 @@ public:
     ///
     /// The evaluation-depth guard, then the left operand completely, then the right operand
     /// completely (D5), each into an owning local, then valuesEqual (D11). Equality never fails.
-    /// @return A Normal completion holding a `Boolean`: valuesEqual for `Equal`, its negation for
-    ///         `NotEqual`.
+    ///
+    /// For the arithmetic operators, the left operand is evaluated completely and its class is
+    /// checked before the right operand is evaluated; then the right operand is evaluated and
+    /// checked; then the result is computed. `+`, `-`, `*`, `/`, and `**` accept `Integer` and
+    /// `Float` operands and `%` accepts only `Integer` operands. In a mixed operation the
+    /// `Integer` operand is converted to the nearest `double` first. `Integer` `+`, `-`, `*` wrap
+    /// modulo 2^64; `/` always gives a `Float`; `%` has the sign of the dividend. `Integer **
+    /// Integer` wraps modulo 2^64 for an exponent of at least 0 and gives a `Float` for a
+    /// negative exponent; `**` with a `Float` operand gives a `Float`. Every `Float` result is
+    /// created through the `Float` factory, so it is finite and never a negative zero.
+    /// @return A Normal completion holding a `Boolean` for `Equal` (valuesEqual) and `NotEqual`
+    ///         (its negation); a new `Integer` or `Float` for an arithmetic operator.
     /// @throws RuntimeError of kind EvaluationDepthExceeded; any error raised by an operand
-    ///         (if the left operand fails, the right is not evaluated); InternalError;
+    ///         (if the left operand fails, the right is not evaluated); for an arithmetic
+    ///         operator, RuntimeError of kind OperandType at an operand's first byte if the
+    ///         operand's class is not accepted (a failing left operand stops evaluation before the
+    ///         right operand), DivisionByZero at the operator token for a zero divisor of `/` or
+    ///         `%` or a zero base of `**` with a negative exponent, and NonFiniteResult at the
+    ///         operator token for a `Float` result that would not be finite; InternalError;
     ///         std::bad_alloc.
     [[nodiscard]] Completion evaluate(ExecutionContext& context,
                                       const std::shared_ptr<Environment>& environment)

@@ -1,0 +1,7 @@
+function f(): Integer:
+    return 1
+function g(): Integer:
+    echo("g")
+    return 2
+function main():
+    let r: Float = round_float(f(), g())

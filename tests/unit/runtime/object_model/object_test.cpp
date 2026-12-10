@@ -8,10 +8,16 @@
 // Plan 0003 task 4 (§4.3, §4.9, §4.14.2, §6.3) adds Boolean (immutable, compared by value; derives
 // from ImmutableObject) and Symbol (pure identity with no state; derives from Object directly,
 // like NullObject), with their ObjectType tags.
+//
+// Plan 0004 task 4 (§4.3, §4.6, §6.2; DR-2 (a); T4-FLT-INV-U-1, T4-FLT-INV-U-2 `Float` part) adds
+// Float (immutable, finite, never negative zero; derives from ImmutableObject), its ObjectType
+// tag, its factory, and its value() accessor. Values are compared bit-exactly with std::bit_cast.
 
 #include "runtime/object_model/object.hpp"
 
+#include "common/errors.hpp"
 #include "runtime/object_model/boolean.hpp"
+#include "runtime/object_model/float_object.hpp"
 #include "runtime/object_model/function.hpp"
 #include "runtime/object_model/integer.hpp"
 #include "runtime/object_model/null_object.hpp"
@@ -20,10 +26,13 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <bit>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <memory>
 #include <type_traits>
+#include <utility>
 
 namespace philios::test {
 namespace {
@@ -171,6 +180,115 @@ TEST_CASE("Plan 0003 Integer::equals compares exact stored values") {
     CHECK(Integer{kMax}.equals(Integer{kMax}));
     CHECK_FALSE(Integer{kMin}.equals(Integer{0}));
     CHECK_FALSE(Integer{kMax}.equals(Integer{-1}));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 4: the Float class (§4.3, §4.6, §6.2; DR-2 (a); T4-FLT-INV-U-1, T4-FLT-INV-U-2).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+// Including float_object.hpp compiles its storage static_assert (T4-FLT-INV-U-1).
+static_assert(std::is_base_of_v<ImmutableObject, Float>);
+static_assert(std::is_final_v<Float>);
+static_assert(kNeitherCopyableNorMovable<Float>);
+// Only the factory constructs a Float: no conversion from, or construction with, a bare double.
+static_assert(!std::is_constructible_v<Float, double>);
+static_assert(!std::is_convertible_v<double, Float>);
+static_assert(!std::is_default_constructible_v<Float>);
+
+/// The bit pattern of @p value, for bit-exact comparisons (distinguishes `0.0` from `-0.0`).
+[[nodiscard]] std::uint64_t floatBits(double value) noexcept {
+    return std::bit_cast<std::uint64_t>(value);
+}
+
+constexpr double kDblMax = std::numeric_limits<double>::max();
+constexpr double kSmallestSubnormal = std::numeric_limits<double>::denorm_min();
+
+} // namespace
+
+TEST_CASE("Plan 0004 Float meets the object-model class requirements") {
+    // The static_asserts above are the test; this case records it in the test report.
+    STATIC_CHECK(std::is_base_of_v<ImmutableObject, Float>);
+    STATIC_CHECK(std::is_final_v<Float>);
+    STATIC_CHECK(kNeitherCopyableNorMovable<Float>);
+    STATIC_CHECK_FALSE(std::is_constructible_v<Float, double>);
+}
+
+TEST_CASE("T4-FLT-INV-U-1 the Float factory rejects non-finite values with InternalError") {
+    CHECK_THROWS_AS(Float::create(std::numeric_limits<double>::quiet_NaN()), InternalError);
+    CHECK_THROWS_AS(Float::create(std::numeric_limits<double>::infinity()), InternalError);
+    CHECK_THROWS_AS(Float::create(-std::numeric_limits<double>::infinity()), InternalError);
+}
+
+TEST_CASE("T4-FLT-INV-U-1 the Float factory stores finite extremes unchanged") {
+    const std::shared_ptr<const Float> largest = Float::create(kDblMax);
+    REQUIRE(largest != nullptr);
+    CHECK(floatBits(largest->value()) == floatBits(kDblMax));
+
+    const std::shared_ptr<const Float> negativeLargest = Float::create(-kDblMax);
+    REQUIRE(negativeLargest != nullptr);
+    CHECK(floatBits(negativeLargest->value()) == floatBits(-kDblMax));
+
+    const std::shared_ptr<const Float> tiny = Float::create(kSmallestSubnormal);
+    REQUIRE(tiny != nullptr);
+    CHECK(floatBits(tiny->value()) == floatBits(kSmallestSubnormal));
+}
+
+TEST_CASE("T4-FLT-INV-U-1 the Float factory stores -0.0 as 0.0") {
+    const std::shared_ptr<const Float> fromNegativeZero = Float::create(-0.0);
+    REQUIRE(fromNegativeZero != nullptr);
+    CHECK(floatBits(fromNegativeZero->value()) == floatBits(0.0));
+    CHECK_FALSE(std::signbit(fromNegativeZero->value()));
+
+    const std::shared_ptr<const Float> fromZero = Float::create(0.0);
+    REQUIRE(fromZero != nullptr);
+    CHECK(floatBits(fromZero->value()) == floatBits(0.0));
+    CHECK_FALSE(std::signbit(fromZero->value()));
+}
+
+TEST_CASE("T4-FLT-INV-U-2 Float::value returns the stored double bit-exactly") {
+    STATIC_CHECK(noexcept(std::declval<const Float&>().value()));
+
+    for (const double stored : {1.5, -1.5, kDblMax, kSmallestSubnormal}) {
+        INFO("stored bits " << floatBits(stored));
+        const std::shared_ptr<const Float> value = Float::create(stored);
+        REQUIRE(value != nullptr);
+        CHECK(floatBits(value->value()) == floatBits(stored));
+        // Reading the value does not change it (immutable).
+        CHECK(floatBits(value->value()) == floatBits(stored));
+    }
+
+    const std::shared_ptr<const Float> zero = Float::create(-0.0);
+    REQUIRE(zero != nullptr);
+    CHECK(floatBits(zero->value()) == floatBits(0.0));
+    CHECK_FALSE(std::signbit(zero->value()));
+}
+
+TEST_CASE("Plan 0004 Float reports its object type") {
+    SECTION("directly and through an owning Object reference") {
+        const std::shared_ptr<const Float> value = Float::create(1.5);
+        REQUIRE(value != nullptr);
+        CHECK(value->objectType() == ObjectType::Float);
+        const std::shared_ptr<const Object> asObject = value;
+        CHECK(asObject->objectType() == ObjectType::Float);
+    }
+
+    SECTION("the new tag is distinct from every existing tag") {
+        for (const ObjectType existing :
+             {ObjectType::Integer, ObjectType::String, ObjectType::Null, ObjectType::Function,
+              ObjectType::Boolean, ObjectType::Symbol}) {
+            CHECK(existing != ObjectType::Float);
+        }
+    }
+
+    SECTION("each creation is a separate object (no canonical instance)") {
+        const std::shared_ptr<const Float> first = Float::create(1.5);
+        const std::shared_ptr<const Float> second = Float::create(1.5);
+        REQUIRE(first != nullptr);
+        REQUIRE(second != nullptr);
+        CHECK(first.get() != second.get());
+    }
 }
 
 } // namespace philios::test

@@ -6,6 +6,33 @@
 // module items (§4.14.2), the new node shapes (§4.12), and the AST destruction part of T3-NEST-5
 // (§6.1).
 //
+// Plan 0004 task 3 (sections 4.4, 6.1; P1-T2): the FloatLiteral node's construction, value
+// (bit-exact), location, kind(), and nothrow destruction.
+//
+// Plan 0004 task 6 (sections 4.11, 6.1; P1-T2): the NumericCall node (`Round`, `RoundBanker`),
+// its accessors with and without a second argument, ExprStmt holding it, and iterative
+// destruction of deep chains through its arguments.
+//
+// Plan 0004 task 8 (sections 4.7.4, 4.11; P1-T2): NumericCall with `RoundFloat` and
+// `RoundFloatBanker`, with and without a second (`precision`) argument.
+//
+// Plan 0004 task 12 (sections 4.8.1, 6.1; P2-T2): BinaryExpr with the arithmetic operators
+// `Add`, `Subtract`, `Multiply`, `Divide`, and `Remainder` keeps its operator, operator location,
+// and operands, and deep arithmetic chains are destroyed without recursion per node.
+//
+// Plan 0004 task 14 (sections 4.8.1, 6.1; P2-T2): BinaryExpr with `Power` keeps its operator,
+// operator location, and operands, and deep right-nested `**` chains are destroyed without
+// recursion per node.
+//
+// Plan 0004 task 15 (sections 4.8.1, 4.8.9, 6.1; P2-T2): UnaryExpr with `Negate` keeps its
+// operator, location, and operand, may hold another UnaryExpr or a BinaryExpr as its operand, and
+// deep `Negate` chains (alone, alternating with `Not`, and under arithmetic) are destroyed
+// without recursion per node.
+//
+// Plan 0004 task 18 (sections 4.10, 4.11, 6.1; P4-T1): NumericCall with `IntDiv` keeps its
+// keyword location, dividend, and divisor, and deep chains through both arguments are destroyed
+// without recursion per node.
+//
 // The structures below are built directly, far deeper and wider than the parser limit, so a
 // destructor that recursed per node, or a worklist node destroyed with its link still set (§3.9
 // unlink invariant), would overflow the default 8 MiB stack under ASan.
@@ -19,8 +46,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -555,6 +585,694 @@ TEST_CASE("T3-NEST-5 operator expressions are destroyed without recursion per no
             makeMixedOperatorNesting(kLargeCount));
         constant.reset();
         CHECK(constant == nullptr);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 3: the FloatLiteral node (sections 4.4, 6.1; P1-T2).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+static_assert(std::is_nothrow_destructible_v<FloatLiteral>);
+static_assert(std::is_nothrow_constructible_v<FloatLiteral, SourceLocation, double>);
+
+/// The bit pattern of @p value, for bit-exact comparison (plan 0004 section 9 "Observability
+/// note").
+[[nodiscard]] std::uint64_t floatBits(double value) noexcept {
+    return std::bit_cast<std::uint64_t>(value);
+}
+
+} // namespace
+
+TEST_CASE("Plan 0004 FloatLiteral keeps its value, location, and kind") {
+    SECTION("1.5 at 2:12") {
+        const FloatLiteral literal(SourceLocation{2, 12}, 1.5);
+        CHECK(literal.kind() == NodeKind::FloatLiteral);
+        CHECK(literal.location() == SourceLocation{2, 12});
+        CHECK(floatBits(literal.value()) == floatBits(1.5));
+    }
+    SECTION("a negative literal holds the negative value") {
+        const FloatLiteral literal(SourceLocation{3, 20}, -0.5);
+        CHECK(literal.location() == SourceLocation{3, 20});
+        CHECK(floatBits(literal.value()) == floatBits(-0.5));
+    }
+    SECTION("boundary values are stored bit-exactly") {
+        for (const double value :
+             {0.0, std::numeric_limits<double>::max(), -std::numeric_limits<double>::max(),
+              std::numeric_limits<double>::denorm_min(), 0.1}) {
+            CAPTURE(value);
+            const FloatLiteral literal(SourceLocation{}, value);
+            CHECK(floatBits(literal.value()) == floatBits(value));
+        }
+    }
+    SECTION("FloatLiteral is distinct from every other literal kind") {
+        const FloatLiteral literal(SourceLocation{}, 1.0);
+        CHECK(literal.kind() != NodeKind::IntegerLiteral);
+        CHECK(literal.kind() != NodeKind::StringLiteral);
+        CHECK(literal.kind() != NodeKind::NullLiteral);
+        CHECK(literal.kind() != NodeKind::BooleanLiteral);
+    }
+}
+
+TEST_CASE("Plan 0004 FloatLiteral has no children and is destroyed without recursion") {
+    SECTION("detachChildren pushes nothing") {
+        FloatLiteral literal(SourceLocation{}, 2.5);
+        std::unique_ptr<ASTNode> worklist;
+        literal.detachChildren(worklist);
+        CHECK(worklist == nullptr);
+    }
+    SECTION("a call with 200,000 Float literal arguments") {
+        std::vector<std::unique_ptr<ASTNode>> arguments;
+        arguments.reserve(kLargeCount);
+        for (std::size_t index = 0; index < kLargeCount; ++index) {
+            arguments.push_back(std::make_unique<FloatLiteral>(SourceLocation{}, 0.5));
+        }
+        auto call = makeCall("f", std::move(arguments));
+        REQUIRE(call->arguments().size() == kLargeCount);
+        CHECK(call->arguments().back()->kind() == NodeKind::FloatLiteral);
+        call.reset();
+        CHECK(call == nullptr);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 6: the NumericCall node (sections 4.11, 6.1; P1-T2) with the `Round` and
+// `RoundBanker` functions: construction, accessors with and without a second argument, kind(),
+// detachChildren, and destruction of deep chains through its arguments without recursion.
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+static_assert(std::is_nothrow_destructible_v<NumericCall>);
+static_assert(noexcept(std::declval<const NumericCall&>().function()));
+static_assert(noexcept(std::declval<const NumericCall&>().firstArgument()));
+static_assert(noexcept(std::declval<const NumericCall&>().secondArgument()));
+
+/// A chain of @p depth nested `round(round(...round(1.5)...))` calls through the first argument,
+/// alternating Round and RoundBanker, built iteratively.
+[[nodiscard]] std::unique_ptr<ASTNode> makeNestedNumericCalls(std::size_t depth) {
+    std::unique_ptr<ASTNode> node = std::make_unique<FloatLiteral>(SourceLocation{}, 1.5);
+    for (std::size_t level = 0; level < depth; ++level) {
+        const NumericFunction function =
+            level % 2 == 0 ? NumericFunction::Round : NumericFunction::RoundBanker;
+        node = std::make_unique<NumericCall>(SourceLocation{}, function, std::move(node), nullptr);
+    }
+    return node;
+}
+
+} // namespace
+
+TEST_CASE("Plan 0004 NumericCall keeps its function, keyword location, and arguments") {
+    SECTION("round(1.5) without a second argument") {
+        const NumericCall call(SourceLocation{2, 12}, NumericFunction::Round,
+                               std::make_unique<FloatLiteral>(SourceLocation{2, 18}, 1.5),
+                               nullptr);
+        CHECK(call.kind() == NodeKind::NumericCall);
+        CHECK(call.function() == NumericFunction::Round);
+        CHECK(call.location() == SourceLocation{2, 12});
+        CHECK(call.firstArgument().kind() == NodeKind::FloatLiteral);
+        CHECK(call.firstArgument().location() == SourceLocation{2, 18});
+        CHECK(call.secondArgument() == nullptr);
+    }
+    SECTION("round_banker(x) without a second argument") {
+        const NumericCall call(SourceLocation{3, 5}, NumericFunction::RoundBanker,
+                               makeIdentifier("x", SourceLocation{3, 18}), nullptr);
+        CHECK(call.kind() == NodeKind::NumericCall);
+        CHECK(call.function() == NumericFunction::RoundBanker);
+        CHECK(call.location() == SourceLocation{3, 5});
+        CHECK(call.firstArgument().kind() == NodeKind::Identifier);
+        CHECK(call.firstArgument().location() == SourceLocation{3, 18});
+        CHECK(call.secondArgument() == nullptr);
+    }
+    SECTION("with a second argument (the node does not check arity; the parser does)") {
+        const NumericCall call(SourceLocation{4, 12}, NumericFunction::Round,
+                               std::make_unique<FloatLiteral>(SourceLocation{4, 18}, 1.5),
+                               makeIntegerLiteral(2, SourceLocation{4, 23}));
+        CHECK(call.function() == NumericFunction::Round);
+        CHECK(call.firstArgument().location() == SourceLocation{4, 18});
+        REQUIRE(call.secondArgument() != nullptr);
+        CHECK(call.secondArgument()->kind() == NodeKind::IntegerLiteral);
+        CHECK(call.secondArgument()->location() == SourceLocation{4, 23});
+    }
+    SECTION("NumericCall is distinct from the other pseudo-call kinds") {
+        const NumericCall call(SourceLocation{}, NumericFunction::Round, makeIntegerLiteral(1),
+                               nullptr);
+        CHECK(call.kind() != NodeKind::EchoCall);
+        CHECK(call.kind() != NodeKind::TypeofCall);
+        CHECK(call.kind() != NodeKind::CallExpr);
+        CHECK(NumericFunction::Round != NumericFunction::RoundBanker);
+    }
+    SECTION("a null first argument is an internal error") {
+        CHECK_THROWS_AS(NumericCall(SourceLocation{}, NumericFunction::Round, nullptr, nullptr),
+                        InternalError);
+        CHECK_THROWS_AS(NumericCall(SourceLocation{}, NumericFunction::RoundBanker, nullptr,
+                                    makeIntegerLiteral(1)),
+                        InternalError);
+    }
+    SECTION("ExprStmt accepts a NumericCall (a pseudo-call may be a statement)") {
+        const ExprStmt statement(std::make_unique<NumericCall>(
+            SourceLocation{2, 5}, NumericFunction::Round,
+            std::make_unique<FloatLiteral>(SourceLocation{2, 11}, 1.5), nullptr));
+        CHECK(statement.location() == SourceLocation{2, 5});
+        CHECK(statement.expression().kind() == NodeKind::NumericCall);
+    }
+}
+
+TEST_CASE("Plan 0004 NumericCall detaches its arguments and is destroyed without recursion") {
+    SECTION("a call holding both arguments is destroyed") {
+        // The worklist then holds two linked nodes; only the destruction helper may unlink them,
+        // so this section hands both arguments to the destructor instead of to detachChildren.
+        auto call = std::make_unique<NumericCall>(
+            SourceLocation{}, NumericFunction::Round,
+            std::make_unique<FloatLiteral>(SourceLocation{}, 1.5), makeIntegerLiteral(2));
+        REQUIRE(call->secondArgument() != nullptr);
+        call.reset();
+        CHECK(call == nullptr);
+    }
+    SECTION("detachChildren without a second argument pushes only the first") {
+        NumericCall call(SourceLocation{}, NumericFunction::RoundBanker, makeIntegerLiteral(1),
+                         nullptr);
+        std::unique_ptr<ASTNode> worklist;
+        call.detachChildren(worklist);
+        REQUIRE(worklist != nullptr);
+        CHECK(worklist->kind() == NodeKind::IntegerLiteral);
+    }
+    SECTION("a chain of 200,000 nested NumericCall nodes") {
+        std::unique_ptr<ASTNode> chain = makeNestedNumericCalls(kLargeCount);
+        CHECK(chain->kind() == NodeKind::NumericCall);
+        chain.reset();
+        CHECK(chain == nullptr);
+    }
+    SECTION("deep chains in both arguments, returned from a function") {
+        auto call = std::make_unique<NumericCall>(SourceLocation{}, NumericFunction::Round,
+                                                  makeNestedNumericCalls(kLargeCount),
+                                                  makeNestedCalls(kLargeCount));
+        std::shared_ptr<const FunctionDecl> declaration = makeFunctionReturning(std::move(call));
+        declaration.reset();
+        CHECK(declaration == nullptr);
+    }
+    SECTION("alternating NumericCall and TypeofCall nodes as a statement") {
+        std::unique_ptr<ASTNode> node = makeIntegerLiteral(1);
+        for (std::size_t level = 0; level < kLargeCount; ++level) {
+            if (level % 2 == 0) {
+                node = std::make_unique<NumericCall>(SourceLocation{}, NumericFunction::Round,
+                                                     std::move(node), nullptr);
+            } else {
+                node = std::make_unique<TypeofCall>(SourceLocation{}, std::move(node));
+            }
+        }
+        node = std::make_unique<NumericCall>(SourceLocation{}, NumericFunction::RoundBanker,
+                                             std::move(node), nullptr);
+        auto statement = std::make_unique<ExprStmt>(std::move(node));
+        statement.reset();
+        CHECK(statement == nullptr);
+    }
+}
+
+TEST_CASE("Plan 0004 NumericCall holds RoundFloat and RoundFloatBanker with or without precision") {
+    struct FunctionCase {
+        NumericFunction function;
+        std::size_t keywordLength;
+    };
+    constexpr std::array<FunctionCase, 2> functions{{
+        {NumericFunction::RoundFloat, 11},
+        {NumericFunction::RoundFloatBanker, 18},
+    }};
+    // Sections are not nested in the loop (Catch2 runs each SECTION once per test run); every
+    // enumerator is checked in each section instead.
+    SECTION("without a second argument") {
+        for (const FunctionCase& functionCase : functions) {
+            CAPTURE(functionCase.keywordLength);
+            const std::size_t firstColumn = 12 + functionCase.keywordLength + 1;
+            const NumericCall call(
+                SourceLocation{2, 12}, functionCase.function,
+                std::make_unique<FloatLiteral>(SourceLocation{2, firstColumn}, 3.6), nullptr);
+            CHECK(call.kind() == NodeKind::NumericCall);
+            CHECK(call.function() == functionCase.function);
+            CHECK(call.location() == SourceLocation{2, 12});
+            CHECK(call.firstArgument().kind() == NodeKind::FloatLiteral);
+            CHECK(call.firstArgument().location() == SourceLocation{2, firstColumn});
+            CHECK(call.secondArgument() == nullptr);
+        }
+    }
+    SECTION("with a precision argument") {
+        for (const FunctionCase& functionCase : functions) {
+            CAPTURE(functionCase.keywordLength);
+            const std::size_t firstColumn = 12 + functionCase.keywordLength + 1;
+            const NumericCall call(
+                SourceLocation{2, 12}, functionCase.function,
+                std::make_unique<FloatLiteral>(SourceLocation{2, firstColumn}, 1.5),
+                makeIntegerLiteral(2, SourceLocation{2, firstColumn + 5}));
+            CHECK(call.function() == functionCase.function);
+            CHECK(call.firstArgument().location() == SourceLocation{2, firstColumn});
+            REQUIRE(call.secondArgument() != nullptr);
+            CHECK(call.secondArgument()->kind() == NodeKind::IntegerLiteral);
+            CHECK(call.secondArgument()->location() == SourceLocation{2, firstColumn + 5});
+        }
+    }
+    SECTION("a call holding value and precision is destroyed") {
+        for (const FunctionCase& functionCase : functions) {
+            auto call = std::make_unique<NumericCall>(
+                SourceLocation{}, functionCase.function,
+                std::make_unique<FloatLiteral>(SourceLocation{}, 1.5), makeIntegerLiteral(2));
+            call.reset();
+            CHECK(call == nullptr);
+        }
+    }
+    SECTION("a null first argument is an internal error") {
+        for (const FunctionCase& functionCase : functions) {
+            CHECK_THROWS_AS(NumericCall(SourceLocation{}, functionCase.function, nullptr,
+                                        makeIntegerLiteral(2)),
+                            InternalError);
+        }
+    }
+    SECTION("the four rounding enumerators are distinct") {
+        const std::array<NumericFunction, 4> all{
+            NumericFunction::Round, NumericFunction::RoundBanker, NumericFunction::RoundFloat,
+            NumericFunction::RoundFloatBanker};
+        for (std::size_t left = 0; left < all.size(); ++left) {
+            for (std::size_t right = left + 1; right < all.size(); ++right) {
+                CHECK(all.at(left) != all.at(right));
+            }
+        }
+    }
+    SECTION("deep chains through both arguments of RoundFloatBanker are destroyed") {
+        auto call = std::make_unique<NumericCall>(SourceLocation{},
+                                                  NumericFunction::RoundFloatBanker,
+                                                  makeNestedNumericCalls(kLargeCount),
+                                                  makeNestedCalls(kLargeCount));
+        std::shared_ptr<const FunctionDecl> declaration = makeFunctionReturning(std::move(call));
+        declaration.reset();
+        CHECK(declaration == nullptr);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 12: BinaryExpr with the arithmetic operators (sections 4.8.1, 6.1; P2-T2).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// The five arithmetic operators of plan 0004 section 4.8.4, in source-text order.
+constexpr std::array<BinaryOperator, 5> kArithmeticOperators{
+    BinaryOperator::Add, BinaryOperator::Subtract, BinaryOperator::Multiply,
+    BinaryOperator::Divide, BinaryOperator::Remainder};
+
+/// A left-associative chain of @p depth arithmetic operators, `((1 + 1) - 1) * ...`, cycling
+/// through the five operators, built iteratively.
+[[nodiscard]] std::unique_ptr<ASTNode> makeLeftArithmeticChain(std::size_t depth) {
+    std::unique_ptr<ASTNode> node = makeIntegerLiteral(1);
+    for (std::size_t level = 0; level < depth; ++level) {
+        const BinaryOperator op = kArithmeticOperators[level % kArithmeticOperators.size()];
+        node = std::make_unique<BinaryExpr>(op, SourceLocation{}, std::move(node),
+                                            makeIntegerLiteral(1));
+    }
+    return node;
+}
+
+/// A chain of @p depth arithmetic operators nested through the right operand,
+/// `1 + (1 - (1 * ...))`, built iteratively.
+[[nodiscard]] std::unique_ptr<ASTNode> makeRightArithmeticChain(std::size_t depth) {
+    std::unique_ptr<ASTNode> node = std::make_unique<FloatLiteral>(SourceLocation{}, 1.5);
+    for (std::size_t level = 0; level < depth; ++level) {
+        const BinaryOperator op = kArithmeticOperators[level % kArithmeticOperators.size()];
+        node = std::make_unique<BinaryExpr>(op, SourceLocation{}, makeIntegerLiteral(1),
+                                            std::move(node));
+    }
+    return node;
+}
+
+} // namespace
+
+TEST_CASE("Plan 0004 BinaryExpr keeps each arithmetic operator, its location, and its operands") {
+    for (const BinaryOperator op : kArithmeticOperators) {
+        CAPTURE(static_cast<int>(op));
+        // `    return a + 1.5`: the left operand at 2:12, the operator at 2:14, the right at 2:16.
+        const BinaryExpr binary(op, SourceLocation{2, 14},
+                                makeIdentifier("a", SourceLocation{2, 12}),
+                                std::make_unique<FloatLiteral>(SourceLocation{2, 16}, 1.5));
+        CHECK(binary.kind() == NodeKind::BinaryExpr);
+        CHECK(binary.op() == op);
+        CHECK(binary.location() == SourceLocation{2, 12});
+        CHECK(binary.operatorLocation() == SourceLocation{2, 14});
+        CHECK(binary.left().kind() == NodeKind::Identifier);
+        CHECK(binary.left().location() == SourceLocation{2, 12});
+        CHECK(binary.right().kind() == NodeKind::FloatLiteral);
+        CHECK(binary.right().location() == SourceLocation{2, 16});
+        CHECK_THROWS_AS(BinaryExpr(op, SourceLocation{}, nullptr, makeIntegerLiteral(1)),
+                        InternalError);
+        CHECK_THROWS_AS(BinaryExpr(op, SourceLocation{}, makeIntegerLiteral(1), nullptr),
+                        InternalError);
+    }
+    SECTION("the five operators are distinct from each other and from == and !=") {
+        for (std::size_t first = 0; first < kArithmeticOperators.size(); ++first) {
+            CHECK(kArithmeticOperators[first] != BinaryOperator::Equal);
+            CHECK(kArithmeticOperators[first] != BinaryOperator::NotEqual);
+            for (std::size_t second = first + 1; second < kArithmeticOperators.size(); ++second) {
+                CHECK(kArithmeticOperators[first] != kArithmeticOperators[second]);
+            }
+        }
+    }
+    SECTION("an arithmetic node as an operand of an equality node") {
+        // `(a * 2) == 6`: the outer node is located at its left operand, the inner node's `a`.
+        auto product = std::make_unique<BinaryExpr>(BinaryOperator::Multiply,
+                                                    SourceLocation{2, 14},
+                                                    makeIdentifier("a", SourceLocation{2, 12}),
+                                                    makeIntegerLiteral(2, SourceLocation{2, 16}));
+        const BinaryExpr equality(BinaryOperator::Equal, SourceLocation{2, 18},
+                                  std::move(product), makeIntegerLiteral(6, SourceLocation{2, 21}));
+        CHECK(equality.location() == SourceLocation{2, 12});
+        REQUIRE(equality.left().kind() == NodeKind::BinaryExpr);
+        const auto& inner = static_cast<const BinaryExpr&>(equality.left());
+        CHECK(inner.op() == BinaryOperator::Multiply);
+        CHECK(inner.operatorLocation() == SourceLocation{2, 14});
+    }
+}
+
+TEST_CASE("Plan 0004 arithmetic chains are destroyed without recursion per node") {
+    SECTION("a chain at the parser nesting limit, returned from a function") {
+        std::shared_ptr<const FunctionDecl> declaration =
+            makeFunctionReturning(makeLeftArithmeticChain(ExecutionContext::kMaxParseNesting));
+        declaration.reset();
+        CHECK(declaration == nullptr);
+    }
+    SECTION("a left-associative chain of 200,000 operators") {
+        std::unique_ptr<ASTNode> chain = makeLeftArithmeticChain(kLargeCount);
+        CHECK(chain->kind() == NodeKind::BinaryExpr);
+        chain.reset();
+        CHECK(chain == nullptr);
+    }
+    SECTION("a chain of 200,000 operators nested through the right operand") {
+        std::unique_ptr<ASTNode> chain = makeRightArithmeticChain(kLargeCount);
+        chain.reset();
+        CHECK(chain == nullptr);
+    }
+    SECTION("arithmetic chains of 200,000 operators mixed with == and ! as initializers") {
+        std::unique_ptr<ASTNode> mixed = makeLeftArithmeticChain(kLargeCount);
+        mixed = std::make_unique<BinaryExpr>(BinaryOperator::NotEqual, SourceLocation{},
+                                             std::move(mixed),
+                                             makeRightArithmeticChain(kLargeCount));
+        mixed = std::make_unique<UnaryExpr>(SourceLocation{}, UnaryOperator::Not,
+                                            std::move(mixed));
+        std::vector<std::unique_ptr<ASTNode>> statements;
+        statements.push_back(std::make_unique<LetDecl>(
+            SourceLocation{}, "flag", SourceLocation{}, DeclaredType{TypeName::Boolean, false},
+            std::move(mixed)));
+        statements.push_back(std::make_unique<AssignStmt>(SourceLocation{}, "flag",
+                                                          makeLeftArithmeticChain(kLargeCount)));
+        std::shared_ptr<const FunctionDecl> declaration = makeMainWithBody(std::move(statements));
+        declaration.reset();
+        CHECK(declaration == nullptr);
+
+        ModuleItem constant = std::make_shared<const ConstDecl>(
+            SourceLocation{}, "total", SourceLocation{}, DeclaredType{TypeName::Integer, false},
+            makeRightArithmeticChain(kLargeCount));
+        constant.reset();
+        CHECK(constant == nullptr);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 14: BinaryExpr with `Power` (sections 4.8.1, 6.1; P2-T2).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// A right-nested `**` chain of @p depth operators, `2 ** (2 ** (2 ** ...))`, as the parser
+/// builds `2 ** 2 ** 2 ...`, built iteratively.
+[[nodiscard]] std::unique_ptr<ASTNode> makeRightPowerChain(std::size_t depth) {
+    std::unique_ptr<ASTNode> node = makeIntegerLiteral(2);
+    for (std::size_t level = 0; level < depth; ++level) {
+        node = std::make_unique<BinaryExpr>(BinaryOperator::Power, SourceLocation{},
+                                            makeIntegerLiteral(2), std::move(node));
+    }
+    return node;
+}
+
+} // namespace
+
+TEST_CASE("Plan 0004 BinaryExpr keeps the ** operator, its location, and its operands") {
+    // `    return a ** 0.5`: the left operand at 2:12, the `**` at 2:14, the right at 2:17.
+    const BinaryExpr binary(BinaryOperator::Power, SourceLocation{2, 14},
+                            makeIdentifier("a", SourceLocation{2, 12}),
+                            std::make_unique<FloatLiteral>(SourceLocation{2, 17}, 0.5));
+    CHECK(binary.kind() == NodeKind::BinaryExpr);
+    CHECK(binary.op() == BinaryOperator::Power);
+    CHECK(binary.location() == SourceLocation{2, 12});
+    CHECK(binary.operatorLocation() == SourceLocation{2, 14});
+    CHECK(binary.left().kind() == NodeKind::Identifier);
+    CHECK(binary.left().location() == SourceLocation{2, 12});
+    CHECK(binary.right().kind() == NodeKind::FloatLiteral);
+    CHECK(binary.right().location() == SourceLocation{2, 17});
+    CHECK_THROWS_AS(
+        BinaryExpr(BinaryOperator::Power, SourceLocation{}, nullptr, makeIntegerLiteral(1)),
+        InternalError);
+    CHECK_THROWS_AS(
+        BinaryExpr(BinaryOperator::Power, SourceLocation{}, makeIntegerLiteral(1), nullptr),
+        InternalError);
+
+    SECTION("Power is distinct from every other binary operator") {
+        CHECK(BinaryOperator::Power != BinaryOperator::Equal);
+        CHECK(BinaryOperator::Power != BinaryOperator::NotEqual);
+        for (const BinaryOperator op : kArithmeticOperators) {
+            CHECK(BinaryOperator::Power != op);
+        }
+    }
+    SECTION("a right-nested chain keeps the inner ** as the right operand") {
+        // `2 ** 3 ** 2`: the outer node at the first `2`, its right operand `3 ** 2`.
+        auto inner = std::make_unique<BinaryExpr>(BinaryOperator::Power, SourceLocation{2, 19},
+                                                  makeIntegerLiteral(3, SourceLocation{2, 17}),
+                                                  makeIntegerLiteral(2, SourceLocation{2, 22}));
+        const BinaryExpr outer(BinaryOperator::Power, SourceLocation{2, 14},
+                               makeIntegerLiteral(2, SourceLocation{2, 12}), std::move(inner));
+        CHECK(outer.location() == SourceLocation{2, 12});
+        CHECK(outer.left().kind() == NodeKind::IntegerLiteral);
+        REQUIRE(outer.right().kind() == NodeKind::BinaryExpr);
+        const auto& right = static_cast<const BinaryExpr&>(outer.right());
+        CHECK(right.op() == BinaryOperator::Power);
+        CHECK(right.location() == SourceLocation{2, 17});
+        CHECK(right.operatorLocation() == SourceLocation{2, 19});
+    }
+}
+
+TEST_CASE("Plan 0004 ** chains are destroyed without recursion per node") {
+    SECTION("a chain at the parser nesting limit, returned from a function") {
+        std::shared_ptr<const FunctionDecl> declaration =
+            makeFunctionReturning(makeRightPowerChain(ExecutionContext::kMaxParseNesting));
+        declaration.reset();
+        CHECK(declaration == nullptr);
+    }
+    SECTION("a right-nested chain of 200,000 operators") {
+        std::unique_ptr<ASTNode> chain = makeRightPowerChain(kLargeCount);
+        CHECK(chain->kind() == NodeKind::BinaryExpr);
+        chain.reset();
+        CHECK(chain == nullptr);
+    }
+    SECTION("a chain of 200,000 ** under ! and mixed with arithmetic, in let and const") {
+        std::unique_ptr<ASTNode> mixed = std::make_unique<BinaryExpr>(
+            BinaryOperator::Equal, SourceLocation{}, makeRightPowerChain(kLargeCount),
+            makeLeftArithmeticChain(kLargeCount));
+        mixed = std::make_unique<UnaryExpr>(SourceLocation{}, UnaryOperator::Not,
+                                            std::move(mixed));
+        std::vector<std::unique_ptr<ASTNode>> statements;
+        statements.push_back(std::make_unique<LetDecl>(
+            SourceLocation{}, "flag", SourceLocation{}, DeclaredType{TypeName::Boolean, false},
+            std::move(mixed)));
+        std::shared_ptr<const FunctionDecl> declaration = makeMainWithBody(std::move(statements));
+        declaration.reset();
+        CHECK(declaration == nullptr);
+
+        ModuleItem constant = std::make_shared<const ConstDecl>(
+            SourceLocation{}, "power", SourceLocation{}, DeclaredType{TypeName::Object, false},
+            makeRightPowerChain(kLargeCount));
+        constant.reset();
+        CHECK(constant == nullptr);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 15: UnaryExpr with `Negate` (sections 4.8.1, 4.8.9, 6.1; P2-T2).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// A chain of @p depth unary minus nodes, `-(-(-...x))`, as the parser builds `- - - x`, built
+/// iteratively.
+[[nodiscard]] std::unique_ptr<ASTNode> makeNegateChain(std::size_t depth) {
+    std::unique_ptr<ASTNode> node = makeIdentifier("x", SourceLocation{});
+    for (std::size_t level = 0; level < depth; ++level) {
+        node = std::make_unique<UnaryExpr>(SourceLocation{}, UnaryOperator::Negate,
+                                           std::move(node));
+    }
+    return node;
+}
+
+/// A chain of @p depth prefix operators alternating unary minus and `!`, `-!-!...x`, built
+/// iteratively.
+[[nodiscard]] std::unique_ptr<ASTNode> makeAlternatingPrefixChain(std::size_t depth) {
+    std::unique_ptr<ASTNode> node = makeIdentifier("x", SourceLocation{});
+    for (std::size_t level = 0; level < depth; ++level) {
+        const UnaryOperator op = level % 2 == 0 ? UnaryOperator::Not : UnaryOperator::Negate;
+        node = std::make_unique<UnaryExpr>(SourceLocation{}, op, std::move(node));
+    }
+    return node;
+}
+
+} // namespace
+
+TEST_CASE("Plan 0004 UnaryExpr keeps the Negate operator, its location, and its operand") {
+    // `    return -x`: the `-` at 2:12, the operand at 2:13.
+    const UnaryExpr negation(SourceLocation{2, 12}, UnaryOperator::Negate,
+                             makeIdentifier("x", SourceLocation{2, 13}));
+    CHECK(negation.kind() == NodeKind::UnaryExpr);
+    CHECK(negation.op() == UnaryOperator::Negate);
+    CHECK(negation.location() == SourceLocation{2, 12});
+    CHECK(negation.operand().kind() == NodeKind::Identifier);
+    CHECK(negation.operand().location() == SourceLocation{2, 13});
+    CHECK_THROWS_AS(UnaryExpr(SourceLocation{}, UnaryOperator::Negate, nullptr), InternalError);
+
+    SECTION("Negate is distinct from Not") {
+        CHECK(UnaryOperator::Negate != UnaryOperator::Not);
+    }
+    SECTION("a Float literal operand keeps its value bit-exactly") {
+        // `    return -(1.5)`: the `-` at 2:12, the literal at 2:14.
+        const UnaryExpr floatNegation(SourceLocation{2, 12}, UnaryOperator::Negate,
+                                      std::make_unique<FloatLiteral>(SourceLocation{2, 14}, 1.5));
+        REQUIRE(floatNegation.operand().kind() == NodeKind::FloatLiteral);
+        const auto& literal = static_cast<const FloatLiteral&>(floatNegation.operand());
+        CHECK(std::bit_cast<std::uint64_t>(literal.value()) ==
+              std::bit_cast<std::uint64_t>(1.5));
+    }
+    SECTION("a Negate operand may be another Negate node, a Not node, or a BinaryExpr") {
+        // `- -x`: the outer `-` at 2:12, the inner at 2:14.
+        auto inner = std::make_unique<UnaryExpr>(SourceLocation{2, 14}, UnaryOperator::Negate,
+                                                 makeIdentifier("x", SourceLocation{2, 15}));
+        const UnaryExpr outer(SourceLocation{2, 12}, UnaryOperator::Negate, std::move(inner));
+        REQUIRE(outer.operand().kind() == NodeKind::UnaryExpr);
+        const auto& innerNegation = static_cast<const UnaryExpr&>(outer.operand());
+        CHECK(innerNegation.op() == UnaryOperator::Negate);
+        CHECK(innerNegation.location() == SourceLocation{2, 14});
+
+        // `-!x`: the `-` at 2:12, the `!` at 2:13.
+        const UnaryExpr negatedNot(
+            SourceLocation{2, 12}, UnaryOperator::Negate,
+            std::make_unique<UnaryExpr>(SourceLocation{2, 13}, UnaryOperator::Not,
+                                        makeIdentifier("x", SourceLocation{2, 14})));
+        REQUIRE(negatedNot.operand().kind() == NodeKind::UnaryExpr);
+        CHECK(static_cast<const UnaryExpr&>(negatedNot.operand()).op() == UnaryOperator::Not);
+
+        // `-(2 ** 2)`: the `-` at 2:12, the group's inner expression at 2:14.
+        const UnaryExpr negatedPower(
+            SourceLocation{2, 12}, UnaryOperator::Negate,
+            std::make_unique<BinaryExpr>(BinaryOperator::Power, SourceLocation{2, 16},
+                                         makeIntegerLiteral(2, SourceLocation{2, 14}),
+                                         makeIntegerLiteral(2, SourceLocation{2, 19})));
+        REQUIRE(negatedPower.operand().kind() == NodeKind::BinaryExpr);
+        CHECK(static_cast<const BinaryExpr&>(negatedPower.operand()).op() ==
+              BinaryOperator::Power);
+        CHECK(negatedPower.operand().location() == SourceLocation{2, 14});
+    }
+    SECTION("a Negate node as the left operand of a BinaryExpr locates the BinaryExpr at its -") {
+        // `-a * b`: the product is located at the `-` (2:12).
+        const BinaryExpr product(
+            BinaryOperator::Multiply, SourceLocation{2, 15},
+            std::make_unique<UnaryExpr>(SourceLocation{2, 12}, UnaryOperator::Negate,
+                                        makeIdentifier("a", SourceLocation{2, 13})),
+            makeIdentifier("b", SourceLocation{2, 17}));
+        CHECK(product.location() == SourceLocation{2, 12});
+        REQUIRE(product.left().kind() == NodeKind::UnaryExpr);
+        CHECK(static_cast<const UnaryExpr&>(product.left()).op() == UnaryOperator::Negate);
+    }
+}
+
+TEST_CASE("Plan 0004 Negate chains are destroyed without recursion per node") {
+    SECTION("a chain at the parser nesting limit, returned from a function") {
+        std::shared_ptr<const FunctionDecl> declaration =
+            makeFunctionReturning(makeNegateChain(ExecutionContext::kMaxParseNesting));
+        declaration.reset();
+        CHECK(declaration == nullptr);
+    }
+    SECTION("a chain of 200,000 Negate nodes") {
+        std::unique_ptr<ASTNode> chain = makeNegateChain(kLargeCount);
+        CHECK(chain->kind() == NodeKind::UnaryExpr);
+        chain.reset();
+        CHECK(chain == nullptr);
+    }
+    SECTION("a chain of 200,000 prefix operators alternating Negate and Not") {
+        std::unique_ptr<ASTNode> chain = makeAlternatingPrefixChain(kLargeCount);
+        CHECK(chain->kind() == NodeKind::UnaryExpr);
+        chain.reset();
+        CHECK(chain == nullptr);
+    }
+    SECTION("Negate chains of 200,000 under arithmetic and ** in let, assignment, and const") {
+        std::unique_ptr<ASTNode> mixed = std::make_unique<BinaryExpr>(
+            BinaryOperator::Add, SourceLocation{}, makeNegateChain(kLargeCount),
+            makeRightPowerChain(kLargeCount));
+        mixed = std::make_unique<UnaryExpr>(SourceLocation{}, UnaryOperator::Negate,
+                                            std::move(mixed));
+        std::vector<std::unique_ptr<ASTNode>> statements;
+        statements.push_back(std::make_unique<LetDecl>(
+            SourceLocation{}, "value", SourceLocation{}, DeclaredType{TypeName::Object, false},
+            std::move(mixed)));
+        statements.push_back(std::make_unique<AssignStmt>(SourceLocation{}, "value",
+                                                          makeAlternatingPrefixChain(kLargeCount)));
+        std::shared_ptr<const FunctionDecl> declaration = makeMainWithBody(std::move(statements));
+        declaration.reset();
+        CHECK(declaration == nullptr);
+
+        ModuleItem constant = std::make_shared<const ConstDecl>(
+            SourceLocation{}, "negated", SourceLocation{}, DeclaredType{TypeName::Integer, false},
+            makeNegateChain(kLargeCount));
+        constant.reset();
+        CHECK(constant == nullptr);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 18: NumericCall with `IntDiv` (sections 4.10, 4.11, 6.1; P4-T1).
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("Plan 0004 NumericCall holds IntDiv with a dividend and a divisor") {
+    SECTION("intdiv(10, 3) keeps its keyword location and both arguments") {
+        const NumericCall call(SourceLocation{2, 12}, NumericFunction::IntDiv,
+                               makeIntegerLiteral(10, SourceLocation{2, 19}),
+                               makeIntegerLiteral(3, SourceLocation{2, 23}));
+        CHECK(call.kind() == NodeKind::NumericCall);
+        CHECK(call.function() == NumericFunction::IntDiv);
+        CHECK(call.location() == SourceLocation{2, 12});
+        CHECK(call.firstArgument().kind() == NodeKind::IntegerLiteral);
+        CHECK(call.firstArgument().location() == SourceLocation{2, 19});
+        REQUIRE(call.secondArgument() != nullptr);
+        CHECK(call.secondArgument()->kind() == NodeKind::IntegerLiteral);
+        CHECK(call.secondArgument()->location() == SourceLocation{2, 23});
+    }
+    SECTION("a null dividend is an internal error") {
+        CHECK_THROWS_AS(NumericCall(SourceLocation{}, NumericFunction::IntDiv, nullptr,
+                                    makeIntegerLiteral(2)),
+                        InternalError);
+    }
+    SECTION("IntDiv is distinct from every other numeric function") {
+        for (const NumericFunction other :
+             {NumericFunction::Round, NumericFunction::RoundBanker, NumericFunction::RoundFloat,
+              NumericFunction::RoundFloatBanker, NumericFunction::Floor, NumericFunction::Ceil}) {
+            CHECK(other != NumericFunction::IntDiv);
+        }
+    }
+    SECTION("an ExprStmt holding intdiv is destroyed") {
+        auto statement = std::make_unique<ExprStmt>(std::make_unique<NumericCall>(
+            SourceLocation{}, NumericFunction::IntDiv, makeIntegerLiteral(7),
+            makeIntegerLiteral(2)));
+        statement.reset();
+        CHECK(statement == nullptr);
+    }
+    SECTION("deep chains through both arguments of IntDiv are destroyed") {
+        auto call = std::make_unique<NumericCall>(SourceLocation{}, NumericFunction::IntDiv,
+                                                  makeNestedNumericCalls(kLargeCount),
+                                                  makeNestedCalls(kLargeCount));
+        std::shared_ptr<const FunctionDecl> declaration = makeFunctionReturning(std::move(call));
+        declaration.reset();
+        CHECK(declaration == nullptr);
     }
 }
 

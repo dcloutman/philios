@@ -1,0 +1,3 @@
+const P: Integer = 2 ** 10
+function main():
+    return P - 1000

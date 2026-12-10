@@ -1,0 +1,4 @@
+function f(floor: Float): null:
+    pass
+function main():
+    pass

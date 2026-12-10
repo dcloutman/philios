@@ -1,6 +1,7 @@
 #include "frontend/lexer/lexer.hpp"
 
 #include "common/errors.hpp"
+#include "frontend/lexer/float_literal.hpp"
 #include "frontend/lexer/integer_literal.hpp"
 #include "frontend/lexer/token.hpp"
 #include "frontend/lexer/utf8.hpp"
@@ -47,7 +48,7 @@ namespace {
 
 [[nodiscard]] std::optional<TokenKind> keywordKind(std::string_view text) noexcept {
     using Pair = std::pair<std::string_view, TokenKind>;
-    static constexpr auto kKeywords = std::array<Pair, 35>{
+    static constexpr auto kKeywords = std::array<Pair, 42>{
         Pair{"function", TokenKind::KeywordFunction},
         Pair{"return", TokenKind::KeywordReturn},
         Pair{"null", TokenKind::KeywordNull},
@@ -83,6 +84,13 @@ namespace {
         Pair{"symbol", TokenKind::KeywordSymbol},
         Pair{"Boolean", TokenKind::TypeBoolean},
         Pair{"Symbol", TokenKind::TypeSymbol},
+        Pair{"round", TokenKind::KeywordRound},
+        Pair{"round_banker", TokenKind::KeywordRoundBanker},
+        Pair{"round_float", TokenKind::KeywordRoundFloat},
+        Pair{"round_float_banker", TokenKind::KeywordRoundFloatBanker},
+        Pair{"floor", TokenKind::KeywordFloor},
+        Pair{"ceil", TokenKind::KeywordCeil},
+        Pair{"intdiv", TokenKind::KeywordIntdiv},
     };
 
     for (const auto& [word, kind] : kKeywords) {
@@ -176,6 +184,12 @@ std::vector<Token> Lexer::tokenize() {
             Token{TokenKind::IntegerLiteral, location, source_.substr(start, length), value, {}});
     };
 
+    const auto addFloatToken = [this, &tokens](SourceLocation location, std::size_t start,
+                                                std::size_t length, double value) {
+        tokens.push_back(
+            Token{TokenKind::FloatLiteral, location, source_.substr(start, length), 0, {}, value});
+    };
+
     const auto addStringToken = [this, &tokens](SourceLocation location, std::size_t start,
                                                  std::size_t length, std::string value) {
         tokens.push_back(Token{TokenKind::StringLiteral, location, source_.substr(start, length),
@@ -190,7 +204,10 @@ std::vector<Token> Lexer::tokenize() {
         return previous == TokenKind::LeftParen || previous == TokenKind::Comma ||
                previous == TokenKind::KeywordReturn || previous == TokenKind::Assign ||
                previous == TokenKind::EqualEqual || previous == TokenKind::BangEqual ||
-               previous == TokenKind::Bang;
+               previous == TokenKind::Bang || previous == TokenKind::Plus ||
+               previous == TokenKind::Minus || previous == TokenKind::Star ||
+               previous == TokenKind::StarStar || previous == TokenKind::Slash ||
+               previous == TokenKind::Percent;
     };
 
     const auto applyIndentation = [&](SourceLocation tokenLocation) {
@@ -613,14 +630,54 @@ std::vector<Token> Lexer::tokenize() {
             pendingContinuation.reset();
             continue;
         }
+        if (*byte == static_cast<unsigned char>('+')) {
+            addTokenFromSource(TokenKind::Plus, tokenLocation, position_, 1U);
+            consumeByte();
+            lineHasCode = true;
+            pendingContinuation.reset();
+            continue;
+        }
+        if (*byte == static_cast<unsigned char>('*')) {
+            const std::optional<unsigned char> next = peek(1);
+            if (next && *next == static_cast<unsigned char>('*')) {
+                addTokenFromSource(TokenKind::StarStar, tokenLocation, position_, 2U);
+                consumeByte();
+                consumeByte();
+            } else {
+                addTokenFromSource(TokenKind::Star, tokenLocation, position_, 1U);
+                consumeByte();
+            }
+            lineHasCode = true;
+            pendingContinuation.reset();
+            continue;
+        }
+        if (*byte == static_cast<unsigned char>('/')) {
+            addTokenFromSource(TokenKind::Slash, tokenLocation, position_, 1U);
+            consumeByte();
+            lineHasCode = true;
+            pendingContinuation.reset();
+            continue;
+        }
+        if (*byte == static_cast<unsigned char>('%')) {
+            addTokenFromSource(TokenKind::Percent, tokenLocation, position_, 1U);
+            consumeByte();
+            lineHasCode = true;
+            pendingContinuation.reset();
+            continue;
+        }
         if (*byte == static_cast<unsigned char>('-')) {
-            if (negativeLiteralContext()) {
-                const std::optional<unsigned char> next = peek(1);
-                if (next && isDigit(*next)) {
-                    if (*next == static_cast<unsigned char>('0')) {
-                        throwLexical(tokenLocation, "integer literal has a leading zero");
-                    }
+            const std::optional<unsigned char> next = peek(1);
+            if (next && *next == static_cast<unsigned char>('-')) {
+                addTokenFromSource(TokenKind::MinusMinus, tokenLocation, position_, 2U);
+                consumeByte();
+                consumeByte();
+                lineHasCode = true;
+                pendingContinuation.reset();
+                continue;
+            }
 
+            if (negativeLiteralContext()) {
+                if (next && isDigit(*next)) {
                     const std::size_t start = position_;
                     consumeByte();
                     while (true) {
@@ -633,14 +690,70 @@ std::vector<Token> Lexer::tokenize() {
 
                     const std::size_t digitsStart = start + 1U;
                     const std::size_t digitsLength = position_ - digitsStart;
-                    const std::string_view digits = source_.substr(digitsStart, digitsLength);
+                    const std::string_view wholeDigits = source_.substr(digitsStart, digitsLength);
                     const std::optional<unsigned char> afterDigits = peek(0);
+                    if (afterDigits && *afterDigits == static_cast<unsigned char>('.')) {
+                        if (wholeDigits.size() > 1U && wholeDigits.front() == '0') {
+                            throwLexical(tokenLocation, "float literal has a leading zero");
+                        }
+
+                        consumeByte();
+                        const std::optional<unsigned char> firstFractionDigit = peek(0);
+                        if (!firstFractionDigit || !isDigit(*firstFractionDigit)) {
+                            throwLexical(tokenLocation,
+                                         "float literal requires a digit after the decimal point");
+                        }
+                        while (true) {
+                            const std::optional<unsigned char> fractionDigit = peek(0);
+                            if (!fractionDigit || !isDigit(*fractionDigit)) {
+                                break;
+                            }
+                            consumeByte();
+                        }
+
+                        const std::optional<unsigned char> afterFraction = peek(0);
+                        if (afterFraction && isIdentifierPart(*afterFraction)) {
+                            throwLexical(tokenLocation,
+                                         "digit sequence immediately followed by an identifier");
+                        }
+
+                        bool hasNonZeroDigit = false;
+                        for (char byteInLiteral : source_.substr(start, position_ - start)) {
+                            if (byteInLiteral >= '1' && byteInLiteral <= '9') {
+                                hasNonZeroDigit = true;
+                                break;
+                            }
+                        }
+                        if (!hasNonZeroDigit) {
+                            throwLexical(tokenLocation, "negative zero literal");
+                        }
+
+                        const std::optional<double> value =
+                            parseDecimalFloat(source_.substr(start, position_ - start));
+                        if (!value.has_value()) {
+                            throwLexical(tokenLocation, "float literal out of range");
+                        }
+
+                        addFloatToken(tokenLocation, start, position_ - start, *value);
+                        lineHasCode = true;
+                        pendingContinuation.reset();
+                        continue;
+                    }
+
+                    if (!wholeDigits.empty() && wholeDigits.front() == '0') {
+                        throwLexical(tokenLocation, "integer literal has a leading zero");
+                    }
                     if (afterDigits && isIdentifierPart(*afterDigits)) {
                         throwLexical(tokenLocation,
                                      "digit sequence immediately followed by an identifier");
                     }
 
-                    const std::optional<std::int64_t> value = parseNegativeDecimalInteger(digits);
+                    std::optional<std::int64_t> value;
+                    if (wholeDigits.size() == 1U) {
+                        value = -static_cast<std::int64_t>(wholeDigits.front() - '0');
+                    } else {
+                        value = parseNegativeDecimalInteger(wholeDigits);
+                    }
                     if (!value) {
                         throwLexical(tokenLocation, "integer literal out of range");
                     }
@@ -695,16 +808,58 @@ std::vector<Token> Lexer::tokenize() {
                 }
                 consumeByte();
             }
-            const std::string_view digits = source_.substr(start, position_ - start);
-            if (digits.size() > 1U && digits.front() == '0') {
+            const std::string_view wholeDigits = source_.substr(start, position_ - start);
+            const std::optional<unsigned char> afterDigits = peek(0);
+            if (afterDigits && *afterDigits == static_cast<unsigned char>('.')) {
+                if (wholeDigits.size() > 1U && wholeDigits.front() == '0') {
+                    throwLexical(tokenLocation, "float literal has a leading zero");
+                }
+
+                consumeByte();
+                const std::optional<unsigned char> firstFractionDigit = peek(0);
+                if (!firstFractionDigit || !isDigit(*firstFractionDigit)) {
+                    throwLexical(tokenLocation,
+                                 "float literal requires a digit after the decimal point");
+                }
+                while (true) {
+                    const std::optional<unsigned char> fractionDigit = peek(0);
+                    if (!fractionDigit || !isDigit(*fractionDigit)) {
+                        break;
+                    }
+                    consumeByte();
+                }
+
+                const std::optional<unsigned char> afterFraction = peek(0);
+                if (afterFraction && isIdentifierPart(*afterFraction)) {
+                    throwLexical(tokenLocation,
+                                 "digit sequence immediately followed by an identifier");
+                }
+
+                const std::optional<double> value =
+                    parseDecimalFloat(source_.substr(start, position_ - start));
+                if (!value.has_value()) {
+                    throwLexical(tokenLocation, "float literal out of range");
+                }
+
+                addFloatToken(tokenLocation, start, position_ - start, *value);
+                lineHasCode = true;
+                pendingContinuation.reset();
+                continue;
+            }
+
+            if (wholeDigits.size() > 1U && wholeDigits.front() == '0') {
                 throwLexical(tokenLocation, "integer literal has a leading zero");
             }
-            const std::optional<unsigned char> next = peek(0);
-            if (next && isIdentifierPart(*next)) {
+            if (afterDigits && isIdentifierPart(*afterDigits)) {
                 throwLexical(tokenLocation,
                              "digit sequence immediately followed by an identifier");
             }
-            const std::optional<std::int64_t> value = parseDecimalInteger(digits);
+            std::optional<std::int64_t> value;
+            if (wholeDigits.size() == 1U) {
+                value = static_cast<std::int64_t>(wholeDigits.front() - '0');
+            } else {
+                value = parseDecimalInteger(wholeDigits);
+            }
             if (!value) {
                 throwLexical(tokenLocation, "integer literal out of range");
             }

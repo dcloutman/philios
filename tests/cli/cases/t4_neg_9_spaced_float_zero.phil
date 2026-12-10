@@ -1,0 +1,3 @@
+function main():
+    let z: Float = - 0.0
+    return 0

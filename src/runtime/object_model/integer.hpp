@@ -33,6 +33,17 @@ public:
     /// @throws Nothing.
     [[nodiscard]] bool equals(const Integer& other) const noexcept;
 
+    /// @brief The stored value, unchanged (plan 0004 section 4.3, "Reading the value").
+    ///
+    /// This read-only accessor exists because of developer decision DR-2 (a): the arithmetic,
+    /// `round_float` precision, and `intdiv` code paths (plan 0004 sections 4.7.4, 4.8, and 4.10)
+    /// must read an Integer's value. The storage member stays private and is never exposed by
+    /// reference.
+    /// @return The exact `std::int64_t` this Integer was constructed with, including
+    ///         `INT64_MIN` and `INT64_MAX`.
+    /// @throws Nothing.
+    [[nodiscard]] std::int64_t value() const noexcept;
+
 private:
     std::int64_t value_;
 };

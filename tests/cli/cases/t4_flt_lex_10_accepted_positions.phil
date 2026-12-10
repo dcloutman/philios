@@ -1,0 +1,10 @@
+function f(a: Float, b: Float): Float:
+    return -1.5
+function main():
+    let x: Float = -2.5
+    x = -3.5
+    let e: Boolean = x == -3.5
+    let n: Boolean = x != -0.5
+    let y: Float = f(-1.5, -2.5)
+    echo(typeof(-1.5))
+    return 0

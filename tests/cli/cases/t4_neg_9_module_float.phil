@@ -1,0 +1,3 @@
+const C: Float = - 4.0
+function main():
+    return 0

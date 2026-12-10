@@ -1,0 +1,8 @@
+function main():
+    echo("a")
+    let x: Integer = f (1)
+    echo(typeof(x))
+    echo(typeof(round_float(1.5, 2)))
+    return f(x)
+function f(x: Integer): Integer:
+    return x

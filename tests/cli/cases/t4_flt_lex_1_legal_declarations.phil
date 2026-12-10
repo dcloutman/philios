@@ -1,0 +1,12 @@
+const PI: Float = 3.14159
+function main():
+    let a: Float = 1.0
+    let b: Float = 1.1
+    let c: Float = -4.0
+    let d: Float = 0.5
+    let e: Float = -0.5
+    let f: Float = 1.000
+    let g: Float = 100.25
+    let z: Float = 0.0
+    let p: Float = PI
+    return 0

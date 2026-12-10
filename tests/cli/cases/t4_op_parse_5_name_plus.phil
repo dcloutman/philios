@@ -1,0 +1,4 @@
+function main():
+    let a: Integer = 1
+    let b: Integer = 2
+    a + b

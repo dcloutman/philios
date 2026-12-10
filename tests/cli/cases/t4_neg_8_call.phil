@@ -1,0 +1,4 @@
+function f(): Integer:
+    return 3
+function main():
+    return -f() ** 2

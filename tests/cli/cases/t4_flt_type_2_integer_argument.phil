@@ -1,0 +1,5 @@
+function g(x: Float): null:
+    pass
+function main():
+    g(1)
+    return 0

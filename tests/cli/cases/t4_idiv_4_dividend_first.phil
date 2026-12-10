@@ -1,0 +1,7 @@
+function f(): Object:
+    return "a"
+function g(): Integer:
+    echo("g")
+    return 1
+function main():
+    return intdiv(f(), g())

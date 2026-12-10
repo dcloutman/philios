@@ -1,0 +1,5 @@
+function t(): Float:
+    return 1 + 1
+function main():
+    let f: Float = t()
+    return 0

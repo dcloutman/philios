@@ -486,28 +486,25 @@ philios_cli_test(t2_lex_2_positive_9223372036854775808 FIXTURE t2_lex_2_positive
 
 # Plan 0002 T2-LEX-3 (§3.2, §4, D5, D22): every `-` that does not begin a negative literal is a
 # Minus token, a syntax error at the (first) `-`.
-philios_cli_test(t2_lex_3_minus_space_1 FIXTURE t2_lex_3_minus_space_1.phil STATUS 65 KIND located
-    CLASS syntax LINE 2 COLUMN 12)
+philios_cli_test(t2_lex_3_minus_space_1 FIXTURE t2_lex_3_minus_space_1.phil STATUS 255 KIND empty)
 philios_cli_test(t2_lex_3_minus_minus_1 FIXTURE t2_lex_3_minus_minus_1.phil STATUS 65 KIND located
     CLASS syntax LINE 2 COLUMN 12)
 philios_cli_test(t2_lex_3_minus_abc FIXTURE t2_lex_3_minus_abc.phil STATUS 65 KIND located
-    CLASS syntax LINE 2 COLUMN 12)
-philios_cli_test(t2_lex_3_minus_comment_1 FIXTURE t2_lex_3_minus_comment_1.phil STATUS 65 KIND located
-    CLASS syntax LINE 2 COLUMN 12)
+    CLASS declaration LINE 2 COLUMN 13 MESSAGE "undefined identifier")
+philios_cli_test(t2_lex_3_minus_comment_1 FIXTURE t2_lex_3_minus_comment_1.phil
+    STATUS 255 KIND empty)
 philios_cli_test(t2_lex_3_minus_end_of_line FIXTURE t2_lex_3_minus_end_of_line.phil STATUS 65 KIND located
-    CLASS syntax LINE 2 COLUMN 12)
+    CLASS syntax LINE 2 COLUMN 13 MESSAGE "invalid expression")
 philios_cli_test(t2_lex_3_pass_minus_1 FIXTURE t2_lex_3_pass_minus_1.phil STATUS 65 KIND located
     CLASS syntax LINE 2 COLUMN 10)
 philios_cli_test(t2_lex_3_statement_minus_1 FIXTURE t2_lex_3_statement_minus_1.phil STATUS 65 KIND located
     CLASS syntax LINE 3 COLUMN 5)
-philios_cli_test(t2_lex_3_identifier_minus_1 FIXTURE t2_lex_3_identifier_minus_1.phil STATUS 65 KIND located
-    CLASS syntax LINE 2 COLUMN 15)
-philios_cli_test(t2_lex_3_identifier_space_minus_1 FIXTURE t2_lex_3_identifier_space_minus_1.phil STATUS 65 KIND located
-    CLASS syntax LINE 2 COLUMN 16)
-philios_cli_test(t2_lex_3_call_minus_1 FIXTURE t2_lex_3_call_minus_1.phil STATUS 65 KIND located
-    CLASS syntax LINE 4 COLUMN 16)
-philios_cli_test(t2_lex_3_call_minus_0 FIXTURE t2_lex_3_call_minus_0.phil STATUS 65 KIND located
-    CLASS syntax LINE 4 COLUMN 16)
+philios_cli_test(t2_lex_3_identifier_minus_1 FIXTURE t2_lex_3_identifier_minus_1.phil
+    STATUS 0 KIND empty)
+philios_cli_test(t2_lex_3_identifier_space_minus_1 FIXTURE t2_lex_3_identifier_space_minus_1.phil
+    STATUS 0 KIND empty)
+philios_cli_test(t2_lex_3_call_minus_1 FIXTURE t2_lex_3_call_minus_1.phil STATUS 0 KIND empty)
+philios_cli_test(t2_lex_3_call_minus_0 FIXTURE t2_lex_3_call_minus_0.phil STATUS 1 KIND empty)
 
 # Plan 0002 T2-LEX-7 (§3.2, §4): `?` outside a type is a syntax error at the `?` (2:12).
 philios_cli_test(t2_lex_7_question_outside_type FIXTURE t2_lex_7_question_outside_type.phil STATUS 65 KIND located
@@ -567,8 +564,7 @@ philios_cli_test(t2_type_4_parameter_immutable_object FIXTURE t2_type_4_paramete
     CLASS syntax LINE 1 COLUMN 15)
 philios_cli_test(t2_type_4_parameter_unsigned_integer FIXTURE t2_type_4_parameter_unsigned_integer.phil STATUS 65 KIND located
     CLASS syntax LINE 1 COLUMN 15)
-philios_cli_test(t2_type_4_parameter_float FIXTURE t2_type_4_parameter_float.phil STATUS 65 KIND located
-    CLASS syntax LINE 1 COLUMN 15)
+philios_cli_test(t2_type_4_parameter_float FIXTURE t2_type_4_parameter_float.phil STATUS 0 KIND empty)
 philios_cli_test(t2_type_4_parameter_question_null_object FIXTURE t2_type_4_parameter_question_null_object.phil STATUS 65 KIND located
     CLASS syntax LINE 1 COLUMN 16)
 philios_cli_test(t2_type_4_return_null_object FIXTURE t2_type_4_return_null_object.phil STATUS 65 KIND located
@@ -1194,8 +1190,8 @@ philios_cli_stdout_test(t3_lex_5_negative_literals_accepted FIXTURE t3_lex_5_neg
     STDOUT_HEX 496e7465676572)
 philios_cli_test(t3_lex_5_bang_minus_1 FIXTURE t3_lex_5_bang_minus_1.phil STATUS 65 KIND located
     CLASS declaration LINE 2 COLUMN 23 MESSAGE "operand of ! must be Boolean")
-philios_cli_test(t3_lex_5_assign_minus_space_1 FIXTURE t3_lex_5_assign_minus_space_1.phil STATUS 65 KIND located
-    CLASS syntax LINE 3 COLUMN 9)
+philios_cli_test(t3_lex_5_assign_minus_space_1 FIXTURE t3_lex_5_assign_minus_space_1.phil
+    STATUS 0 KIND empty)
 philios_cli_test(t3_lex_5_assign_minus_0 FIXTURE t3_lex_5_assign_minus_0.phil STATUS 65 KIND located
     CLASS lexical LINE 3 COLUMN 9)
 philios_cli_test(t3_lex_5_equal_minus_007 FIXTURE t3_lex_5_equal_minus_007.phil STATUS 65 KIND located
@@ -1288,7 +1284,8 @@ philios_cli_test(t3_parse_10_equality_bang_bang FIXTURE t3_parse_10_equality_ban
     CLASS syntax LINE 2 COLUMN 18 MESSAGE "repeated ! is not allowed")
 
 # T3-PARSE-6 (§4.3, §5.2): `?Boolean`, `?Symbol`, and `Boolean`/`Symbol` parameter and return
-# types; `? Boolean` fails at `?`, `?null` at `null`, and `Float` at the word.
+# types; `? Boolean` fails at `?` and `?null` at `null`. `let x: Float = 1` parses since plan 0004
+# (CH1, AC-2) and is the declaration error `type mismatch` at the `1`.
 philios_cli_stdout_test(t3_parse_6_boolean_symbol_types_run FIXTURE t3_parse_6_boolean_symbol_types_run.phil STATUS 0 KIND empty
     STDOUT_HEX 6e756c6c6e756c6c53796d626f6c426f6f6c65616e)
 philios_cli_test(t3_parse_6_question_space_boolean FIXTURE t3_parse_6_question_space_boolean.phil STATUS 65 KIND located
@@ -1296,7 +1293,7 @@ philios_cli_test(t3_parse_6_question_space_boolean FIXTURE t3_parse_6_question_s
 philios_cli_test(t3_parse_6_question_null FIXTURE t3_parse_6_question_null.phil STATUS 65 KIND located
     CLASS syntax LINE 2 COLUMN 13)
 philios_cli_test(t3_parse_6_float_type FIXTURE t3_parse_6_float_type.phil STATUS 65 KIND located
-    CLASS syntax LINE 2 COLUMN 12)
+    CLASS declaration LINE 2 COLUMN 20 MESSAGE "type mismatch")
 
 # T3-PARSE-7 (§4.4): `f() = 1` fails at `=`; `1 = x` fails at `1`.
 philios_cli_test(t3_parse_7_assign_to_call FIXTURE t3_parse_7_assign_to_call.phil STATUS 65 KIND located
@@ -1722,3 +1719,1182 @@ philios_cli_test(t3_mod_9_bare_symbol_to_object FIXTURE t3_mod_9_bare_symbol_to_
     CLASS declaration LINE 2 COLUMN 19 MESSAGE "symbol not allowed here")
 philios_cli_test(t3_mod_9_bang_integer FIXTURE t3_mod_9_bang_integer.phil STATUS 65 KIND located
     CLASS declaration LINE 1 COLUMN 21 MESSAGE "operand of ! must be Boolean")
+
+# Plan 0004 task 1 (§4.4, §5.1, §9.1): lexical-error cases of T4-FLT-LEX-2 (`1,000.0`) and
+# T4-FLT-LEX-3 to T4-FLT-LEX-9, and the `pass -1.5` case of T4-FLT-LEX-10. The whole file is
+# lexed before it is parsed, so these hold without parser support for `Float`. T4-FLT-LEX-7 and
+# T4-FLT-LEX-8 fixtures hold the exact boundary decimals (midpoint 2^1024 - 2^970, 10^309,
+# 10^-401, and 2^-1075); their accepted programs are task 3's.
+philios_cli_test(t4_flt_lex_2_thousands_separator FIXTURE t4_flt_lex_2_thousands_separator.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 22 MESSAGE "float literal has a leading zero")
+philios_cli_test(t4_flt_lex_3_no_fraction_digit FIXTURE t4_flt_lex_3_no_fraction_digit.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "float literal requires a digit after the decimal point")
+philios_cli_test(t4_flt_lex_3_letter_after_dot FIXTURE t4_flt_lex_3_letter_after_dot.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "float literal requires a digit after the decimal point")
+philios_cli_test(t4_flt_lex_3_space_after_dot FIXTURE t4_flt_lex_3_space_after_dot.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "float literal requires a digit after the decimal point")
+philios_cli_test(t4_flt_lex_3_continued_line FIXTURE t4_flt_lex_3_continued_line.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "float literal requires a digit after the decimal point")
+philios_cli_test(t4_flt_lex_3_end_of_file FIXTURE t4_flt_lex_3_end_of_file.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "float literal requires a digit after the decimal point")
+philios_cli_test(t4_flt_lex_4_double_zero FIXTURE t4_flt_lex_4_double_zero.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "float literal has a leading zero")
+philios_cli_test(t4_flt_lex_4_zero_zero_seven FIXTURE t4_flt_lex_4_zero_zero_seven.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "float literal has a leading zero")
+philios_cli_test(t4_flt_lex_4_negative_double_zero FIXTURE t4_flt_lex_4_negative_double_zero.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "float literal has a leading zero")
+philios_cli_test(t4_flt_lex_4_negative_zero_seven FIXTURE t4_flt_lex_4_negative_zero_seven.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "float literal has a leading zero")
+philios_cli_test(t4_flt_lex_5_letters FIXTURE t4_flt_lex_5_letters.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "digit sequence immediately followed by an identifier")
+philios_cli_test(t4_flt_lex_5_lower_exponent FIXTURE t4_flt_lex_5_lower_exponent.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "digit sequence immediately followed by an identifier")
+philios_cli_test(t4_flt_lex_5_upper_exponent FIXTURE t4_flt_lex_5_upper_exponent.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "digit sequence immediately followed by an identifier")
+philios_cli_test(t4_flt_lex_5_underscore FIXTURE t4_flt_lex_5_underscore.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "digit sequence immediately followed by an identifier")
+philios_cli_test(t4_flt_lex_5_negative_letter FIXTURE t4_flt_lex_5_negative_letter.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "digit sequence immediately followed by an identifier")
+philios_cli_test(t4_flt_lex_6_leading_dot FIXTURE t4_flt_lex_6_leading_dot.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "unexpected character")
+philios_cli_test(t4_flt_lex_6_space_before_dot FIXTURE t4_flt_lex_6_space_before_dot.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 14 MESSAGE "unexpected character")
+philios_cli_test(t4_flt_lex_6_second_dot FIXTURE t4_flt_lex_6_second_dot.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 15 MESSAGE "unexpected character")
+philios_cli_test(t4_flt_lex_7_midpoint FIXTURE t4_flt_lex_7_midpoint.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "float literal out of range")
+philios_cli_test(t4_flt_lex_7_negative_midpoint FIXTURE t4_flt_lex_7_negative_midpoint.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "float literal out of range")
+philios_cli_test(t4_flt_lex_7_ten_to_309 FIXTURE t4_flt_lex_7_ten_to_309.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "float literal out of range")
+philios_cli_test(t4_flt_lex_7_negative_ten_to_309 FIXTURE t4_flt_lex_7_negative_ten_to_309.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "float literal out of range")
+philios_cli_test(t4_flt_lex_8_tiny FIXTURE t4_flt_lex_8_tiny.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "float literal out of range")
+philios_cli_test(t4_flt_lex_8_negative_tiny FIXTURE t4_flt_lex_8_negative_tiny.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "float literal out of range")
+philios_cli_test(t4_flt_lex_8_half_smallest_subnormal FIXTURE t4_flt_lex_8_half_smallest_subnormal.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "float literal out of range")
+philios_cli_test(t4_flt_lex_9_negative_zero FIXTURE t4_flt_lex_9_negative_zero.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "negative zero literal")
+philios_cli_test(t4_flt_lex_9_negative_zero_three_places FIXTURE t4_flt_lex_9_negative_zero_three_places.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 12 MESSAGE "negative zero literal")
+philios_cli_test(t4_flt_lex_10_pass_minus FIXTURE t4_flt_lex_10_pass_minus.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 10)
+
+# Plan 0004 task 2 (sections 4.3, 5.2, 5.3, 5.4; CH1, D2): `Float` as a declared type, before any
+# `Float` value exists. T4-FLT-LEX-2 `let a: Float = 1` and T4-FLT-TYPE-2 `let f: Float = 1` are
+# `type mismatch` at the `1`; an Integer argument, return value, or `Object`-held value for a
+# `Float` target is the runtime error at the argument, the `return`, or the initializer.
+# T4-FLT-TYPE-3: `UnsignedInteger` and `?UnsignedInteger` stay syntax errors at the word (the
+# plain parameter case is `t2_type_4_parameter_unsigned_integer`); `? Float` fails at the `?`.
+philios_cli_test(t4_flt_lex_2_integer_to_float FIXTURE t4_flt_lex_2_integer_to_float.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 20 MESSAGE "type mismatch")
+philios_cli_test(t4_flt_type_1_nullable_null FIXTURE t4_flt_type_1_nullable_null.phil STATUS 0 KIND empty)
+philios_cli_test(t4_flt_type_1_parameter_and_return FIXTURE t4_flt_type_1_parameter_and_return.phil STATUS 0 KIND empty)
+philios_cli_stdout_test(t4_flt_type_1_nullable_parameter_null FIXTURE t4_flt_type_1_nullable_parameter_null.phil STATUS 0 KIND empty
+    STDOUT_HEX 6e756c6c)
+philios_cli_test(t4_flt_type_2_integer_to_float FIXTURE t4_flt_type_2_integer_to_float.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 20 MESSAGE "type mismatch")
+philios_cli_test(t4_flt_type_2_integer_argument FIXTURE t4_flt_type_2_integer_argument.phil STATUS 70 KIND located
+    CLASS runtime LINE 4 COLUMN 7)
+philios_cli_test(t4_flt_type_2_integer_return FIXTURE t4_flt_type_2_integer_return.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 5)
+philios_cli_test(t4_flt_type_2_object_holding_integer FIXTURE t4_flt_type_2_object_holding_integer.phil STATUS 70 KIND located
+    CLASS runtime LINE 3 COLUMN 20)
+philios_cli_test(t4_flt_type_3_let_unsigned_integer FIXTURE t4_flt_type_3_let_unsigned_integer.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12)
+philios_cli_test(t4_flt_type_3_let_nullable_unsigned_integer FIXTURE t4_flt_type_3_let_nullable_unsigned_integer.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 13)
+philios_cli_test(t4_flt_type_3_parameter_nullable_unsigned_integer FIXTURE t4_flt_type_3_parameter_nullable_unsigned_integer.phil STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 16)
+philios_cli_test(t4_flt_type_3_question_space_float FIXTURE t4_flt_type_3_question_space_float.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12)
+
+# Plan 0004 task 3 (sections 4.3, 4.4, 4.5, 5.2, 5.3, 5.4; CH2, CH7, DQ-5 c): `Float` literals from
+# the AST through evaluation. No script can print a Float, so the accepted programs are observed
+# through exit 0 and `typeof` output (plan 0004 section 9 "Observability note"); their values are
+# checked in evaluate_test.cpp. T4-FLT-LEX-1: the draft's legal declarations, including the
+# module-level `const PI: Float = 3.14159`. T4-FLT-LEX-7 and T4-FLT-LEX-8: the accepted boundary
+# literals (`DBL_MAX`, the literal one unit in the last fraction digit below the overflow
+# midpoint, the literal just above 2^-1075, the smallest subnormal's shortest form, and all-zero
+# literals), with their negations. T4-FLT-LEX-11: a generated 2 MiB file holding a 1 MiB
+# fraction. T4-FLT-LEX-10: negative Float literals after `return`, `(`, `,`, `=`, `==`, and `!=`
+# run; after `!` they are `operand of ! must be Boolean` at the literal. T4-FLT-TYPE-1 literal
+# parts write `Float` twice; T4-FLT-TYPE-2 `let i: Integer = 1.0` is `type mismatch` at the
+# literal; T4-FLT-TYPE-4 `echo(1.5)` and `echo(-1.5)` are syntax errors at the argument, and
+# `echo(f)` with `f: Float` is the runtime argument-type error at the argument.
+philios_cli_test(t4_flt_lex_1_legal_declarations FIXTURE t4_flt_lex_1_legal_declarations.phil STATUS 0 KIND empty)
+philios_cli_stdout_test(t4_flt_lex_7_accepted_boundaries FIXTURE t4_flt_lex_7_accepted_boundaries.phil STATUS 0 KIND empty
+    STDOUT_HEX 466c6f6174)
+philios_cli_stdout_test(t4_flt_lex_8_accepted_boundaries FIXTURE t4_flt_lex_8_accepted_boundaries.phil STATUS 0 KIND empty
+    STDOUT_HEX 466c6f6174)
+philios_cli_stdout_test(t4_flt_lex_11_long_fraction MODE long_float_fraction SIZE 2097152 STATUS 0 KIND empty
+    STDOUT_HEX 466c6f6174)
+philios_cli_stdout_test(t4_flt_lex_10_accepted_positions FIXTURE t4_flt_lex_10_accepted_positions.phil STATUS 0 KIND empty
+    STDOUT_HEX 466c6f6174)
+philios_cli_test(t4_flt_lex_10_bang_negative FIXTURE t4_flt_lex_10_bang_negative.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 23 MESSAGE "operand of ! must be Boolean")
+philios_cli_stdout_test(t4_flt_type_1_literals FIXTURE t4_flt_type_1_literals.phil STATUS 0 KIND empty
+    STDOUT_HEX 466c6f6174466c6f6174)
+philios_cli_test(t4_flt_type_2_float_to_integer FIXTURE t4_flt_type_2_float_to_integer.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 22 MESSAGE "type mismatch")
+philios_cli_test(t4_flt_type_4_echo_literal FIXTURE t4_flt_type_4_echo_literal.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 10)
+philios_cli_test(t4_flt_type_4_echo_negative_literal FIXTURE t4_flt_type_4_echo_negative_literal.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 10)
+philios_cli_test(t4_flt_type_4_echo_float_value FIXTURE t4_flt_type_4_echo_float_value.phil STATUS 70 KIND located
+    CLASS runtime LINE 3 COLUMN 10)
+
+# Plan 0004 task 6 (sections 4.7.1 to 4.7.3, 5.2 to 5.4; CH5, CH6, CH8, DQ-5 a, DQ-5 b, DQ-5 e):
+# `round` and `round_banker` from the AST through evaluation. `main` returns the Integer result,
+# so the exit status is the value modulo 256 (plan 0004 section 9 "Observability note"); every
+# value is also checked exactly in evaluate_test.cpp.
+# T4-RND-I-1: round(2.5) exits 3, round(-2.5) 253, round(2.4) 2, round(4503599627370497.0) 1.
+# T4-RND-I-2: round_banker(2.5) exits 2, round_banker(3.5) 4, round_banker(-2.5) 254.
+# T4-RND-I-3: 9223372036854774784.0 and -9223372036854775808.0 are in range (both 0 modulo 256);
+# 2^63, -9223372036854777856.0, and 10^300 are IntegerRange at the keyword (2:12), exit 70.
+# T4-RND-I-4: the static type is Integer (type mismatch at the keyword for String and Float
+# targets; `typeof` writes `Integer`).
+# T4-RND-A-1: a non-Float argument is the runtime ArgumentType error at the argument.
+# T4-RND-A-3: wrong arity is a syntax error at the keyword (2:12).
+# T4-RND-A-4: either word as a name, or not followed by `(`, is a syntax error at the word;
+# `Round`, `rounding`, and `round_` are valid names.
+# T4-RND-A-5: not allowed in a module-level initializer, at the keyword (1:20).
+# T4-RND-A-6: names in the argument are validated (2:18).
+# T4-RND-N-1: from `main`'s body (level 1), rounding and call argument lists nested so that the
+# innermost `(` opens level 256 run and exit 2; one more list fails at the `round_banker(` that
+# opens level 257 (4:1931).
+philios_cli_test(t4_rnd_i_1_half_away FIXTURE t4_rnd_i_1_half_away.phil STATUS 3 KIND empty)
+philios_cli_test(t4_rnd_i_1_negative_half_away FIXTURE t4_rnd_i_1_negative_half_away.phil STATUS 253 KIND empty)
+philios_cli_test(t4_rnd_i_1_round_down FIXTURE t4_rnd_i_1_round_down.phil STATUS 2 KIND empty)
+philios_cli_test(t4_rnd_i_1_above_2_pow_52 FIXTURE t4_rnd_i_1_above_2_pow_52.phil STATUS 1 KIND empty)
+philios_cli_test(t4_rnd_i_2_banker_half_down FIXTURE t4_rnd_i_2_banker_half_down.phil STATUS 2 KIND empty)
+philios_cli_test(t4_rnd_i_2_banker_half_up FIXTURE t4_rnd_i_2_banker_half_up.phil STATUS 4 KIND empty)
+philios_cli_test(t4_rnd_i_2_banker_negative_half FIXTURE t4_rnd_i_2_banker_negative_half.phil STATUS 254 KIND empty)
+philios_cli_test(t4_rnd_i_3_largest_below_2_pow_63 FIXTURE t4_rnd_i_3_largest_below_2_pow_63.phil STATUS 0 KIND empty)
+philios_cli_test(t4_rnd_i_3_int64_min FIXTURE t4_rnd_i_3_int64_min.phil STATUS 0 KIND empty)
+philios_cli_test(t4_rnd_i_3_two_pow_63 FIXTURE t4_rnd_i_3_two_pow_63.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 12 MESSAGE "result out of Integer range")
+philios_cli_test(t4_rnd_i_3_below_int64_min FIXTURE t4_rnd_i_3_below_int64_min.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 12 MESSAGE "result out of Integer range")
+philios_cli_test(t4_rnd_i_3_ten_to_300 FIXTURE t4_rnd_i_3_ten_to_300.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 12 MESSAGE "result out of Integer range")
+philios_cli_test(t4_rnd_i_4_integer_target FIXTURE t4_rnd_i_4_integer_target.phil STATUS 2 KIND empty)
+philios_cli_test(t4_rnd_i_4_string_target FIXTURE t4_rnd_i_4_string_target.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 21 MESSAGE "type mismatch")
+philios_cli_test(t4_rnd_i_4_float_target FIXTURE t4_rnd_i_4_float_target.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 20 MESSAGE "type mismatch")
+philios_cli_stdout_test(t4_rnd_i_4_typeof FIXTURE t4_rnd_i_4_typeof.phil STATUS 0 KIND empty
+    STDOUT_HEX 496e7465676572)
+philios_cli_test(t4_rnd_a_1_integer FIXTURE t4_rnd_a_1_integer.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 18)
+philios_cli_test(t4_rnd_a_1_null FIXTURE t4_rnd_a_1_null.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 18)
+philios_cli_test(t4_rnd_a_1_string FIXTURE t4_rnd_a_1_string.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 18)
+philios_cli_test(t4_rnd_a_1_banker_boolean FIXTURE t4_rnd_a_1_banker_boolean.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 25)
+philios_cli_test(t4_rnd_a_3_round_none FIXTURE t4_rnd_a_3_round_none.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12 MESSAGE "pseudo-call requires exactly one argument")
+philios_cli_test(t4_rnd_a_3_round_two FIXTURE t4_rnd_a_3_round_two.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12 MESSAGE "pseudo-call requires exactly one argument")
+philios_cli_test(t4_rnd_a_3_banker_none FIXTURE t4_rnd_a_3_banker_none.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12 MESSAGE "pseudo-call requires exactly one argument")
+philios_cli_test(t4_rnd_a_3_banker_two FIXTURE t4_rnd_a_3_banker_two.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12 MESSAGE "pseudo-call requires exactly one argument")
+philios_cli_test(t4_rnd_a_4_function_name FIXTURE t4_rnd_a_4_function_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 10)
+philios_cli_test(t4_rnd_a_4_parameter_name FIXTURE t4_rnd_a_4_parameter_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 12)
+philios_cli_test(t4_rnd_a_4_let_name FIXTURE t4_rnd_a_4_let_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 9)
+philios_cli_test(t4_rnd_a_4_const_name FIXTURE t4_rnd_a_4_const_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 11)
+philios_cli_test(t4_rnd_a_4_symbol_name FIXTURE t4_rnd_a_4_symbol_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12)
+philios_cli_test(t4_rnd_a_4_module_const_name FIXTURE t4_rnd_a_4_module_const_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 7)
+philios_cli_test(t4_rnd_a_4_return_word FIXTURE t4_rnd_a_4_return_word.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12)
+philios_cli_test(t4_rnd_a_4_typeof_word FIXTURE t4_rnd_a_4_typeof_word.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 17)
+philios_cli_test(t4_rnd_a_4_call_argument_word FIXTURE t4_rnd_a_4_call_argument_word.phil STATUS 65 KIND located
+    CLASS syntax LINE 4 COLUMN 7)
+philios_cli_test(t4_rnd_a_4_near_names FIXTURE t4_rnd_a_4_near_names.phil STATUS 5 KIND empty)
+philios_cli_test(t4_rnd_a_5_module_level FIXTURE t4_rnd_a_5_module_level.phil STATUS 65 KIND located
+    CLASS declaration LINE 1 COLUMN 20 MESSAGE "not allowed in a module-level initializer")
+philios_cli_test(t4_rnd_a_6_undefined_name FIXTURE t4_rnd_a_6_undefined_name.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 18 MESSAGE "undefined identifier")
+philios_cli_test(t4_rnd_a_6_main FIXTURE t4_rnd_a_6_main.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 18 MESSAGE "main may be used only as its declaration name")
+philios_cli_test(t4_rnd_n_1_nesting_256_accepted FIXTURE t4_rnd_n_1_nesting_256_accepted.phil STATUS 2 KIND empty)
+philios_cli_test(t4_rnd_n_1_nesting_257_rejected FIXTURE t4_rnd_n_1_nesting_257_rejected.phil STATUS 65 KIND located
+    CLASS syntax LINE 4 COLUMN 1931)
+
+# Plan 0004 task 8 (sections 4.6, 4.7.1, 4.7.4, 5.2 to 5.4; CH5, CH6, CH8, DQ-1, DQ-3, DQ-5 a,
+# DQ-5 b): `round_float` and `round_float_banker` from the AST through evaluation. No script can
+# print a Float, so values are checked exactly in evaluate_test.cpp; these cases check errors,
+# `typeof`, stdout, and the exit status (plan 0004 section 9 "Observability note").
+# T4-RND-F-4: rounding DBL_MAX (and -DBL_MAX) at -308 is NonFiniteResult at the keyword (2:20),
+# exit 70; DBL_MAX at 0 and -309, and the extreme precisions INT64_MIN and INT64_MAX, run (the
+# program returns round(1.5), exit 2).
+# T4-RND-F-5: the static type is Float (`type mismatch` at the keyword for an Integer target;
+# `typeof` writes `Float`).
+# T4-RND-A-1: a `value` that is not a Float, or a `precision` that is not an Integer, is the
+# runtime ArgumentType error at that argument.
+# T4-RND-A-2: `value` is evaluated and checked before `precision`: when `f()` returns an Integer
+# the error is at `f()` (7:32) and `g` never echoes; otherwise stdout is `fg`.
+# T4-RND-A-3: no argument, or three, is a syntax error at the keyword (2:12) with
+# `pseudo-call requires one or two arguments`.
+# T4-RND-A-4: either word as a name, or not followed by `(`, is a syntax error at the word;
+# `round_floats`, `round_float_`, and `Round_float` are valid names.
+# T4-RND-A-5 (applied to round_float): not allowed in a module-level initializer (1:18).
+philios_cli_test(t4_rnd_f_4_overflow FIXTURE t4_rnd_f_4_overflow.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 20 MESSAGE "result is not a finite number")
+philios_cli_test(t4_rnd_f_4_banker_overflow FIXTURE t4_rnd_f_4_banker_overflow.phil
+    STATUS 70 KIND located CLASS runtime LINE 2 COLUMN 20 MESSAGE "result is not a finite number")
+philios_cli_test(t4_rnd_f_4_in_range FIXTURE t4_rnd_f_4_in_range.phil STATUS 2 KIND empty)
+philios_cli_test(t4_rnd_f_5_float_target FIXTURE t4_rnd_f_5_float_target.phil STATUS 2 KIND empty)
+philios_cli_test(t4_rnd_f_5_integer_target FIXTURE t4_rnd_f_5_integer_target.phil
+    STATUS 65 KIND located CLASS declaration LINE 2 COLUMN 22 MESSAGE "type mismatch")
+philios_cli_stdout_test(t4_rnd_f_5_typeof FIXTURE t4_rnd_f_5_typeof.phil STATUS 0 KIND empty
+    STDOUT_HEX 466c6f6174)
+philios_cli_test(t4_rnd_a_1_float_integer_value FIXTURE t4_rnd_a_1_float_integer_value.phil
+    STATUS 70 KIND located CLASS runtime LINE 2 COLUMN 17)
+philios_cli_test(t4_rnd_a_1_float_float_precision FIXTURE t4_rnd_a_1_float_float_precision.phil
+    STATUS 70 KIND located CLASS runtime LINE 2 COLUMN 22)
+philios_cli_test(t4_rnd_a_1_float_null_precision FIXTURE t4_rnd_a_1_float_null_precision.phil
+    STATUS 70 KIND located CLASS runtime LINE 2 COLUMN 22)
+philios_cli_test(t4_rnd_a_2_value_first FIXTURE t4_rnd_a_2_value_first.phil STATUS 70 KIND located
+    CLASS runtime LINE 7 COLUMN 32)
+philios_cli_stdout_test(t4_rnd_a_2_stdout_fg FIXTURE t4_rnd_a_2_stdout_fg.phil STATUS 2 KIND empty
+    STDOUT_HEX 6667)
+philios_cli_test(t4_rnd_a_3_float_none FIXTURE t4_rnd_a_3_float_none.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12 MESSAGE "pseudo-call requires one or two arguments")
+philios_cli_test(t4_rnd_a_3_float_three FIXTURE t4_rnd_a_3_float_three.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12 MESSAGE "pseudo-call requires one or two arguments")
+philios_cli_test(t4_rnd_a_3_float_banker_none FIXTURE t4_rnd_a_3_float_banker_none.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 12
+    MESSAGE "pseudo-call requires one or two arguments")
+philios_cli_test(t4_rnd_a_4_float_function_name FIXTURE t4_rnd_a_4_float_function_name.phil
+    STATUS 65 KIND located CLASS syntax LINE 1 COLUMN 10)
+philios_cli_test(t4_rnd_a_4_float_parameter_name FIXTURE t4_rnd_a_4_float_parameter_name.phil
+    STATUS 65 KIND located CLASS syntax LINE 1 COLUMN 12)
+philios_cli_test(t4_rnd_a_4_float_let_name FIXTURE t4_rnd_a_4_float_let_name.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 9)
+philios_cli_test(t4_rnd_a_4_float_const_name FIXTURE t4_rnd_a_4_float_const_name.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 11)
+philios_cli_test(t4_rnd_a_4_float_symbol_name FIXTURE t4_rnd_a_4_float_symbol_name.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 12)
+philios_cli_test(t4_rnd_a_4_float_call_argument_word
+    FIXTURE t4_rnd_a_4_float_call_argument_word.phil
+    STATUS 65 KIND located CLASS syntax LINE 4 COLUMN 7)
+philios_cli_test(t4_rnd_a_4_float_typeof_word FIXTURE t4_rnd_a_4_float_typeof_word.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 17)
+philios_cli_test(t4_rnd_a_4_float_banker_function_name
+    FIXTURE t4_rnd_a_4_float_banker_function_name.phil
+    STATUS 65 KIND located CLASS syntax LINE 1 COLUMN 10)
+philios_cli_test(t4_rnd_a_4_float_banker_parameter_name
+    FIXTURE t4_rnd_a_4_float_banker_parameter_name.phil
+    STATUS 65 KIND located CLASS syntax LINE 1 COLUMN 12)
+philios_cli_test(t4_rnd_a_4_float_banker_let_name FIXTURE t4_rnd_a_4_float_banker_let_name.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 9)
+philios_cli_test(t4_rnd_a_4_float_banker_module_const_name
+    FIXTURE t4_rnd_a_4_float_banker_module_const_name.phil
+    STATUS 65 KIND located CLASS syntax LINE 1 COLUMN 7)
+philios_cli_test(t4_rnd_a_4_float_banker_symbol_name
+    FIXTURE t4_rnd_a_4_float_banker_symbol_name.phil
+    STATUS 65 KIND located CLASS syntax LINE 1 COLUMN 8)
+philios_cli_test(t4_rnd_a_4_float_banker_return_word
+    FIXTURE t4_rnd_a_4_float_banker_return_word.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 12)
+philios_cli_test(t4_rnd_a_4_float_near_names FIXTURE t4_rnd_a_4_float_near_names.phil
+    STATUS 5 KIND empty)
+philios_cli_test(t4_rnd_a_5_float_module_level FIXTURE t4_rnd_a_5_float_module_level.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 1 COLUMN 18 MESSAGE "not allowed in a module-level initializer")
+
+# Plan 0004 task 10 (sections 4.8.1, 4.8.2, 5.1, 5.2; CH10, CH12): T4-OP-LEX-3, each existing
+# negative-literal rule after an arithmetic operator, fails at the second `-`; T4-GRP-2, `(-0)`,
+# `(-007)`, and `(-0.0)` fail at the `-`; T4-OP-PARSE-2 and the T4-FLT-LEX-2 `+1.1` case, a `+`
+# where an operand is expected is `invalid expression` at the `+` (no unary plus).
+philios_cli_test(t4_op_lex_3_minus_zero FIXTURE t4_op_lex_3_minus_zero.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 16 MESSAGE "integer literal has a leading zero")
+philios_cli_test(t4_op_lex_3_star_zero_seven FIXTURE t4_op_lex_3_star_zero_seven.phil
+    STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 16 MESSAGE "integer literal has a leading zero")
+philios_cli_test(t4_op_lex_3_minus_negative_zero FIXTURE t4_op_lex_3_minus_negative_zero.phil
+    STATUS 65 KIND located CLASS lexical LINE 2 COLUMN 16 MESSAGE "negative zero literal")
+philios_cli_test(t4_op_lex_3_plus_out_of_range FIXTURE t4_op_lex_3_plus_out_of_range.phil
+    STATUS 65 KIND located CLASS lexical LINE 2 COLUMN 16 MESSAGE "integer literal out of range")
+philios_cli_test(t4_op_lex_3_plus_identifier FIXTURE t4_op_lex_3_plus_identifier.phil
+    STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 16 MESSAGE "digit sequence immediately followed by an identifier")
+philios_cli_test(t4_grp_2_negative_zero FIXTURE t4_grp_2_negative_zero.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 13 MESSAGE "integer literal has a leading zero")
+philios_cli_test(t4_grp_2_negative_zero_seven FIXTURE t4_grp_2_negative_zero_seven.phil
+    STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 13 MESSAGE "integer literal has a leading zero")
+philios_cli_test(t4_grp_2_negative_zero_float FIXTURE t4_grp_2_negative_zero_float.phil
+    STATUS 65 KIND located CLASS lexical LINE 2 COLUMN 13 MESSAGE "negative zero literal")
+philios_cli_test(t4_op_parse_2_plus_literal FIXTURE t4_op_parse_2_plus_literal.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 12 MESSAGE "invalid expression")
+philios_cli_test(t4_op_parse_2_plus_identifier FIXTURE t4_op_parse_2_plus_identifier.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 12 MESSAGE "invalid expression")
+philios_cli_test(t4_op_parse_2_plus_group FIXTURE t4_op_parse_2_plus_group.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 12 MESSAGE "invalid expression")
+philios_cli_test(t4_flt_lex_2_unary_plus FIXTURE t4_flt_lex_2_unary_plus.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 20 MESSAGE "invalid expression")
+
+# Plan 0004 task 11 (sections 4.8.7, 4.8.8, 5.2, 5.3, 6.1; DQ-8, DQ-15, DQ-16): grouping
+# parentheses, the parts without arithmetic operators. T4-GRP-1 groups yield their value;
+# T4-GRP-3 contexts; T4-GRP-4 the `echo` literal rule sees through groups (the message is
+# "existing", so only class and location are checked); T4-GRP-5 malformed groups (messages pinned
+# where plan section 5.2 gives them in `code`); T4-GRP-6 calls still parse as calls; T4-GRP-N-1
+# and T4-GRP-N-2 nesting limits with generated inputs (the first `(` is at 2:12 in a function
+# body and at 1:20 in a module-level initializer).
+philios_cli_test(t4_grp_1_single FIXTURE t4_grp_1_single.phil STATUS 1 KIND empty)
+philios_cli_test(t4_grp_1_nested FIXTURE t4_grp_1_nested.phil STATUS 1 KIND empty)
+philios_cli_stdout_test(t4_grp_3_typeof_float FIXTURE t4_grp_3_typeof_float.phil
+    STATUS 0 KIND empty STDOUT_HEX 466c6f6174)
+philios_cli_test(t4_grp_3_module_round FIXTURE t4_grp_3_module_round.phil STATUS 65 KIND located
+    CLASS declaration LINE 1 COLUMN 21 MESSAGE "not allowed in a module-level initializer")
+philios_cli_test(t4_grp_4_echo_integer FIXTURE t4_grp_4_echo_integer.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 11)
+philios_cli_test(t4_grp_4_echo_null FIXTURE t4_grp_4_echo_null.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 11)
+philios_cli_test(t4_grp_4_echo_true FIXTURE t4_grp_4_echo_true.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 11)
+philios_cli_test(t4_grp_4_echo_negative_float FIXTURE t4_grp_4_echo_negative_float.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 11)
+philios_cli_stdout_test(t4_grp_4_echo_name FIXTURE t4_grp_4_echo_name.phil STATUS 0 KIND empty
+    STDOUT_HEX 6869)
+philios_cli_test(t4_grp_5_empty_return FIXTURE t4_grp_5_empty_return.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 13 MESSAGE "invalid expression")
+philios_cli_test(t4_grp_5_empty_argument FIXTURE t4_grp_5_empty_argument.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 8 MESSAGE "invalid expression")
+philios_cli_test(t4_grp_5_missing_close_line FIXTURE t4_grp_5_missing_close_line.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 16 MESSAGE "expected ) after expression")
+philios_cli_test(t4_grp_5_missing_close_eof FIXTURE t4_grp_5_missing_close_eof.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 16 MESSAGE "expected ) after expression")
+philios_cli_test(t4_grp_5_comma FIXTURE t4_grp_5_comma.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 14 MESSAGE "expected ) after expression")
+philios_cli_test(t4_grp_5_unmatched_close FIXTURE t4_grp_5_unmatched_close.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 13)
+philios_cli_test(t4_grp_5_extra_close FIXTURE t4_grp_5_extra_close.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 15)
+philios_cli_test(t4_grp_5_group_callee FIXTURE t4_grp_5_group_callee.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 15)
+philios_cli_test(t4_grp_5_group_call FIXTURE t4_grp_5_group_call.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 15)
+philios_cli_test(t4_grp_5_statement_group FIXTURE t4_grp_5_statement_group.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 5 MESSAGE "invalid statement")
+philios_cli_test(t4_grp_5_plus FIXTURE t4_grp_5_plus.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 13 MESSAGE "invalid expression")
+philios_cli_test(t4_grp_5_repeated_bang FIXTURE t4_grp_5_repeated_bang.phil
+    STATUS 65 KIND located CLASS syntax LINE 3 COLUMN 13 MESSAGE "repeated ! is not allowed")
+philios_cli_stdout_test(t4_grp_6_calls FIXTURE t4_grp_6_calls.phil STATUS 1 KIND empty
+    STDOUT_HEX 61496e7465676572466c6f6174)
+philios_cli_test(t4_grp_6_trailing_comma FIXTURE t4_grp_6_trailing_comma.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 16)
+philios_cli_test(t4_grp_n_1_function_255 MODE group_nesting NESTING 255 EXIT_VALUE 1
+    STATUS 1 KIND empty)
+philios_cli_test(t4_grp_n_1_function_256 MODE group_nesting NESTING 256 EXIT_VALUE 1
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 267 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_grp_n_1_module_256 MODE group_nesting_module NESTING 256 EXIT_VALUE 1
+    STATUS 1 KIND empty)
+philios_cli_test(t4_grp_n_1_module_257 MODE group_nesting_module NESTING 257 EXIT_VALUE 1
+    STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 276 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_grp_n_1_function_255_negative MODE group_nesting NESTING 255 EXIT_VALUE -2
+    STATUS 254 KIND empty)
+philios_cli_test(t4_grp_n_1_function_256_negative MODE group_nesting NESTING 256 EXIT_VALUE -2
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 267 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_grp_n_1_module_256_negative MODE group_nesting_module NESTING 256
+    EXIT_VALUE -2 STATUS 254 KIND empty)
+philios_cli_test(t4_grp_n_1_module_257_negative MODE group_nesting_module NESTING 257
+    EXIT_VALUE -2 STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 276 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_grp_n_2_open MODE group_open STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 267 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_grp_n_2_pairs MODE group_nesting NESTING 100000 EXIT_VALUE 1
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 267 MESSAGE "nesting exceeds parser limit")
+
+# Plan 0004 task 12 (sections 4.8.1 to 4.8.4, 4.8.6, 4.8.7, 5.2 to 5.4, 6.1; CH8, CH11, CH13,
+# CH14): `+`, `-`, `*`, `/`, and `%`. Exit statuses of T4-OP-PARSE-1 without `**`;
+# T4-OP-PARSE-2, -4, -5 syntax errors; T4-OP-TYPE-1 declaration errors; T4-OP-TYPE-2 runtime
+# operand checks, order, and stdout; T4-OP-TYPE-3 to -5; exit statuses and runtime errors of
+# T4-OP-INT-1, T4-OP-FLT-2, T4-OP-DIV-2, T4-OP-MOD-1, T4-OP-MOD-2; T4-OP-CTX-1 to -3; the
+# arithmetic parts of T4-GRP-1 to -5. `Float` and Boolean values are checked in unit tests.
+# Messages are pinned only where plan section 5 gives them in `code`; for "existing" messages
+# only the class and location are checked.
+philios_cli_test(t4_op_parse_1_precedence FIXTURE t4_op_parse_1_precedence.phil
+    STATUS 7 KIND empty)
+philios_cli_test(t4_op_parse_1_left_subtract FIXTURE t4_op_parse_1_left_subtract.phil
+    STATUS 3 KIND empty)
+philios_cli_test(t4_op_parse_1_left_remainder FIXTURE t4_op_parse_1_left_remainder.phil
+    STATUS 1 KIND empty)
+philios_cli_test(t4_op_parse_1_remainder_precedence
+    FIXTURE t4_op_parse_1_remainder_precedence.phil STATUS 3 KIND empty)
+philios_cli_test(t4_op_parse_1_divide_chain FIXTURE t4_op_parse_1_divide_chain.phil
+    STATUS 2 KIND empty)
+philios_cli_test(t4_op_parse_1_subtract_divide FIXTURE t4_op_parse_1_subtract_divide.phil
+    STATUS 18 KIND empty)
+philios_cli_test(t4_op_parse_2_pass_minus FIXTURE t4_op_parse_2_pass_minus.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 10)
+philios_cli_test(t4_op_parse_2_statement_minus_name
+    FIXTURE t4_op_parse_2_statement_minus_name.phil
+    STATUS 65 KIND located CLASS syntax LINE 3 COLUMN 5)
+philios_cli_test(t4_op_parse_4_plus_end_of_line FIXTURE t4_op_parse_4_plus_end_of_line.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 15 MESSAGE "invalid expression")
+philios_cli_test(t4_op_parse_4_plus_star FIXTURE t4_op_parse_4_plus_star.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 16 MESSAGE "invalid expression")
+philios_cli_test(t4_op_parse_4_call_argument FIXTURE t4_op_parse_4_call_argument.phil
+    STATUS 65 KIND located CLASS syntax LINE 4 COLUMN 10 MESSAGE "invalid expression")
+philios_cli_test(t4_op_parse_5_name_plus FIXTURE t4_op_parse_5_name_plus.phil
+    STATUS 65 KIND located CLASS syntax LINE 4 COLUMN 7)
+philios_cli_test(t4_op_parse_5_call_plus FIXTURE t4_op_parse_5_call_plus.phil
+    STATUS 65 KIND located CLASS syntax LINE 4 COLUMN 9)
+philios_cli_test(t4_op_parse_5_literal_plus FIXTURE t4_op_parse_5_literal_plus.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 5)
+philios_cli_test(t4_op_type_1_string FIXTURE t4_op_type_1_string.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 16 MESSAGE "operand of + must be Integer or Float")
+philios_cli_test(t4_op_type_1_null FIXTURE t4_op_type_1_null.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 16 MESSAGE "operand of + must be Integer or Float")
+philios_cli_test(t4_op_type_1_boolean FIXTURE t4_op_type_1_boolean.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 12 MESSAGE "operand of * must be Integer or Float")
+philios_cli_test(t4_op_type_1_function FIXTURE t4_op_type_1_function.phil STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 16 MESSAGE "operand of - must be Integer or Float")
+philios_cli_test(t4_op_type_1_symbol FIXTURE t4_op_type_1_symbol.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 16 MESSAGE "operand of + must be Integer or Float")
+philios_cli_test(t4_op_type_1_nullable_integer FIXTURE t4_op_type_1_nullable_integer.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 16 MESSAGE "operand of + must be Integer or Float")
+philios_cli_test(t4_op_type_1_nullable_float FIXTURE t4_op_type_1_nullable_float.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 26 MESSAGE "operand of + must be Integer or Float")
+philios_cli_test(t4_op_type_1_not FIXTURE t4_op_type_1_not.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 12 MESSAGE "operand of + must be Integer or Float")
+philios_cli_test(t4_op_type_1_divide_string FIXTURE t4_op_type_1_divide_string.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 24 MESSAGE "operand of / must be Integer or Float")
+philios_cli_test(t4_op_type_1_remainder_float FIXTURE t4_op_type_1_remainder_float.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 12 MESSAGE "operand of % must be Integer")
+philios_cli_test(t4_op_type_1_remainder_float_divisor
+    FIXTURE t4_op_type_1_remainder_float_divisor.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 16 MESSAGE "operand of % must be Integer")
+philios_cli_test(t4_op_type_1_remainder_nullable FIXTURE t4_op_type_1_remainder_nullable.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 16 MESSAGE "operand of % must be Integer")
+philios_cli_test(t4_op_type_2_object_string FIXTURE t4_op_type_2_object_string.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 3 COLUMN 12 MESSAGE "operand type does not match operator")
+philios_cli_test(t4_op_type_2_float_remainder FIXTURE t4_op_type_2_float_remainder.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 3 COLUMN 12 MESSAGE "operand type does not match operator")
+philios_cli_test(t4_op_type_2_object_integer FIXTURE t4_op_type_2_object_integer.phil
+    STATUS 2 KIND empty)
+philios_cli_test(t4_op_type_2_left_stops FIXTURE t4_op_type_2_left_stops.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 7 COLUMN 12 MESSAGE "operand type does not match operator")
+philios_cli_stdout_test(t4_op_type_2_order FIXTURE t4_op_type_2_order.phil STATUS 2 KIND empty
+    STDOUT_HEX 6768)
+philios_cli_test(t4_op_type_3_integer_sum FIXTURE t4_op_type_3_integer_sum.phil
+    STATUS 3 KIND empty)
+philios_cli_test(t4_op_type_3_float_sum FIXTURE t4_op_type_3_float_sum.phil
+    STATUS 65 KIND located CLASS declaration LINE 2 COLUMN 20 MESSAGE "type mismatch")
+philios_cli_test(t4_op_type_3_integer_divide FIXTURE t4_op_type_3_integer_divide.phil
+    STATUS 65 KIND located CLASS declaration LINE 2 COLUMN 22 MESSAGE "type mismatch")
+philios_cli_test(t4_op_type_3_integer_mixed FIXTURE t4_op_type_3_integer_mixed.phil
+    STATUS 65 KIND located CLASS declaration LINE 2 COLUMN 22 MESSAGE "type mismatch")
+philios_cli_test(t4_op_type_3_float_divide FIXTURE t4_op_type_3_float_divide.phil
+    STATUS 1 KIND empty)
+philios_cli_test(t4_op_type_3_remainder FIXTURE t4_op_type_3_remainder.phil
+    STATUS 1 KIND empty)
+philios_cli_stdout_test(t4_op_type_4_typeof FIXTURE t4_op_type_4_typeof.phil STATUS 0 KIND empty
+    STDOUT_HEX 496e7465676572466c6f6174466c6f6174496e7465676572)
+philios_cli_test(t4_op_type_5_echo_sum FIXTURE t4_op_type_5_echo_sum.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 10)
+philios_cli_test(t4_op_int_1_max_plus_one FIXTURE t4_op_int_1_max_plus_one.phil
+    STATUS 0 KIND empty)
+philios_cli_test(t4_op_int_1_min_minus_one FIXTURE t4_op_int_1_min_minus_one.phil
+    STATUS 255 KIND empty)
+philios_cli_test(t4_op_int_1_max_times_two FIXTURE t4_op_int_1_max_times_two.phil
+    STATUS 254 KIND empty)
+philios_cli_test(t4_op_int_1_three_times_minus_four
+    FIXTURE t4_op_int_1_three_times_minus_four.phil STATUS 244 KIND empty)
+philios_cli_test(t4_op_int_1_seven_minus_ten FIXTURE t4_op_int_1_seven_minus_ten.phil
+    STATUS 253 KIND empty)
+philios_cli_test(t4_op_flt_2_max_plus_max FIXTURE t4_op_flt_2_max_plus_max.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 3 COLUMN 22 MESSAGE "result is not a finite number")
+philios_cli_test(t4_op_flt_2_max_times_two FIXTURE t4_op_flt_2_max_times_two.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 3 COLUMN 22 MESSAGE "result is not a finite number")
+philios_cli_test(t4_op_flt_2_zero_minus_max_twice FIXTURE t4_op_flt_2_zero_minus_max_twice.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 3 COLUMN 26 MESSAGE "result is not a finite number")
+philios_cli_test(t4_op_flt_2_max_divide_half FIXTURE t4_op_flt_2_max_divide_half.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 3 COLUMN 22 MESSAGE "result is not a finite number")
+philios_cli_test(t4_op_div_2_integer FIXTURE t4_op_div_2_integer.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 22 MESSAGE "division by zero")
+philios_cli_test(t4_op_div_2_zero_zero FIXTURE t4_op_div_2_zero_zero.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 22 MESSAGE "division by zero")
+philios_cli_test(t4_op_div_2_float FIXTURE t4_op_div_2_float.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 24 MESSAGE "division by zero")
+philios_cli_test(t4_op_div_2_float_zero_zero FIXTURE t4_op_div_2_float_zero_zero.phil
+    STATUS 70 KIND located CLASS runtime LINE 2 COLUMN 24 MESSAGE "division by zero")
+philios_cli_test(t4_op_div_2_mixed FIXTURE t4_op_div_2_mixed.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 22 MESSAGE "division by zero")
+philios_cli_test(t4_op_div_2_rounded_zero FIXTURE t4_op_div_2_rounded_zero.phil
+    STATUS 70 KIND located CLASS runtime LINE 3 COLUMN 24 MESSAGE "division by zero")
+philios_cli_test(t4_op_mod_1_negative_dividend FIXTURE t4_op_mod_1_negative_dividend.phil
+    STATUS 255 KIND empty)
+philios_cli_test(t4_op_mod_1_negative_divisor FIXTURE t4_op_mod_1_negative_divisor.phil
+    STATUS 1 KIND empty)
+philios_cli_test(t4_op_mod_1_min_minus_one FIXTURE t4_op_mod_1_min_minus_one.phil
+    STATUS 0 KIND empty)
+philios_cli_test(t4_op_mod_2_five_zero FIXTURE t4_op_mod_2_five_zero.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 14 MESSAGE "division by zero")
+philios_cli_test(t4_op_mod_2_zero_zero FIXTURE t4_op_mod_2_zero_zero.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 14 MESSAGE "division by zero")
+philios_cli_test(t4_op_ctx_1_module_level FIXTURE t4_op_ctx_1_module_level.phil
+    STATUS 14 KIND empty)
+philios_cli_test(t4_op_ctx_1_module_division_by_zero
+    FIXTURE t4_op_ctx_1_module_division_by_zero.phil STATUS 70 KIND located
+    CLASS runtime LINE 1 COLUMN 22 MESSAGE "division by zero")
+philios_cli_test(t4_op_ctx_1_used_before_declaration
+    FIXTURE t4_op_ctx_1_used_before_declaration.phil STATUS 65 KIND located
+    CLASS declaration LINE 1 COLUMN 20 MESSAGE "used before declaration")
+philios_cli_stdout_test(t4_op_ctx_2_subtract_order FIXTURE t4_op_ctx_2_subtract_order.phil
+    STATUS 5 KIND empty STDOUT_HEX 666768)
+philios_cli_test(t4_op_ctx_3_round_divide FIXTURE t4_op_ctx_3_round_divide.phil
+    STATUS 4 KIND empty)
+philios_cli_stdout_test(t4_op_ctx_3_echo_typeof FIXTURE t4_op_ctx_3_echo_typeof.phil
+    STATUS 0 KIND empty STDOUT_HEX 496e7465676572)
+philios_cli_test(t4_op_ctx_3_return_sum FIXTURE t4_op_ctx_3_return_sum.phil
+    STATUS 42 KIND empty)
+philios_cli_test(t4_op_ctx_3_float_return FIXTURE t4_op_ctx_3_float_return.phil
+    STATUS 70 KIND located CLASS runtime LINE 2 COLUMN 5)
+philios_cli_test(t4_grp_1_sum_times FIXTURE t4_grp_1_sum_times.phil STATUS 9 KIND empty)
+philios_cli_test(t4_grp_1_times_sum FIXTURE t4_grp_1_times_sum.phil STATUS 14 KIND empty)
+philios_cli_test(t4_grp_1_right_group FIXTURE t4_grp_1_right_group.phil STATUS 9 KIND empty)
+philios_cli_test(t4_grp_1_left_group FIXTURE t4_grp_1_left_group.phil STATUS 3 KIND empty)
+philios_cli_test(t4_grp_2_group_minus FIXTURE t4_grp_2_group_minus.phil STATUS 4 KIND empty)
+philios_cli_test(t4_grp_2_group_space_minus FIXTURE t4_grp_2_group_space_minus.phil
+    STATUS 4 KIND empty)
+philios_cli_test(t4_grp_2_literal_group_minus FIXTURE t4_grp_2_literal_group_minus.phil
+    STATUS 7 KIND empty)
+philios_cli_test(t4_grp_3_call_argument FIXTURE t4_grp_3_call_argument.phil
+    STATUS 3 KIND empty)
+philios_cli_test(t4_grp_3_round_argument FIXTURE t4_grp_3_round_argument.phil
+    STATUS 4 KIND empty)
+philios_cli_test(t4_grp_3_let FIXTURE t4_grp_3_let.phil STATUS 20 KIND empty)
+philios_cli_test(t4_grp_3_assign FIXTURE t4_grp_3_assign.phil STATUS 42 KIND empty)
+philios_cli_test(t4_grp_3_module FIXTURE t4_grp_3_module.phil STATUS 20 KIND empty)
+philios_cli_test(t4_grp_4_string_sum FIXTURE t4_grp_4_string_sum.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 22 MESSAGE "type mismatch")
+philios_cli_test(t4_grp_4_string_times FIXTURE t4_grp_4_string_times.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 13 MESSAGE "operand of * must be Integer or Float")
+philios_cli_test(t4_grp_5_plus_empty FIXTURE t4_grp_5_plus_empty.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 17 MESSAGE "invalid expression")
+philios_cli_test(t4_grp_5_sum_missing_close_line FIXTURE t4_grp_5_sum_missing_close_line.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 18 MESSAGE "expected ) after expression")
+philios_cli_test(t4_grp_5_sum_missing_close_eof FIXTURE t4_grp_5_sum_missing_close_eof.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 18 MESSAGE "expected ) after expression")
+philios_cli_test(t4_grp_5_statement_sum FIXTURE t4_grp_5_statement_sum.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 5 MESSAGE "invalid statement")
+
+# Plan 0004 task 12 (sections 4.8.7, 4.8.8, 5.2, 6.1): T4-OP-N-1 to -4, T4-GRP-N-1 (alternating
+# levels), and T4-GRP-N-3 with generated inputs (tests/cli/run_case.cmake). In a function body
+# a chain of 255 operators is accepted and the 256th fails at 2:1034; a module-level initializer
+# accepts 256 and fails at the 257th (1:1046). T4-OP-N-3 and T4-OP-N-4 reject only through the
+# tree-height rule; their accepted forms return the chain length.
+philios_cli_test(t4_op_n_1_plus_255 MODE chain_plus NESTING 255 STATUS 0 KIND empty)
+philios_cli_test(t4_op_n_1_plus_256 MODE chain_plus NESTING 256 STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 1034 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_op_n_1_star_255 MODE chain_star NESTING 255 STATUS 1 KIND empty)
+philios_cli_test(t4_op_n_1_star_256 MODE chain_star NESTING 256 STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 1034 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_op_n_1_minus_255 MODE chain_minus NESTING 255 STATUS 2 KIND empty)
+philios_cli_test(t4_op_n_1_minus_256 MODE chain_minus NESTING 256 STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 1034 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_op_n_1_plus_module_256 MODE chain_plus_module NESTING 256
+    STATUS 1 KIND empty)
+philios_cli_test(t4_op_n_1_plus_module_257 MODE chain_plus_module NESTING 257
+    STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 1046 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_op_n_1_star_module_256 MODE chain_star_module NESTING 256
+    STATUS 1 KIND empty)
+philios_cli_test(t4_op_n_1_star_module_257 MODE chain_star_module NESTING 257
+    STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 1046 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_op_n_1_minus_module_256 MODE chain_minus_module NESTING 256
+    STATUS 1 KIND empty)
+philios_cli_test(t4_op_n_1_minus_module_257 MODE chain_minus_module NESTING 257
+    STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 1046 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_op_n_2_plus_100000 MODE chain_plus NESTING 100000 STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 1034 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_op_n_3_calls_55 MODE deep_left_calls NESTING 55 STATUS 55 KIND empty)
+philios_cli_test(t4_op_n_3_calls_56 MODE deep_left_calls NESTING 56 STATUS 65 KIND located
+    CLASS syntax LINE 5 COLUMN 834 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_op_n_3_star_55 MODE deep_left_star NESTING 55 STATUS 56 KIND empty)
+philios_cli_test(t4_op_n_3_star_56 MODE deep_left_star NESTING 56 STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 1034 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_op_n_4_deepest MODE nested_chains DEPTH 3 NESTING 52 STATUS 252 KIND empty)
+philios_cli_test(t4_op_n_4_outer_call MODE nested_chains DEPTH 3 NESTING 53
+    STATUS 65 KIND located
+    CLASS syntax LINE 5 COLUMN 13 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_op_n_4_three_levels MODE nested_chains DEPTH 3 NESTING 100
+    STATUS 65 KIND located
+    CLASS syntax LINE 5 COLUMN 1034 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_op_n_4_ten_levels MODE nested_chains DEPTH 10 NESTING 100
+    STATUS 65 KIND located
+    CLASS syntax LINE 5 COLUMN 1048 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_grp_n_1_alternating_127 MODE group_alternating NESTING 127
+    STATUS 128 KIND empty)
+philios_cli_test(t4_grp_n_1_alternating_128 MODE group_alternating NESTING 128
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 650 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_grp_n_3_inside MODE group_deep_calls NESTING 54 STATUS 54 KIND empty)
+philios_cli_test(t4_grp_n_3_double MODE group_deep_calls_double NESTING 54
+    STATUS 65 KIND located
+    CLASS syntax LINE 5 COLUMN 12 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_grp_n_3_after_54 MODE group_deep_calls_after NESTING 54
+    STATUS 54 KIND empty)
+philios_cli_test(t4_grp_n_3_after_55 MODE group_deep_calls_after NESTING 55
+    STATUS 65 KIND located
+    CLASS syntax LINE 5 COLUMN 832 MESSAGE "nesting exceeds parser limit")
+
+# Plan 0004 task 14 (sections 4.8.1 to 4.8.3, 4.8.5 to 4.8.8, 5.2 to 5.4, 6.1; CH8): `**`.
+# Exit statuses of T4-OP-PARSE-1 with `**`; T4-OP-PARSE-3 (negative literal base); the `**`
+# cases of T4-OP-PARSE-4; the `**` parts of T4-OP-TYPE-3 and -4; exit statuses and runtime
+# errors of T4-OP-POW-1, -3, -5; T4-OP-CTX-2 (`fgh`); module-level `**`; the `**` parts of
+# T4-GRP-1 and T4-GRP-4. `Float` values are checked in unit tests. The DQ-18 message contains a
+# `;`, which a CMake list would split, so each CLI case writes it as `\;` and pins the whole
+# text.
+philios_cli_test(t4_op_parse_1_times_power FIXTURE t4_op_parse_1_times_power.phil
+    STATUS 18 KIND empty)
+philios_cli_test(t4_op_parse_1_power_right FIXTURE t4_op_parse_1_power_right.phil
+    STATUS 2 KIND empty)
+philios_cli_test(t4_op_parse_1_power_chain FIXTURE t4_op_parse_1_power_chain.phil
+    STATUS 12 KIND empty)
+philios_cli_test(t4_op_parse_1_not_power FIXTURE t4_op_parse_1_not_power.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 13 MESSAGE "operand of ! must be Boolean")
+philios_cli_test(t4_op_parse_3_negative_base FIXTURE t4_op_parse_3_negative_base.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12
+    MESSAGE "negative literal cannot be the base of **\; use parentheses, as in (-2) ** 2")
+philios_cli_test(t4_op_parse_3_negative_float_base
+    FIXTURE t4_op_parse_3_negative_float_base.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12
+    MESSAGE "negative literal cannot be the base of **\; use parentheses, as in (-2) ** 2")
+philios_cli_test(t4_op_parse_3_exponent_base FIXTURE t4_op_parse_3_exponent_base.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 17
+    MESSAGE "negative literal cannot be the base of **\; use parentheses, as in (-2) ** 2")
+philios_cli_test(t4_op_parse_3_grouped_base FIXTURE t4_op_parse_3_grouped_base.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 13
+    MESSAGE "negative literal cannot be the base of **\; use parentheses, as in (-2) ** 2")
+philios_cli_test(t4_op_parse_3_zero_minus_power FIXTURE t4_op_parse_3_zero_minus_power.phil
+    STATUS 252 KIND empty)
+philios_cli_test(t4_op_parse_3_name_base FIXTURE t4_op_parse_3_name_base.phil
+    STATUS 4 KIND empty)
+philios_cli_test(t4_op_parse_4_power_power FIXTURE t4_op_parse_4_power_power.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 17 MESSAGE "invalid expression")
+philios_cli_test(t4_op_parse_4_power_not FIXTURE t4_op_parse_4_power_not.phil
+    STATUS 65 KIND located CLASS syntax LINE 3 COLUMN 17 MESSAGE "invalid expression")
+philios_cli_test(t4_op_parse_4_power_end_of_line FIXTURE t4_op_parse_4_power_end_of_line.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 16 MESSAGE "invalid expression")
+philios_cli_test(t4_op_type_3_power_integer FIXTURE t4_op_type_3_power_integer.phil
+    STATUS 8 KIND empty)
+philios_cli_test(t4_op_type_3_power_negative_integer
+    FIXTURE t4_op_type_3_power_negative_integer.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 22)
+philios_cli_test(t4_op_type_3_power_string FIXTURE t4_op_type_3_power_string.phil
+    STATUS 65 KIND located CLASS declaration LINE 2 COLUMN 21 MESSAGE "type mismatch")
+philios_cli_test(t4_op_type_3_power_object FIXTURE t4_op_type_3_power_object.phil
+    STATUS 8 KIND empty)
+philios_cli_stdout_test(t4_op_type_4_power_typeof FIXTURE t4_op_type_4_power_typeof.phil
+    STATUS 0 KIND empty STDOUT_HEX 496e7465676572466c6f6174466c6f6174)
+philios_cli_test(t4_op_pow_1_zero_zero FIXTURE t4_op_pow_1_zero_zero.phil STATUS 1 KIND empty)
+philios_cli_test(t4_op_pow_1_three_squared FIXTURE t4_op_pow_1_three_squared.phil
+    STATUS 9 KIND empty)
+philios_cli_test(t4_op_pow_1_two_pow_63 FIXTURE t4_op_pow_1_two_pow_63.phil
+    STATUS 5 KIND empty)
+philios_cli_test(t4_op_pow_1_two_pow_64 FIXTURE t4_op_pow_1_two_pow_64.phil
+    STATUS 7 KIND empty)
+philios_cli_test(t4_op_pow_1_negative_cube FIXTURE t4_op_pow_1_negative_cube.phil
+    STATUS 248 KIND empty)
+philios_cli_test(t4_op_pow_1_minus_one_max FIXTURE t4_op_pow_1_minus_one_max.phil
+    STATUS 255 KIND empty)
+philios_cli_test(t4_op_pow_1_one_max FIXTURE t4_op_pow_1_one_max.phil STATUS 1 KIND empty)
+philios_cli_test(t4_op_pow_3_zero_negative FIXTURE t4_op_pow_3_zero_negative.phil
+    STATUS 70 KIND located CLASS runtime LINE 2 COLUMN 22 MESSAGE "division by zero")
+philios_cli_test(t4_op_pow_3_zero_min FIXTURE t4_op_pow_3_zero_min.phil
+    STATUS 70 KIND located CLASS runtime LINE 2 COLUMN 22 MESSAGE "division by zero")
+philios_cli_test(t4_op_pow_3_float_zero_negative FIXTURE t4_op_pow_3_float_zero_negative.phil
+    STATUS 70 KIND located CLASS runtime LINE 2 COLUMN 24 MESSAGE "division by zero")
+philios_cli_test(t4_op_pow_3_zero_negative_float FIXTURE t4_op_pow_3_zero_negative_float.phil
+    STATUS 70 KIND located CLASS runtime LINE 2 COLUMN 22 MESSAGE "division by zero")
+philios_cli_test(t4_op_pow_5_negative_half FIXTURE t4_op_pow_5_negative_half.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 3 COLUMN 22 MESSAGE "result is not a finite number")
+philios_cli_test(t4_op_pow_5_ten_309 FIXTURE t4_op_pow_5_ten_309.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 25 MESSAGE "result is not a finite number")
+philios_cli_test(t4_op_pow_5_max_squared FIXTURE t4_op_pow_5_max_squared.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 3 COLUMN 22 MESSAGE "result is not a finite number")
+philios_cli_stdout_test(t4_op_ctx_2_power_order FIXTURE t4_op_ctx_2_power_order.phil
+    STATUS 2 KIND empty STDOUT_HEX 666768)
+philios_cli_test(t4_op_ctx_1_module_power FIXTURE t4_op_ctx_1_module_power.phil
+    STATUS 24 KIND empty)
+philios_cli_test(t4_grp_1_negative_base_square FIXTURE t4_grp_1_negative_base_square.phil
+    STATUS 4 KIND empty)
+philios_cli_test(t4_grp_1_negative_base_cube FIXTURE t4_grp_1_negative_base_cube.phil
+    STATUS 248 KIND empty)
+philios_cli_test(t4_grp_1_power_group FIXTURE t4_grp_1_power_group.phil STATUS 64 KIND empty)
+philios_cli_test(t4_grp_1_zero_minus_power FIXTURE t4_grp_1_zero_minus_power.phil
+    STATUS 252 KIND empty)
+philios_cli_test(t4_grp_1_name_half_power FIXTURE t4_grp_1_name_half_power.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 3 COLUMN 24 MESSAGE "result is not a finite number")
+philios_cli_test(t4_grp_1_literal_half_power FIXTURE t4_grp_1_literal_half_power.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 27 MESSAGE "result is not a finite number")
+philios_cli_test(t4_grp_4_not_exponent FIXTURE t4_grp_4_not_exponent.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 18 MESSAGE "operand of ** must be Integer or Float")
+
+# Plan 0004 task 14 (sections 4.8.1, 4.8.7, 5.2, 6.1): T4-OP-N-1 and T4-OP-N-2 for `**` with
+# generated inputs (tests/cli/run_case.cmake). The right-nested chain `2 ** 1 ** ... ** 1`
+# evaluates to 2. In a function body 255 `**` are accepted and the 256th fails at 2:1289; a
+# module-level initializer accepts 256 and fails at the 257th (1:1302).
+philios_cli_test(t4_op_n_1_power_255 MODE chain_power NESTING 255 STATUS 2 KIND empty)
+philios_cli_test(t4_op_n_1_power_256 MODE chain_power NESTING 256 STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 1289 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_op_n_1_power_module_256 MODE chain_power_module NESTING 256
+    STATUS 2 KIND empty)
+philios_cli_test(t4_op_n_1_power_module_257 MODE chain_power_module NESTING 257
+    STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 1302 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_op_n_2_power_100000 MODE chain_power NESTING 100000 STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 1289 MESSAGE "nesting exceeds parser limit")
+
+# Plan 0004 task 15 (sections 4.8.1, 4.8.2, 4.8.6, 4.8.7, 4.8.9, 5.2 to 5.4, 6.1; CH16): unary
+# minus. Exit statuses of T4-NEG-1, -5, -6, -7, -8, -9, and -10; the declaration errors of
+# T4-NEG-4; the runtime errors, `typeof` output, and `-g()` stdout of T4-NEG-5; module-level
+# unary minus (T4-NEG-6); the lexical errors of T4-NEG-7; the syntax errors of T4-NEG-8 (DQ-19),
+# T4-NEG-10 (DQ-21), and T4-NEG-11 (missing operand); `return - +1` (T4-OP-PARSE-2); and
+# `let d: Float = - 4.0` (T4-FLT-LEX-2). `Float` values are checked in unit tests. The DQ-11,
+# DQ-19, and DQ-21 messages contain a `;`, which each case writes as `\;`.
+philios_cli_test(t4_neg_1_name FIXTURE t4_neg_1_name.phil STATUS 251 KIND empty)
+philios_cli_test(t4_neg_1_zero_minus_negated FIXTURE t4_neg_1_zero_minus_negated.phil
+    STATUS 5 KIND empty)
+philios_cli_test(t4_neg_1_negated_power FIXTURE t4_neg_1_negated_power.phil
+    STATUS 252 KIND empty)
+philios_cli_test(t4_neg_1_negated_group_times FIXTURE t4_neg_1_negated_group_times.phil
+    STATUS 247 KIND empty)
+philios_cli_test(t4_neg_1_double FIXTURE t4_neg_1_double.phil STATUS 5 KIND empty)
+philios_cli_test(t4_neg_1_triple FIXTURE t4_neg_1_triple.phil STATUS 251 KIND empty)
+philios_cli_test(t4_neg_1_negated_negative_literal
+    FIXTURE t4_neg_1_negated_negative_literal.phil STATUS 5 KIND empty)
+philios_cli_test(t4_neg_1_negated_zero FIXTURE t4_neg_1_negated_zero.phil STATUS 0 KIND empty)
+philios_cli_test(t4_neg_1_plus_negated FIXTURE t4_neg_1_plus_negated.phil STATUS 5 KIND empty)
+philios_cli_test(t4_neg_1_negated_times FIXTURE t4_neg_1_negated_times.phil
+    STATUS 241 KIND empty)
+philios_cli_test(t4_neg_1_negated_plus FIXTURE t4_neg_1_negated_plus.phil STATUS 254 KIND empty)
+philios_cli_test(t4_neg_1_negated_call FIXTURE t4_neg_1_negated_call.phil STATUS 255 KIND empty)
+philios_cli_test(t4_neg_1_negated_round FIXTURE t4_neg_1_negated_round.phil
+    STATUS 254 KIND empty)
+philios_cli_test(t4_neg_4_string FIXTURE t4_neg_4_string.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 13 MESSAGE "operand of unary - must be Integer or Float")
+philios_cli_test(t4_neg_4_string_spaced FIXTURE t4_neg_4_string_spaced.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 14 MESSAGE "operand of unary - must be Integer or Float")
+philios_cli_test(t4_neg_4_null FIXTURE t4_neg_4_null.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 13 MESSAGE "operand of unary - must be Integer or Float")
+philios_cli_test(t4_neg_4_true FIXTURE t4_neg_4_true.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 13 MESSAGE "operand of unary - must be Integer or Float")
+philios_cli_test(t4_neg_4_equality FIXTURE t4_neg_4_equality.phil STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 14 MESSAGE "operand of unary - must be Integer or Float")
+philios_cli_test(t4_neg_4_function FIXTURE t4_neg_4_function.phil STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 13 MESSAGE "operand of unary - must be Integer or Float")
+philios_cli_test(t4_neg_4_symbol FIXTURE t4_neg_4_symbol.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 13 MESSAGE "operand of unary - must be Integer or Float")
+philios_cli_test(t4_neg_4_nullable_integer FIXTURE t4_neg_4_nullable_integer.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 13 MESSAGE "operand of unary - must be Integer or Float")
+philios_cli_test(t4_neg_4_nullable_float FIXTURE t4_neg_4_nullable_float.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 13 MESSAGE "operand of unary - must be Integer or Float")
+philios_cli_test(t4_neg_4_typeof FIXTURE t4_neg_4_typeof.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 13 MESSAGE "operand of unary - must be Integer or Float")
+philios_cli_test(t4_neg_4_not FIXTURE t4_neg_4_not.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 13 MESSAGE "operand of unary - must be Integer or Float")
+philios_cli_test(t4_neg_4_not_negated FIXTURE t4_neg_4_not_negated.phil STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 23 MESSAGE "operand of ! must be Boolean")
+philios_cli_test(t4_neg_4_repeated_bang FIXTURE t4_neg_4_repeated_bang.phil
+    STATUS 65 KIND located CLASS syntax LINE 3 COLUMN 14 MESSAGE "repeated ! is not allowed")
+philios_cli_test(t4_neg_5_object_string FIXTURE t4_neg_5_object_string.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 3 COLUMN 13 MESSAGE "operand type does not match operator")
+philios_cli_test(t4_neg_5_object_integer FIXTURE t4_neg_5_object_integer.phil
+    STATUS 254 KIND empty)
+philios_cli_stdout_test(t4_neg_5_typeof FIXTURE t4_neg_5_typeof.phil
+    STATUS 0 KIND empty STDOUT_HEX 496e7465676572466c6f6174)
+philios_cli_test(t4_neg_5_float_from_integer FIXTURE t4_neg_5_float_from_integer.phil
+    STATUS 65 KIND located CLASS declaration LINE 3 COLUMN 20 MESSAGE "type mismatch")
+philios_cli_test(t4_neg_5_integer_from_integer FIXTURE t4_neg_5_integer_from_integer.phil
+    STATUS 251 KIND empty)
+philios_cli_test(t4_neg_5_float_from_float FIXTURE t4_neg_5_float_from_float.phil
+    STATUS 0 KIND empty)
+philios_cli_test(t4_neg_5_integer_from_power FIXTURE t4_neg_5_integer_from_power.phil
+    STATUS 248 KIND empty)
+philios_cli_test(t4_neg_5_integer_from_negative_power
+    FIXTURE t4_neg_5_integer_from_negative_power.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 22)
+philios_cli_test(t4_neg_5_echo_name FIXTURE t4_neg_5_echo_name.phil STATUS 70 KIND located
+    CLASS runtime LINE 3 COLUMN 10)
+philios_cli_test(t4_neg_5_echo_group FIXTURE t4_neg_5_echo_group.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 10)
+philios_cli_test(t4_neg_5_echo_spaced FIXTURE t4_neg_5_echo_spaced.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 10)
+philios_cli_test(t4_neg_5_echo_literal FIXTURE t4_neg_5_echo_literal.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 10)
+philios_cli_stdout_test(t4_neg_5_negated_call_order FIXTURE t4_neg_5_negated_call_order.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 5 COLUMN 13 MESSAGE "operand type does not match operator"
+    STDOUT_HEX 67)
+philios_cli_test(t4_neg_6_module FIXTURE t4_neg_6_module.phil STATUS 5 KIND empty)
+philios_cli_test(t4_neg_6_module_group FIXTURE t4_neg_6_module_group.phil STATUS 251 KIND empty)
+philios_cli_test(t4_neg_6_module_round FIXTURE t4_neg_6_module_round.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 1 COLUMN 21 MESSAGE "not allowed in a module-level initializer")
+philios_cli_test(t4_neg_7_int64_min FIXTURE t4_neg_7_int64_min.phil STATUS 0 KIND empty)
+philios_cli_test(t4_neg_7_negated_int64_min FIXTURE t4_neg_7_negated_int64_min.phil
+    STATUS 0 KIND empty)
+philios_cli_test(t4_neg_7_negated_group_out_of_range
+    FIXTURE t4_neg_7_negated_group_out_of_range.phil STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 14 MESSAGE "integer literal out of range")
+philios_cli_test(t4_neg_7_spaced_out_of_range FIXTURE t4_neg_7_spaced_out_of_range.phil
+    STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 14 MESSAGE "integer literal out of range")
+philios_cli_test(t4_neg_7_comment_out_of_range FIXTURE t4_neg_7_comment_out_of_range.phil
+    STATUS 65 KIND located
+    CLASS lexical LINE 2 COLUMN 18 MESSAGE "integer literal out of range")
+philios_cli_test(t4_neg_8_name FIXTURE t4_neg_8_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 12
+    MESSAGE "unary minus cannot be applied to the base of **\; use parentheses, as in -(x ** 2) or (-x) ** 2")
+philios_cli_test(t4_neg_8_spaced_literal FIXTURE t4_neg_8_spaced_literal.phil
+    STATUS 65 KIND located CLASS syntax LINE 3 COLUMN 12
+    MESSAGE "unary minus cannot be applied to the base of **\; use parentheses, as in -(x ** 2) or (-x) ** 2")
+philios_cli_test(t4_neg_8_call FIXTURE t4_neg_8_call.phil STATUS 65 KIND located
+    CLASS syntax LINE 4 COLUMN 12
+    MESSAGE "unary minus cannot be applied to the base of **\; use parentheses, as in -(x ** 2) or (-x) ** 2")
+philios_cli_test(t4_neg_8_group FIXTURE t4_neg_8_group.phil STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 12
+    MESSAGE "unary minus cannot be applied to the base of **\; use parentheses, as in -(x ** 2) or (-x) ** 2")
+philios_cli_test(t4_neg_8_comment FIXTURE t4_neg_8_comment.phil STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 12
+    MESSAGE "unary minus cannot be applied to the base of **\; use parentheses, as in -(x ** 2) or (-x) ** 2")
+philios_cli_test(t4_neg_8_times FIXTURE t4_neg_8_times.phil STATUS 65 KIND located
+    CLASS syntax LINE 4 COLUMN 16
+    MESSAGE "unary minus cannot be applied to the base of **\; use parentheses, as in -(x ** 2) or (-x) ** 2")
+philios_cli_test(t4_neg_8_minus_spaced_minus FIXTURE t4_neg_8_minus_spaced_minus.phil
+    STATUS 65 KIND located CLASS syntax LINE 3 COLUMN 16
+    MESSAGE "unary minus cannot be applied to the base of **\; use parentheses, as in -(x ** 2) or (-x) ** 2")
+philios_cli_test(t4_neg_8_not FIXTURE t4_neg_8_not.phil STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 13
+    MESSAGE "unary minus cannot be applied to the base of **\; use parentheses, as in -(x ** 2) or (-x) ** 2")
+philios_cli_test(t4_neg_8_exponent FIXTURE t4_neg_8_exponent.phil STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 17
+    MESSAGE "unary minus cannot be applied to the base of **\; use parentheses, as in -(x ** 2) or (-x) ** 2")
+philios_cli_test(t4_neg_8_double FIXTURE t4_neg_8_double.phil STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 14
+    MESSAGE "unary minus cannot be applied to the base of **\; use parentheses, as in -(x ** 2) or (-x) ** 2")
+philios_cli_test(t4_neg_8_negative_literal FIXTURE t4_neg_8_negative_literal.phil
+    STATUS 65 KIND located CLASS syntax LINE 3 COLUMN 14
+    MESSAGE "negative literal cannot be the base of **\; use parentheses, as in (-2) ** 2")
+philios_cli_test(t4_neg_8_negated_power_group FIXTURE t4_neg_8_negated_power_group.phil
+    STATUS 247 KIND empty)
+philios_cli_test(t4_neg_8_negated_base_group FIXTURE t4_neg_8_negated_base_group.phil
+    STATUS 9 KIND empty)
+philios_cli_test(t4_neg_9_spaced_negative_literal FIXTURE t4_neg_9_spaced_negative_literal.phil
+    STATUS 1 KIND empty)
+philios_cli_test(t4_neg_9_spaced_zero FIXTURE t4_neg_9_spaced_zero.phil STATUS 0 KIND empty)
+philios_cli_test(t4_neg_9_spaced_float_zero FIXTURE t4_neg_9_spaced_float_zero.phil
+    STATUS 0 KIND empty)
+philios_cli_test(t4_neg_9_forms FIXTURE t4_neg_9_forms.phil STATUS 253 KIND empty)
+philios_cli_test(t4_neg_9_module_float FIXTURE t4_neg_9_module_float.phil STATUS 0 KIND empty)
+philios_cli_test(t4_flt_lex_2_spaced_minus FIXTURE t4_flt_lex_2_spaced_minus.phil
+    STATUS 0 KIND empty)
+philios_cli_test(t4_neg_10_name FIXTURE t4_neg_10_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12
+    MESSAGE "-- is not an operator\; put a space between the two - signs")
+philios_cli_test(t4_neg_10_literal FIXTURE t4_neg_10_literal.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12
+    MESSAGE "-- is not an operator\; put a space between the two - signs")
+philios_cli_test(t4_neg_10_triple FIXTURE t4_neg_10_triple.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12
+    MESSAGE "-- is not an operator\; put a space between the two - signs")
+philios_cli_test(t4_neg_10_subtract FIXTURE t4_neg_10_subtract.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 13
+    MESSAGE "-- is not an operator\; put a space between the two - signs")
+philios_cli_test(t4_neg_10_zero_name FIXTURE t4_neg_10_zero_name.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 13
+    MESSAGE "-- is not an operator\; put a space between the two - signs")
+philios_cli_test(t4_neg_10_subtract_triple FIXTURE t4_neg_10_subtract_triple.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 13
+    MESSAGE "-- is not an operator\; put a space between the two - signs")
+philios_cli_test(t4_neg_10_postfix FIXTURE t4_neg_10_postfix.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 13
+    MESSAGE "-- is not an operator\; put a space between the two - signs")
+philios_cli_test(t4_neg_10_pass FIXTURE t4_neg_10_pass.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 10
+    MESSAGE "-- is not an operator\; put a space between the two - signs")
+philios_cli_test(t4_neg_10_statement FIXTURE t4_neg_10_statement.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 5
+    MESSAGE "-- is not an operator\; put a space between the two - signs")
+philios_cli_test(t4_neg_10_let FIXTURE t4_neg_10_let.phil STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 23
+    MESSAGE "-- is not an operator\; put a space between the two - signs")
+philios_cli_test(t4_neg_10_call_argument FIXTURE t4_neg_10_call_argument.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 15
+    MESSAGE "-- is not an operator\; put a space between the two - signs")
+philios_cli_test(t4_neg_10_expression_statement FIXTURE t4_neg_10_expression_statement.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 12
+    MESSAGE "-- is not an operator\; put a space between the two - signs")
+philios_cli_test(t4_neg_10_module_item FIXTURE t4_neg_10_module_item.phil
+    STATUS 65 KIND located CLASS syntax LINE 1 COLUMN 1
+    MESSAGE "-- is not an operator\; put a space between the two - signs")
+philios_cli_test(t4_neg_10_spaced_subtract FIXTURE t4_neg_10_spaced_subtract.phil
+    STATUS 6 KIND empty)
+philios_cli_test(t4_neg_10_spaced_forms FIXTURE t4_neg_10_spaced_forms.phil
+    STATUS 5 KIND empty)
+philios_cli_test(t4_neg_11_end_of_file FIXTURE t4_neg_11_end_of_file.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 13 MESSAGE "invalid expression")
+philios_cli_test(t4_neg_11_call_argument FIXTURE t4_neg_11_call_argument.phil
+    STATUS 65 KIND located CLASS syntax LINE 4 COLUMN 15 MESSAGE "invalid expression")
+philios_cli_test(t4_neg_11_assign FIXTURE t4_neg_11_assign.phil
+    STATUS 65 KIND located CLASS syntax LINE 3 COLUMN 10 MESSAGE "invalid expression")
+philios_cli_test(t4_neg_11_exponent FIXTURE t4_neg_11_exponent.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 18 MESSAGE "invalid expression")
+philios_cli_test(t4_op_parse_2_minus_plus FIXTURE t4_op_parse_2_minus_plus.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 14 MESSAGE "invalid expression")
+
+# Plan 0004 task 15 (sections 4.8.2, 4.8.7, 4.8.9, 5.2, 6.1): T4-NEG-10 (100,000 adjacent `-`),
+# T4-NEG-N-1, T4-NEG-N-2, and T4-NEG-N-3 with generated inputs (tests/cli/run_case.cmake). In a
+# function body 255 space-separated `-` before `x` (holding 5) are accepted and the 256th fails
+# at 3:522; a module-level initializer accepts 256 and fails at the 257th (1:532). A unary minus
+# over 200 nested calls takes 54 ` + 1` (exit 54); the 55th `+` fails at 5:831.
+philios_cli_test(t4_neg_10_unspaced_100000 MODE minus_run STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 12
+    MESSAGE "-- is not an operator\; put a space between the two - signs")
+philios_cli_test(t4_neg_n_1_function_255 MODE negate_chain NESTING 255 STATUS 251 KIND empty)
+philios_cli_test(t4_neg_n_1_function_256 MODE negate_chain NESTING 256 STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 522 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_neg_n_1_module_256 MODE negate_chain_module NESTING 256
+    STATUS 5 KIND empty)
+philios_cli_test(t4_neg_n_1_module_257 MODE negate_chain_module NESTING 257
+    STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 532 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_neg_n_2_100000 MODE negate_chain NESTING 100000 STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 522 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t4_neg_n_3_calls_54 MODE negate_deep_calls NESTING 54 STATUS 54 KIND empty)
+philios_cli_test(t4_neg_n_3_calls_55 MODE negate_deep_calls NESTING 55 STATUS 65 KIND located
+    CLASS syntax LINE 5 COLUMN 831 MESSAGE "nesting exceeds parser limit")
+
+# Plan 0004 task 17 (sections 4.7.1, 4.7.3, 4.9, 5.2 to 5.4; CH5, CH6, DQ-5, DQ-6, DQ-12):
+# `floor` and `ceil` from the AST through evaluation. Results are observed through the exit
+# status (the result modulo 256).
+# T4-FC-1: floor(2.7) 2, floor(-2.1) -3 (253), floor(-0.5) -1 (255), floor(0.0) 0, floor(2.0) 2,
+# ceil(2.1) 3, ceil(-2.7) -2 (254), ceil(-0.5) 0, ceil(2.0) 2, ceil(0.49999999999999994) 1,
+# floor(10 / 3) 3.
+# T4-FC-2: floor(9223372036854774784.0) is 9223372036854774784 (minus 9223372036854774783 is 1);
+# floor and ceil of -9223372036854775808.0 are INT64_MIN (minus -9223372036854775807 is -1,
+# exit 255); ceil(9223372036854775807.0) (value 2^63), floor(-9223372036854777856.0), and
+# floor(DBL_MAX) are IntegerRange at the keyword (2:12), exit 70.
+# T4-FC-3: a non-Float argument is the runtime ArgumentType error at the argument; wrong arity
+# is a syntax error at the keyword (2:12); either word as a name or not followed by `(` is a
+# syntax error at the word; `ciel` is an ordinary name, and `ciel(1.5)` with no function `ciel`
+# is `undefined identifier` at 2:12; a module-level initializer is not allowed (1:20); the
+# static type is Integer (`type mismatch` at 2:20 for a Float target; `typeof` writes
+# `Integer`).
+philios_cli_test(t4_fc_1_floor_positive FIXTURE t4_fc_1_floor_positive.phil
+    STATUS 2 KIND empty)
+philios_cli_test(t4_fc_1_floor_negative FIXTURE t4_fc_1_floor_negative.phil
+    STATUS 253 KIND empty)
+philios_cli_test(t4_fc_1_floor_negative_half FIXTURE t4_fc_1_floor_negative_half.phil
+    STATUS 255 KIND empty)
+philios_cli_test(t4_fc_1_floor_zero FIXTURE t4_fc_1_floor_zero.phil STATUS 0 KIND empty)
+philios_cli_test(t4_fc_1_floor_whole FIXTURE t4_fc_1_floor_whole.phil STATUS 2 KIND empty)
+philios_cli_test(t4_fc_1_ceil_positive FIXTURE t4_fc_1_ceil_positive.phil STATUS 3 KIND empty)
+philios_cli_test(t4_fc_1_ceil_negative FIXTURE t4_fc_1_ceil_negative.phil
+    STATUS 254 KIND empty)
+philios_cli_test(t4_fc_1_ceil_negative_half FIXTURE t4_fc_1_ceil_negative_half.phil
+    STATUS 0 KIND empty)
+philios_cli_test(t4_fc_1_ceil_whole FIXTURE t4_fc_1_ceil_whole.phil STATUS 2 KIND empty)
+philios_cli_test(t4_fc_1_ceil_below_half FIXTURE t4_fc_1_ceil_below_half.phil
+    STATUS 1 KIND empty)
+philios_cli_test(t4_fc_1_floor_division FIXTURE t4_fc_1_floor_division.phil
+    STATUS 3 KIND empty)
+philios_cli_test(t4_fc_2_floor_largest_below_2_pow_63
+    FIXTURE t4_fc_2_floor_largest_below_2_pow_63.phil STATUS 1 KIND empty)
+philios_cli_test(t4_fc_2_floor_int64_min FIXTURE t4_fc_2_floor_int64_min.phil
+    STATUS 255 KIND empty)
+philios_cli_test(t4_fc_2_ceil_int64_min FIXTURE t4_fc_2_ceil_int64_min.phil
+    STATUS 255 KIND empty)
+philios_cli_test(t4_fc_2_ceil_two_pow_63 FIXTURE t4_fc_2_ceil_two_pow_63.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 12 MESSAGE "result out of Integer range")
+philios_cli_test(t4_fc_2_floor_below_int64_min FIXTURE t4_fc_2_floor_below_int64_min.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 12 MESSAGE "result out of Integer range")
+philios_cli_test(t4_fc_2_floor_dbl_max FIXTURE t4_fc_2_floor_dbl_max.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 12 MESSAGE "result out of Integer range")
+philios_cli_test(t4_fc_3_floor_integer FIXTURE t4_fc_3_floor_integer.phil
+    STATUS 70 KIND located CLASS runtime LINE 2 COLUMN 18)
+philios_cli_test(t4_fc_3_floor_null FIXTURE t4_fc_3_floor_null.phil
+    STATUS 70 KIND located CLASS runtime LINE 2 COLUMN 18)
+philios_cli_test(t4_fc_3_ceil_string FIXTURE t4_fc_3_ceil_string.phil
+    STATUS 70 KIND located CLASS runtime LINE 2 COLUMN 17)
+philios_cli_test(t4_fc_3_floor_none FIXTURE t4_fc_3_floor_none.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12 MESSAGE "pseudo-call requires exactly one argument")
+philios_cli_test(t4_fc_3_floor_two FIXTURE t4_fc_3_floor_two.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12 MESSAGE "pseudo-call requires exactly one argument")
+philios_cli_test(t4_fc_3_ceil_none FIXTURE t4_fc_3_ceil_none.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12 MESSAGE "pseudo-call requires exactly one argument")
+philios_cli_test(t4_fc_3_floor_let_name FIXTURE t4_fc_3_floor_let_name.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 9)
+philios_cli_test(t4_fc_3_ceil_let_name FIXTURE t4_fc_3_ceil_let_name.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 9)
+philios_cli_test(t4_fc_3_floor_parameter_name FIXTURE t4_fc_3_floor_parameter_name.phil
+    STATUS 65 KIND located CLASS syntax LINE 1 COLUMN 12)
+philios_cli_test(t4_fc_3_ceil_parameter_name FIXTURE t4_fc_3_ceil_parameter_name.phil
+    STATUS 65 KIND located CLASS syntax LINE 1 COLUMN 12)
+philios_cli_test(t4_fc_3_floor_return_word FIXTURE t4_fc_3_floor_return_word.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 12)
+philios_cli_test(t4_fc_3_ceil_return_word FIXTURE t4_fc_3_ceil_return_word.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 12)
+philios_cli_test(t4_fc_3_ciel_function_name FIXTURE t4_fc_3_ciel_function_name.phil
+    STATUS 5 KIND empty)
+philios_cli_test(t4_fc_3_ciel_let_name FIXTURE t4_fc_3_ciel_let_name.phil STATUS 6 KIND empty)
+philios_cli_test(t4_fc_3_ciel_undefined FIXTURE t4_fc_3_ciel_undefined.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 12 MESSAGE "undefined identifier")
+philios_cli_test(t4_fc_3_module_level FIXTURE t4_fc_3_module_level.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 1 COLUMN 20 MESSAGE "not allowed in a module-level initializer")
+philios_cli_test(t4_fc_3_float_target FIXTURE t4_fc_3_float_target.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 20 MESSAGE "type mismatch")
+philios_cli_stdout_test(t4_fc_3_typeof FIXTURE t4_fc_3_typeof.phil STATUS 0 KIND empty
+    STDOUT_HEX 496e7465676572)
+
+# Plan 0004 task 18 (sections 4.7.1, 4.10, 5.2 to 5.4; CH5, CH6, D3, DQ-5, DQ-12, DQ-13):
+# `intdiv` from the AST through evaluation. Results are observed through the exit status (the
+# result modulo 256).
+# T4-IDIV-1: intdiv(10, 3) 3, intdiv(-7, 2) -4 (252), intdiv(7, -2) -4 (252), intdiv(-7, -2) 3,
+# intdiv(6, -3) -2 (254), intdiv(0, 5) 0; intdiv(INT64_MIN, 1) is INT64_MIN (plus INT64_MAX is
+# -1, exit 255); intdiv(INT64_MIN, 2) is -4611686018427387904 (plus 4611686018427387905 is 1);
+# intdiv(INT64_MAX, -1) is -9223372036854775807 (plus 9223372036854775806 is -1, exit 255);
+# intdiv(INT64_MIN, INT64_MAX) -2 (254); intdiv(INT64_MAX, INT64_MIN) -1 (255).
+# T4-IDIV-2: floor(10 / 3) and intdiv(10, 3) are both 3 (a * 10 + b exits 33).
+# T4-IDIV-3: a zero divisor is DivisionByZero and intdiv(INT64_MIN, -1) is IntegerRange, both at
+# the keyword (2:12), exit 70.
+# T4-IDIV-4: a non-Integer argument is the runtime ArgumentType error at that argument; in
+# intdiv(f(), g()) a failing dividend stops before `g` echoes (stdout empty), and a valid one is
+# evaluated before the divisor (stdout `fg`); wrong arity is a syntax error at the keyword
+# (2:12); `intdiv` as a name or not followed by `(` is a syntax error at the word; a
+# module-level initializer is not allowed (1:20); the static type is Integer (`type mismatch` at
+# 2:20 for a Float target; `typeof` writes `Integer`); intdiv(7, 2) is a pseudo-call with two
+# arguments (exit 3), not a name followed by a group (moved from T4-GRP-6).
+philios_cli_test(t4_idiv_1_positive FIXTURE t4_idiv_1_positive.phil STATUS 3 KIND empty)
+philios_cli_test(t4_idiv_1_negative_dividend FIXTURE t4_idiv_1_negative_dividend.phil
+    STATUS 252 KIND empty)
+philios_cli_test(t4_idiv_1_negative_divisor FIXTURE t4_idiv_1_negative_divisor.phil
+    STATUS 252 KIND empty)
+philios_cli_test(t4_idiv_1_both_negative FIXTURE t4_idiv_1_both_negative.phil
+    STATUS 3 KIND empty)
+philios_cli_test(t4_idiv_1_exact_negative FIXTURE t4_idiv_1_exact_negative.phil
+    STATUS 254 KIND empty)
+philios_cli_test(t4_idiv_1_zero_dividend FIXTURE t4_idiv_1_zero_dividend.phil
+    STATUS 0 KIND empty)
+philios_cli_test(t4_idiv_1_int64_min_by_one FIXTURE t4_idiv_1_int64_min_by_one.phil
+    STATUS 255 KIND empty)
+philios_cli_test(t4_idiv_1_int64_min_by_two FIXTURE t4_idiv_1_int64_min_by_two.phil
+    STATUS 1 KIND empty)
+philios_cli_test(t4_idiv_1_int64_max_by_minus_one
+    FIXTURE t4_idiv_1_int64_max_by_minus_one.phil STATUS 255 KIND empty)
+philios_cli_test(t4_idiv_1_int64_min_by_int64_max
+    FIXTURE t4_idiv_1_int64_min_by_int64_max.phil STATUS 254 KIND empty)
+philios_cli_test(t4_idiv_1_int64_max_by_int64_min
+    FIXTURE t4_idiv_1_int64_max_by_int64_min.phil STATUS 255 KIND empty)
+philios_cli_test(t4_idiv_2_floor_equals_intdiv FIXTURE t4_idiv_2_floor_equals_intdiv.phil
+    STATUS 33 KIND empty)
+philios_cli_test(t4_idiv_3_zero_divisor FIXTURE t4_idiv_3_zero_divisor.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 12 MESSAGE "division by zero")
+philios_cli_test(t4_idiv_3_zero_by_zero FIXTURE t4_idiv_3_zero_by_zero.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 12 MESSAGE "division by zero")
+philios_cli_test(t4_idiv_3_int64_min_by_minus_one
+    FIXTURE t4_idiv_3_int64_min_by_minus_one.phil STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 12 MESSAGE "result out of Integer range")
+philios_cli_test(t4_idiv_4_float_dividend FIXTURE t4_idiv_4_float_dividend.phil
+    STATUS 70 KIND located CLASS runtime LINE 2 COLUMN 19)
+philios_cli_test(t4_idiv_4_float_divisor FIXTURE t4_idiv_4_float_divisor.phil
+    STATUS 70 KIND located CLASS runtime LINE 2 COLUMN 23)
+philios_cli_test(t4_idiv_4_null_divisor FIXTURE t4_idiv_4_null_divisor.phil
+    STATUS 70 KIND located CLASS runtime LINE 2 COLUMN 23)
+philios_cli_test(t4_idiv_4_dividend_first FIXTURE t4_idiv_4_dividend_first.phil
+    STATUS 70 KIND located CLASS runtime LINE 7 COLUMN 19)
+philios_cli_stdout_test(t4_idiv_4_divisor_after_dividend
+    FIXTURE t4_idiv_4_divisor_after_dividend.phil STATUS 3 KIND empty STDOUT_HEX 6667)
+philios_cli_test(t4_idiv_4_one_argument FIXTURE t4_idiv_4_one_argument.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12 MESSAGE "pseudo-call requires exactly two arguments")
+philios_cli_test(t4_idiv_4_three_arguments FIXTURE t4_idiv_4_three_arguments.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12 MESSAGE "pseudo-call requires exactly two arguments")
+philios_cli_test(t4_idiv_4_no_arguments FIXTURE t4_idiv_4_no_arguments.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12 MESSAGE "pseudo-call requires exactly two arguments")
+philios_cli_test(t4_idiv_4_let_name FIXTURE t4_idiv_4_let_name.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 9)
+philios_cli_test(t4_idiv_4_parameter_name FIXTURE t4_idiv_4_parameter_name.phil
+    STATUS 65 KIND located CLASS syntax LINE 1 COLUMN 12)
+philios_cli_test(t4_idiv_4_function_name FIXTURE t4_idiv_4_function_name.phil
+    STATUS 65 KIND located CLASS syntax LINE 1 COLUMN 10)
+philios_cli_test(t4_idiv_4_return_word FIXTURE t4_idiv_4_return_word.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 12)
+philios_cli_test(t4_idiv_4_module_level FIXTURE t4_idiv_4_module_level.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 1 COLUMN 20 MESSAGE "not allowed in a module-level initializer")
+philios_cli_test(t4_idiv_4_float_target FIXTURE t4_idiv_4_float_target.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 20 MESSAGE "type mismatch")
+philios_cli_stdout_test(t4_idiv_4_typeof FIXTURE t4_idiv_4_typeof.phil STATUS 0 KIND empty
+    STDOUT_HEX 496e7465676572)
+philios_cli_test(t4_idiv_4_call_not_group FIXTURE t4_idiv_4_call_not_group.phil
+    STATUS 3 KIND empty)

@@ -1,0 +1,4 @@
+function g(n: ?Float): Float:
+    return -n
+function main():
+    return 0

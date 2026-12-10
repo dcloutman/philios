@@ -1,0 +1,4 @@
+function main():
+    let o: Object = 1
+    let f: Float = o
+    return 0

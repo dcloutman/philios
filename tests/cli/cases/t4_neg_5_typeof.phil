@@ -1,0 +1,5 @@
+function main():
+    let o: Object = 2
+    echo(typeof(-o))
+    let p: Object = 1.5
+    echo(typeof(-p))

@@ -11,6 +11,7 @@
 #include "frontend/ast/ast.hpp"
 #include "runtime/environment/environment.hpp"
 #include "runtime/object_model/boolean.hpp"
+#include "runtime/object_model/float_object.hpp"
 #include "runtime/object_model/function.hpp"
 #include "runtime/object_model/integer.hpp"
 #include "runtime/object_model/null_object.hpp"
@@ -359,6 +360,167 @@ TEST_CASE("T3-EQ-4 valuesEqual composes left-associative chains through Boolean 
 TEST_CASE("T3-EQ valuesEqual is noexcept") {
     STATIC_CHECK(
         noexcept(valuesEqual(std::declval<const Object&>(), std::declval<const Object&>())));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 4: Float script type name and equality (§4.5, CH2, DQ-3; T4-FLT-EQ-U-1
+// `valuesEqual` part).
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("Plan 0004 scriptTypeName returns Float") {
+    const std::shared_ptr<const Float> value = Float::create(1.5);
+    REQUIRE(value != nullptr);
+    CHECK(scriptTypeName(*value) == "Float");
+
+    const std::shared_ptr<const Object> asObject = Float::create(-0.0);
+    REQUIRE(asObject != nullptr);
+    CHECK(scriptTypeName(*asObject) == "Float");
+}
+
+TEST_CASE("T4-FLT-EQ-U-1 valuesEqual compares Float values under IEEE-754 ==") {
+    // Every operand is a distinct object, so value (not identity) comparison is exercised.
+    const std::shared_ptr<const Float> oneAndHalf = Float::create(1.5);
+    const std::shared_ptr<const Float> otherOneAndHalf = Float::create(1.5);
+    const std::shared_ptr<const Float> twoAndHalf = Float::create(2.5);
+    REQUIRE(oneAndHalf != nullptr);
+    REQUIRE(otherOneAndHalf != nullptr);
+    REQUIRE(twoAndHalf != nullptr);
+
+    // `1.5 == 1.5` is true.
+    CHECK(valuesEqual(*oneAndHalf, *otherOneAndHalf));
+    CHECK(valuesEqual(*oneAndHalf, *oneAndHalf));
+    // `1.5 != 2.5` is true.
+    CHECK_FALSE(valuesEqual(*oneAndHalf, *twoAndHalf));
+    CHECK_FALSE(valuesEqual(*twoAndHalf, *oneAndHalf));
+}
+
+TEST_CASE("T4-FLT-EQ-U-1 valuesEqual is false between Float and other runtime classes") {
+    const std::shared_ptr<const Float> floatOne = Float::create(1.0);
+    REQUIRE(floatOne != nullptr);
+    const Integer integerOne{1};
+    const String text{"1.0"};
+
+    // `1 == 1.0` is false (plan 0003 D11: different runtime classes are never equal).
+    CHECK_FALSE(valuesEqual(integerOne, *floatOne));
+    CHECK_FALSE(valuesEqual(*floatOne, integerOne));
+    // `1.0 == "1.0"` is false.
+    CHECK_FALSE(valuesEqual(*floatOne, text));
+    CHECK_FALSE(valuesEqual(text, *floatOne));
+
+    // Every other runtime class, in both orders.
+    const RuntimeValues3 values;
+    for (std::size_t column = 0; column < kColumnCount3; ++column) {
+        INFO("Float == " << kColumnNames3.at(column));
+        CHECK_FALSE(valuesEqual(*floatOne, values.at(column)));
+        CHECK_FALSE(valuesEqual(values.at(column), *floatOne));
+    }
+}
+
+TEST_CASE("T4-FLT-EQ-U-1 a Float made from -0.0 equals 0.0") {
+    const std::shared_ptr<const Float> fromNegativeZero = Float::create(-0.0);
+    const std::shared_ptr<const Float> zero = Float::create(0.0);
+    REQUIRE(fromNegativeZero != nullptr);
+    REQUIRE(zero != nullptr);
+    CHECK(valuesEqual(*fromNegativeZero, *zero));
+    CHECK(valuesEqual(*zero, *fromNegativeZero));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0004 task 2: `Float` and `?Float` as declared types (section 4.3 declared-type table,
+// CH1; P1-T6
+// matchesDeclaredType). The plan 0002 and plan 0003 tables above stay unchanged.
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+// Column indices of the seven runtime classes in kAcceptance4 and RuntimeValues4.
+constexpr std::size_t kFloat4 = 6;
+constexpr std::size_t kColumnCount4 = 7;
+
+/// One row of the plan 0004 §4.3 declared-type table, over the seven runtime classes.
+struct AcceptanceRow4 {
+    std::string_view spelling;
+    DeclaredType declared;
+    std::array<bool, kColumnCount4> accepts; ///< Indexed by the `*3` constants and kFloat4.
+};
+
+/// Plan 0004 section 4.3: `Float`, `?Float`, `Object`, and `?Object` against Integer, String,
+/// Function, NullObject, Boolean, Symbol, Float.
+constexpr std::array<AcceptanceRow4, 4> kAcceptance4{{
+    {"Float",
+     DeclaredType{TypeName::Float, false},
+     {false, false, false, false, false, false, true}},
+    {"?Float",
+     DeclaredType{TypeName::Float, true},
+     {false, false, false, true, false, false, true}},
+    {"Object", DeclaredType{TypeName::Object, false}, {true, true, true, false, true, true, true}},
+    {"?Object", DeclaredType{TypeName::Object, true}, {true, true, true, true, true, true, true}},
+}};
+
+/// One value of each of the seven runtime classes, indexed by the `*3` constants and kFloat4.
+struct RuntimeValues4 {
+    RuntimeValues3 base;
+    std::shared_ptr<Object> floatValue = Float::create(1.5);
+
+    [[nodiscard]] const Object& at(std::size_t column) const {
+        if (column == kFloat4) {
+            return *floatValue;
+        }
+        return base.at(column);
+    }
+};
+
+constexpr std::array<std::string_view, kColumnCount4> kColumnNames4{
+    "Integer", "String", "Function", "NullObject", "Boolean", "Symbol", "Float"};
+
+} // namespace
+
+TEST_CASE("T4-FLT-TYPE-1 matchesDeclaredType follows the plan 0004 declared-type table") {
+    const RuntimeValues4 values;
+    std::size_t checked = 0;
+    for (const AcceptanceRow4& row : kAcceptance4) {
+        for (std::size_t column = 0; column < kColumnCount4; ++column) {
+            INFO("declared " << row.spelling << ", runtime class " << kColumnNames4.at(column));
+            CHECK(matchesDeclaredType(values.at(column), row.declared) == row.accepts.at(column));
+            ++checked;
+        }
+    }
+    CHECK(checked == 28);
+}
+
+TEST_CASE("T4-FLT-TYPE-2 types other than Float, ?Float, Object, and ?Object reject Float values") {
+    // No implicit conversion (plan 0004 section 4.3): a Float never satisfies `Integer` or
+    // `?Integer`.
+    const std::shared_ptr<const Float> value = Float::create(1.0);
+    REQUIRE(value != nullptr);
+    for (const AcceptanceRow& row : kAcceptance) {
+        const bool isObject = (row.declared.base == TypeName::Object);
+        INFO("declared " << row.spelling);
+        CHECK(matchesDeclaredType(*value, row.declared) == isObject);
+    }
+    for (const AcceptanceRow3& row : kAcceptance3) {
+        const bool isObject = (row.declared.base == TypeName::Object);
+        INFO("declared " << row.spelling);
+        CHECK(matchesDeclaredType(*value, row.declared) == isObject);
+    }
+}
+
+TEST_CASE("T4-FLT-TYPE-1 Float and ?Float accept Float values at the boundaries") {
+    // Zero (made from -0.0), DBL_MAX, -DBL_MAX, and the smallest subnormal are all Float values.
+    constexpr std::array<double, 4> samples{-0.0, std::numeric_limits<double>::max(),
+                                            -std::numeric_limits<double>::max(),
+                                            std::numeric_limits<double>::denorm_min()};
+    for (const double sample : samples) {
+        const std::shared_ptr<const Float> value = Float::create(sample);
+        REQUIRE(value != nullptr);
+        INFO("value " << sample);
+        CHECK(matchesDeclaredType(*value, DeclaredType{TypeName::Float, false}));
+        CHECK(matchesDeclaredType(*value, DeclaredType{TypeName::Float, true}));
+        CHECK(matchesDeclaredType(*value, DeclaredType{TypeName::Object, false}));
+        CHECK(matchesDeclaredType(*value, DeclaredType{TypeName::Object, true}));
+        CHECK_FALSE(matchesDeclaredType(*value, DeclaredType{TypeName::Integer, false}));
+        CHECK_FALSE(matchesDeclaredType(*value, DeclaredType{TypeName::Null, false}));
+    }
 }
 
 } // namespace philios::test

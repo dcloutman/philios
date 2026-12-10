@@ -1,0 +1,5 @@
+function main():
+    let a: Integer = floor(10 / 3)
+    let b: Integer = intdiv(10, 3)
+    let e: Boolean = a == b
+    return a * 10 + b

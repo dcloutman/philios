@@ -1,0 +1,3 @@
+const F: Integer = floor(1.5)
+function main():
+    return F

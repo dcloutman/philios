@@ -1,0 +1,4 @@
+function main():
+    let z: Float = round_float(-0.4)
+    let r: Float = 1.5 / z
+    return 0

@@ -1,0 +1,2 @@
+function main():
+    echo(typeof(ceil(1.5)))

@@ -1,0 +1,5 @@
+const N: Integer = 5
+const NEG: Integer = -N
+const M: Integer = -(2 + 3)
+function main():
+    return M

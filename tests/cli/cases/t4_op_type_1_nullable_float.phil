@@ -1,0 +1,4 @@
+function main():
+    let n: ?Float = 1.5
+    let r: Float = 1.5 + n
+    return 0
