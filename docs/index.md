@@ -15,4 +15,3 @@
 ## Source Code
 The [Philios programming language source code](https://github.com/dcloutman/philios) is hosted on GitHub.
 
-(c) 2026 David Cloutman
