@@ -92,41 +92,6 @@
 	<priority>0.3</priority>
 </url>
 <url>
-	<loc>https://philios.org/developers/src/getting-started/directories/docs-developers-src.html</loc>
-	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
-	<priority>0.3</priority>
-</url>
-<url>
-	<loc>https://philios.org/developers/src/getting-started/directories/docs-developers.html</loc>
-	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
-	<priority>0.3</priority>
-</url>
-<url>
-	<loc>https://philios.org/developers/src/getting-started/directories/docs-end-users-src.html</loc>
-	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
-	<priority>0.3</priority>
-</url>
-<url>
-	<loc>https://philios.org/developers/src/getting-started/directories/docs-end-users.html</loc>
-	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
-	<priority>0.3</priority>
-</url>
-<url>
-	<loc>https://philios.org/developers/src/getting-started/directories/docs-examples-hello_world.html</loc>
-	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
-	<priority>0.3</priority>
-</url>
-<url>
-	<loc>https://philios.org/developers/src/getting-started/directories/docs-examples.html</loc>
-	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
-	<priority>0.3</priority>
-</url>
-<url>
-	<loc>https://philios.org/developers/src/getting-started/directories/docs.html</loc>
-	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
-	<priority>0.3</priority>
-</url>
-<url>
 	<loc>https://philios.org/developers/src/getting-started/directories/github-agents.html</loc>
 	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
 	<priority>0.3</priority>

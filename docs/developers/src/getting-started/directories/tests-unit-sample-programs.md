@@ -4,5 +4,4 @@ The `tests/unit/sample-programs/` directory holds complete Philios projects that
 
 ## Related Pages
 - Parent directory: [`tests/unit/`](tests-unit.md)
-- Related directory: [`docs/examples/hello_world/`](docs-examples-hello_world.md)
 - [Directory Structure](../directory-structure.md)

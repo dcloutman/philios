@@ -1,6 +1,6 @@
 # Directory Structure
 
-This page describes how the Philios repository is organized. Each directory in the top three levels has its own page that explains its purpose. Deeper directories are listed for completeness.
+This page describes how the Philios repository is organized. Most directories in the top three levels have their own page that explains their purpose. Deeper directories are listed for completeness.
 
 ## How a Program Moves Through the Interpreter
 
@@ -22,18 +22,7 @@ The `src/` directory is organized around the stages that a Philios program passe
     - [`optimization-loop/`](directories/github-skills-optimization-loop.md): The `/optimization-loop` command.
     - [`planning-loop/`](directories/github-skills-planning-loop.md): The `/planning-loop` command.
 - [`bin/`](directories/bin.md): Reserved for distributable binaries.
-- [`docs/`](directories/docs.md): The documentation website.
-  - [`developers/`](directories/docs-developers.md): Documentation for interpreter developers.
-    - [`src/`](directories/docs-developers-src.md): The developer documentation pages.
-      - `cpp-guidelines/`: C++ coding and testing guidelines.
-      - `getting-started/`: Tools, building, layout, and AI usage.
-        - `directories/`: One page for each directory in the top three levels.
-  - [`end-users/`](directories/docs-end-users.md): Documentation for people who write Philios programs.
-    - [`src/`](directories/docs-end-users-src.md): The end-user documentation pages.
-      - `getting-started/`: Installation and a first program.
-      - `reference/`: The language reference.
-  - [`examples/`](directories/docs-examples.md): Complete example projects.
-    - [`hello_world/`](directories/docs-examples-hello_world.md): The smallest complete project.
+- `docs/`: The documentation website, which GitHub Pages publishes to philios.org. It holds the end-user documentation, this developer documentation, and example projects.
 - [`plans/`](directories/plans.md): Numbered feature plans and their planning and implementation records.
 - [`src/`](directories/src.md): The interpreter's C++20 source code.
   - [`analysis/`](directories/src-analysis.md): Checks that run after parsing and before execution.
