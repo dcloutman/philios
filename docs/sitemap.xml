@@ -58,7 +58,7 @@
 </url>
 <url>
 	<loc>https://philios.org/developers/src/getting-started/directory-structure.html</loc>
-	<lastmod>2026-11-19T18:47:16+01:00</lastmod>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
 	<priority>0.4</priority>
 </url>
 <url>
@@ -68,7 +68,7 @@
 </url>
 <url>
 	<loc>https://philios.org/developers/src/getting-started/compiling-philios.html</loc>
-	<lastmod>2026-11-19T18:47:16+01:00</lastmod>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
 	<priority>0.4</priority>
 </url>
 <url>
@@ -78,13 +78,237 @@
 </url>
 <url>
 	<loc>https://philios.org/developers/src/cpp-guidelines/unit-tests.html</loc>
-	<lastmod>2026-11-19T18:47:16+01:00</lastmod>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
 	<priority>0.4</priority>
 </url>
 <url>
 	<loc>https://philios.org/developers/src/cpp-guidelines/functional-tests.html</loc>
-	<lastmod>2026-11-19T18:47:16+01:00</lastmod>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
 	<priority>0.4</priority>
 </url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/bin.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/docs-developers-src.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/docs-developers.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/docs-end-users-src.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/docs-end-users.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/docs-examples-hello_world.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/docs-examples.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/docs.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/github-agents.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/github-instructions.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/github-skills-implementation-loop.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/github-skills-optimization-loop.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/github-skills-planning-loop.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/github-skills.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/github.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/plans.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/src-analysis-semantic_analyzer.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/src-analysis.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/src-backend-bytecode_compiler.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/src-backend.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/src-cli.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/src-common.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/src-frontend-ast.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/src-frontend-lexer.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/src-frontend-parser.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/src-frontend.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/src-runtime-environment.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/src-runtime-evaluator.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/src-runtime-numeric.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/src-runtime-object_model.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/src-runtime-virtual_machine.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/src-runtime.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/src.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/tests-build.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/tests-cli-cases.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/tests-cli.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/tests-unit-analysis.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/tests-unit-cli.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/tests-unit-common.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/tests-unit-frontend.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/tests-unit-runtime.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/tests-unit-sample-programs.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/tests-unit-support.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/tests-unit.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
+<url>
+	<loc>https://philios.org/developers/src/getting-started/directories/tests.html</loc>
+	<lastmod>2026-12-10T07:30:00-06:00</lastmod>
+	<priority>0.3</priority>
+</url>
 </urlset>
-

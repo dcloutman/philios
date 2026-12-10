@@ -28,6 +28,8 @@ This page explains how to compile the `philios` interpreter and run its tests.
 | Release | `build-release` | `cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release` |
 | Sanitizer | `build-asan` | `cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug -DPHILIOS_SANITIZE=ON` |
 
+The `PHILIOS_SANITIZE` option enables AddressSanitizer and UndefinedBehaviorSanitizer. The `PHILIOS_CLANG_TIDY` option is on by default. It runs `clang-tidy` on every source file during the build and treats every finding as an error.
+
 ## Running `philios`
 The interpreter runs `main.phil` in the current directory:
 
@@ -36,11 +38,11 @@ cd path/to/project
 /path/to/philios/build/philios
 ```
 
-## CLI golden tests and stdout checks
-CLI acceptance tests are defined in `tests/cli/cli_cases.cmake` and executed through `tests/cli/run_case.cmake`.
+## Running Selected Tests
+The full test suite contains more than 1,000 CTest entries. Use the `-R` option to run only the tests whose names match a regular expression. For example, this command runs every command-line test for plan 0004:
 
-Plan 0002 added exact stdout checks and stdout destination modes for `philios_cli_stdout_test`:
-- `EXPECT_STDOUT_HEX=<hex>`: require exact stdout bytes (capture mode only).
-- `STDOUT_MODE=capture|dev_full|closed|broken_pipe`: control where stdout goes when running the case.
+```bash
+ctest --test-dir build -R '^t4_' --output-on-failure
+```
 
-Task 6 also added `MODE copy_folder` plus `FIXTURE_DIR` in the driver for fixture directories such as `tests/unit/sample-programs/hello-world/`.
+See [Unit Tests](../cpp-guidelines/unit-tests.md) and [Command-Line Tests](../cpp-guidelines/functional-tests.md) for how to write and run each kind of test.
