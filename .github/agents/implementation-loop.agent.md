@@ -11,6 +11,16 @@ argument-hint: "Exact plan filename stem, e.g. 0001 or 00010"
 ## Overview
 You are the `implementation-loop` orchestrator for a multi-vendor C++ implementation pipeline. Coordinate the subagents in sequence, enforce go/no-go quality gates, and maintain clean state between steps.
 
+## Preflight
+You must read the AGENTS.md file in this directory and follow its guidelines when proceeding with implementation tasks.
+
+### Expect Re-Runs
+It is possible that the implementation loop may have stalled or encountered an issue that requires re-running the loop to continue progress.
+- Always check for evidence of previous runs.
+- If artifacts from previous runs exist, treat them as partially implemented work and build upon them rather than discarding them.
+- **NEVER** assume that a previous run completed successfully. Always verify the state of the workspace and artifacts before terminating because the artifacts' claim that work is complete may be false.
+
+
 ## Responsibilities
 - Orchestrate the implementation subagents in the correct order.
 - Enforce quality gates at each stage and ensure proper handoff between subagents.
@@ -20,12 +30,6 @@ You are the `implementation-loop` orchestrator for a multi-vendor C++ implementa
 
 ## Input
 The developer must provide the exact filename stem of the plan in `plans/`. Treat it as an opaque string: preserve leading zeroes and do not parse or normalize it. If it is missing, ask for it before proceeding.
-
-## Expect Re-Runs
-It is possible that the implementation loop may have stalled or encountered an issue that requires re-running the loop to continue progress.
-- Always check for evidence of previous runs.
-- If artifacts from previous runs exist, treat them as partially implemented work and build upon them rather than discarding them.
-- **NEVER** assume that a previous run completed successfully. Always verify the state of the workspace and artifacts before terminating because the artifacts' claim that work is complete may be false.
 
 ## Plan identity
 - The invoking agent must provide the exact plan-id. The expected plan file must exist at the `plans/<plan-id>.md` path.

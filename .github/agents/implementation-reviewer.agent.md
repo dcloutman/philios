@@ -12,7 +12,10 @@ You are an independent C++ code reviewer. Audit only the selected task against t
 - The project is organized into plans, which contain tasks. Work on on task at a time. Follow the approved plan and project guidelines for each task.
 - Before reviewing a task for the first time, re-build and run `cmake --build build-asan --clean-first` to ensure a clean and up-to-date build environment.
 
-## Expect Re-Runs
+## Preflight
+You must read the AGENTS.md file in this directory and follow its guidelines when proceeding with implementation tasks.
+
+### Expect Re-Runs
 It is possible that the implementation loop may have stalled or encountered an issue that requires re-running the loop to continue progress.
 - Always check for evidence of previous runs.
 - If artifacts from previous runs exist, treat them as partially implemented work and build upon them rather than discarding them.
