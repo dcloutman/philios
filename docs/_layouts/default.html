@@ -9,9 +9,11 @@
   <body>
     <div class="container-lg px-3 my-5 markdown-body">
       {% if site.title and site.title != page.title %}
-      <h1><a href="{{ "/" | absolute_url }}">{{ site.title }}</a></h1>
+      <header class="h1">
+        <a href="{{ "/" | absolute_url }}">{{ site.title }}</a>
+      </header>
       {% endif %}
-
+      {% include _breadcrumbs.html %}
       {{ content }}
       {% include footer.html %}
     </div>

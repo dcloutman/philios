@@ -1,0 +1,18 @@
+{% assign crumbs = page.url | remove: '/index.html' | split: '/' %}
+{% if crumbs.size > 1 %}
+<nav aria-label="Breadcrumb">
+  <a href="{{ '/' | relative_url }}">Home</a>
+  {% assign url_acc = '' %}
+  {% for crumb in crumbs %}
+    {% unless crumb == '' %}
+      {% assign url_acc = url_acc | append: '/' | append: crumb %}
+      {% assign label = crumb | replace: '-', ' ' | capitalize %}
+      {% if forloop.last %}
+        <span> / {{ page.title | default: label }}</span>
+      {% else %}
+        <span> / <a href="{{ url_acc | append: '/' | relative_url }}">{{ label }}</a></span>
+      {% endif %}
+    {% endunless %}
+  {% endfor %}
+</nav>
+{% endif %}
