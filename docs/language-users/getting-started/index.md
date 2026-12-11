@@ -1,6 +1,6 @@
 # Getting Started
 ## Table of Contents
-- [Installation](getting-started/installation.md)
+- [Installation](installation.md)
 - Binaries
     - Windows
     - OS X
@@ -8,7 +8,7 @@
     - Ubuntu / Debian
     - Red Hat
 - Quick Start
-- [Your First Program](getting-started/first-program.md)
+- [Your First Program](first-program.md)
 - Basic Program Structure
 - Modules
 - Built-In Types
