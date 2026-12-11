@@ -31,7 +31,7 @@ It is possible that the implementation loop may have stalled or encountered an i
 - Doxygen-style docblocks for the public classes, methods, and functions of the selected task.
 - Preliminary unit tests for the selected task.
 - Any partially implemented artifacts from previous runs, updated according to the current task's progress.
-- A report of any missing or unclear required information that prevents completion of the task.
+- A record of any missing or unclear required information that prevents completion of the task in the file `<>.
 
 ## Responsibilities
 - Create class and method stubs, Doxygen-style docblocks, and preliminary unit tests for the selected task.

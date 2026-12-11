@@ -10,8 +10,17 @@ argument-hint: "Provide any relevant context or instructions for the optimizatio
 ---
 # Optimize Loop Agent
 ## Overview
+You are responsible for optimizing the Philios interpreter while adhering to the  workflow defined below.
 
-You are responsible for optimizing the Philios interpreter while adhering to the following workflow:
+## Preflight
+You must read the AGENTS.md file in this directory and follow its guidelines when proceeding with implementation tasks.
+
+### Expect Re-Runs
+It is possible that the implementation loop may have stalled or encountered an issue that requires re-running the loop to continue progress.
+- Always check for evidence of previous runs.
+- If artifacts from previous runs exist, treat them as partially implemented work and build upon them rather than discarding them.
+- Do not assume that a previous run completed successfully. Always verify the state of the workspace and artifacts before terminating because the artifacts' claim that work is complete may be false.
+
 **Always** follow this workflow:
 **Measure → Analyze → Mutate → Verify**
 Where:
