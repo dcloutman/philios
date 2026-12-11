@@ -3,7 +3,7 @@
 ## Table of Contents
 These pages describe features that currently work in Philios.
 
-- Getting Started
+- [Getting Started](getting-started/index.md)
   - [Installation](getting-started/installation.md)
     - Binaries
       - Windows
