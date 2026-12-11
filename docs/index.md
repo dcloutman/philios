@@ -9,7 +9,7 @@
 **Philios** is Internet-ready with asynchronous functions and methods built into the language's core.
 
 ## Documentation
-- **[Language-User Documentation](end-users/src/index.md)**: Documentation written for end users wanting to write software in Philios.
+- **[Language-User Documentation](language-users/index.md)**: Documentation written for end users wanting to write software in Philios.
 - **[Language Development Documentation](developers/src/index.md):** Documentation written for software engineers wanting to contribute to the development of the Philios language or its interpreter and libraries.
 
 ## Source Code

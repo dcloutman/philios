@@ -8,7 +8,7 @@ Philios is in early development. Philios has no prebuilt binaries yet. To use Ph
 - On Windows, build and run Philios inside the Windows Subsystem for Linux (WSL).
 
 ## Compiling `philios`
-1. Install the tools listed in [Required Tools](../../../developers/src/getting-started/required-tools.md).
+1. Install the tools listed in [Required Tools](../../developers/src/getting-started/required-tools.md).
 2. Get the source code from the [Philios repository](https://github.com/dcloutman/philios).
 3. From the repository's root directory, run these commands:
 
@@ -19,7 +19,7 @@ Philios is in early development. Philios has no prebuilt binaries yet. To use Ph
 
 4. The interpreter is the file `build-release/philios`. Copy it to a directory on your `PATH`, or run it by its full path.
 
-The developer guide, [Building `philios`](../../../developers/src/getting-started/compiling-philios.md), describes other build variants and options.
+The developer guide, [Building `philios`](../../developers/src/getting-started/compiling-philios.md), describes other build variants and options.
 
 ## Next Step
 Write and run [Your First Program](first-program.md).

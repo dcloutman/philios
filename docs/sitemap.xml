@@ -7,7 +7,7 @@
 	<priority>1.0</priority>
 </url>
 <url>
-	<loc>https://philios.org/end-users/src/</loc>
+	<loc>https://philios.org/language-users/</loc>
 	<lastmod>2026-11-19T18:47:14+01:00</lastmod>
 	<priority>0.6</priority>
 </url>
@@ -17,42 +17,42 @@
 	<priority>0.6</priority>
 </url>
 <url>
-	<loc>https://philios.org/end-users/src/getting-started/installation.html</loc>
+	<loc>https://philios.org/language-users/getting-started/installation.html</loc>
 	<lastmod>2026-11-19T18:47:15+01:00</lastmod>
 	<priority>0.4</priority>
 </url>
 <url>
-	<loc>https://philios.org/end-users/src/getting-started/first-program.html</loc>
+	<loc>https://philios.org/language-users/getting-started/first-program.html</loc>
 	<lastmod>2026-11-19T18:47:15+01:00</lastmod>
 	<priority>0.4</priority>
 </url>
 <url>
-	<loc>https://philios.org/end-users/src/reference/source-files.html</loc>
+	<loc>https://philios.org/language-users/reference/source-files.html</loc>
 	<lastmod>2026-11-19T18:47:15+01:00</lastmod>
 	<priority>0.4</priority>
 </url>
 <url>
-	<loc>https://philios.org/end-users/src/reference/functions.html</loc>
+	<loc>https://philios.org/language-users/reference/functions.html</loc>
 	<lastmod>2026-11-19T18:47:15+01:00</lastmod>
 	<priority>0.4</priority>
 </url>
 <url>
-	<loc>https://philios.org/end-users/src/reference/types.html</loc>
+	<loc>https://philios.org/language-users/reference/types.html</loc>
 	<lastmod>2026-11-19T18:47:15+01:00</lastmod>
 	<priority>0.4</priority>
 </url>
 <url>
-	<loc>https://philios.org/end-users/src/reference/errors-and-limits.html</loc>
+	<loc>https://philios.org/language-users/reference/errors-and-limits.html</loc>
 	<lastmod>2026-11-19T18:47:15+01:00</lastmod>
 	<priority>0.4</priority>
 </url>
 <url>
-	<loc>https://philios.org/end-users/src/reference/variables-and-constants.html</loc>
+	<loc>https://philios.org/language-users/reference/variables-and-constants.html</loc>
 	<lastmod>2026-11-28T12:00:00+01:00</lastmod>
 	<priority>0.4</priority>
 </url>
 <url>
-	<loc>https://philios.org/end-users/src/reference/operators.html</loc>
+	<loc>https://philios.org/language-users/reference/operators.html</loc>
 	<lastmod>2026-11-28T12:00:00+01:00</lastmod>
 	<priority>0.4</priority>
 </url>
