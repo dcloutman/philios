@@ -24,6 +24,6 @@ The program writes exactly `Hello World` to standard output (no trailing line br
 `philios` accepts no command-line arguments. Any argument causes a usage error.
 
 ## Next Steps
-- Read the rules for [Source Files](../reference/source-files.md).
-- Learn how to declare and call [Functions](../reference/functions.md).
-- Learn about the [Types](../reference/types.md) that Philios supports.
+- Read the rules for [Source Files](../../reference/source-files.md).
+- Learn how to declare and call [Functions](../../reference/functions.md).
+- Learn about the [Types](../../reference/types.md) that Philios supports.

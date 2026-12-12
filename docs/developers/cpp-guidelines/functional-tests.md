@@ -2,7 +2,7 @@
 
 Command-line tests run the compiled `philios` program in separate working directories. Each test checks the program's exit status, standard error, and standard output. The test driver prepares each case from a fixture or generates its input in the build directory.
 
-Add test cases to [`tests/cli/cli_cases.cmake`](../../../../tests/cli/cli_cases.cmake). Store program fixtures in `tests/cli/cases/`. Start each fixture and test name with the prefix of the plan that it tests, such as `t4_` for plan 0004.
+Add test cases to [`tests/cli/cli_cases.cmake`](../../../tests/cli/cli_cases.cmake). Store program fixtures in `tests/cli/cases/`. Start each fixture and test name with the prefix of the plan that it tests, such as `t4_` for plan 0004.
 
 ## Checking Exit Status and Errors
 
