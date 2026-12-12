@@ -1,7 +1,7 @@
 # Philios Language Documentation
 
 ## Table of Contents
-These pages describe features that currently work in Philios.
+These pages describe features that currently work in the **Philios programming language**. If you are looking to understand how to write Philios programs, you are in the right place.
 
 - [Getting Started](getting-started/index.md)
   - [Installation](getting-started/installation.md)
@@ -11,13 +11,16 @@ These pages describe features that currently work in Philios.
       - Linux
         - Ubuntu / Debian
         - Red Hat
-  - Quick Start
-    - [Your First Program](getting-started/first-program.md)
+  - [Quick Start](getting-started/quick-start/index.md)
+    - [Your First Program](getting-started/quick-start/first-program.md)
     - Basic Program Structure
     - Modules
-    - Built-In Types
-      - Scalars
-      - Data Structures
+    - [Built-In Types](getting-started/quick-start/built-in-types/index.md)
+      - [Scalars](getting-started/quick-start/built-in-types/scalars/index.md)
+        - [Integer](getting-started/quick-start/built-in-types/scalars/Integer.md)
+        - [Float](getting-started/quick-start/built-in-types/scalars/Float.md)
+        - [String](getting-started/quick-start/built-in-types/scalars/String.md)
+      - [Data Structures](getting-started/quick-start/built-in-types/data-structures/index.md)
         - Array
         - List
         - Dictionary
