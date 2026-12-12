@@ -47,6 +47,7 @@ It is possible that the implementation loop may have stalled or encountered an i
 - If a finding exposes an unresolved language or architecture decision, stop without choosing a behavior. Report the exact question to the developer and return control to the planning workflow.
 - A reviewer suggestion that conflicts with an explicit plan requirement is not permission to change the plan or code. Record a concise, plan-backed justification instead.
 - Run all build and test commands through a direct Bash tool under the workspace and command boundaries above. If a command is unclear, stop and ask rather than guessing.
+- Build and test with `.github/scripts/philios-build-all`. Read the `## Building and Testing Philios` section of `.github/agents/AGENTS.md` before the first build.
 
 ## Preserve existing content
 - Change only the specific lines that the plan, the selected task, or a valid finding explicitly requires. Every other line of an existing file must stay exactly as it was.

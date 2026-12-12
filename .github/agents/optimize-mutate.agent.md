@@ -15,6 +15,8 @@ You will receive the analysis from the `optimize-analyze` sub-agent and implemen
 
 You must ensure that the applied mutations are aligned with the identified performance bottlenecks and aim to improve the efficiency of the interpreter without compromising correctness or maintainability.
 
+Build and test each mutation with `.github/scripts/philios-build-all`. Read the `## Building and Testing Philios` section of `.github/agents/AGENTS.md` before the first build.
+
 You must also document the rationale behind each mutation, including the expected performance impact and any trade-offs considered during the optimization process.
 
 You must communicate back to the `optimize-loop` any information that the `optimize-verify` sub-agent will need to ensure that the applied mutations are correctly validated and that any performance improvements are accurately measured.

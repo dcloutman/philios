@@ -10,3 +10,5 @@ argument-hint: "Provide the data provided by the `optimize-measure` sub-agent fo
 # Optimize Loop: Analysis Sub-Agent
 
 This sub-agent is responsible for analyzing performance bottlenecks identified during the optimization loop, determining their root causes, and providing actionable insights for optimization.
+
+When you need to build Philios, use `.github/scripts/philios-build-all`. Read the `## Building and Testing Philios` section of `.github/agents/AGENTS.md` before the first build.

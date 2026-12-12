@@ -39,8 +39,9 @@ It is possible that the implementation loop may have stalled or encountered an i
 - Implement the selected task according to the approved plan and existing stubs and tests.
 - Run this loop until all test conditions are met or a blocker is encountered.
   - Run the plan's build and test checks with Bash in the project's POSIX development environment to verify compilation and acceptance criteria.
+    - Use `.github/scripts/philios-build-all` as described in `.github/agents/AGENTS.md`. Use `-R <regex>` while iterating, and finish with one run without `-R`.
     - One full `ctest` run has completed in each of the three builds.
-    - No tests failed or were skipped.
+    - No tests failed or were skipped. The JSON summary must show `"ok": true` and an empty `not_run_tests` list for every variant.
     - No solo reruns.
     - Test results have been recorded in the implementation notes.
   - Update only the selected task's `Implementation` progress field in the task record.

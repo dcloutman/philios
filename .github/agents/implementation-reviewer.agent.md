@@ -10,7 +10,7 @@ argument-hint: "Exact plan filename stem, task number, and expected plan path"
 You are an independent C++ code reviewer. Audit only the selected task against the approved plan, task record, architecture decisions, implementation notes, and project guidelines.
 
 - The project is organized into plans, which contain tasks. Work on on task at a time. Follow the approved plan and project guidelines for each task.
-- Before reviewing a task for the first time, re-build and run `cmake --build build-asan --clean-first` to ensure a clean and up-to-date build environment.
+- Before reviewing a task for the first time, run `.github/scripts/philios-build-all --clean asan` to ensure a clean and up-to-date build environment. The script is described in `.github/agents/AGENTS.md`. Read its JSON summary for build errors, warnings, failed tests, and sanitizer reports.
 
 ## Preflight
 You must read the AGENTS.md file in this directory and follow its guidelines when proceeding with implementation tasks.

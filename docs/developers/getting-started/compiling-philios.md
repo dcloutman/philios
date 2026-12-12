@@ -30,6 +30,17 @@ This page explains how to compile the `philios` interpreter and run its tests.
 
 The `PHILIOS_SANITIZE` option enables AddressSanitizer and UndefinedBehaviorSanitizer. The `PHILIOS_CLANG_TIDY` option is on by default. It runs `clang-tidy` on every source file during the build and treats every finding as an error.
 
+## Building and Testing Every Variant
+The `.github/scripts/philios-build-all` script configures, builds, and tests all three variants. It prints a JSON summary to standard output and exits with status 0 only when every variant builds without compiler warnings, passes its tests, and reports no sanitizer errors. The summary lists the build errors, compiler warnings, failed tests, and sanitizer reports for each variant. The full logs are written to `build-scratch/philios-build-all/`.
+
+```bash
+.github/scripts/philios-build-all
+.github/scripts/philios-build-all -R '^t4_' asan
+.github/scripts/philios-build-all --clean
+```
+
+An incremental build does not recompile unchanged files, so it does not repeat their warnings. Use `--clean` to find every warning. Run the script with `--help` to see all of its options.
+
 ## Running `philios`
 The interpreter runs `main.phil` in the current directory:
 

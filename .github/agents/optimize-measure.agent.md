@@ -15,6 +15,8 @@ You will receive information about the applied mutations from the `optimize-muta
 
 You must ensure that the measurements are reliable, reproducible, and directly related to the identified performance bottlenecks.
 
+Build the interpreter for measurement with `.github/scripts/philios-build-all --no-tests release`, and measure `build-release/philios`. Read the `## Building and Testing Philios` section of `.github/agents/AGENTS.md` before the first build.
+
 You must communicate the measurement results back to the `optimize-loop` and `optimize-analyze` sub-agents to facilitate informed decision-making and further optimization iterations.
 
 **Ensure** that all measurements are conducted under consistent conditions to minimize variability and accurately reflect the performance impact of the applied mutations.

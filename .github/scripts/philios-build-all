@@ -1,0 +1,265 @@
+#!/usr/bin/env bash
+# Configures, builds, and tests the documented Philios build variants, then prints one JSON
+# summary on standard output. Progress messages go to standard error. Full logs stay on disk.
+#
+# Exit status: 0 when every selected variant configures, builds without compiler warnings, and
+# passes its tests; 1 when any step fails or any warning appears; 2 for a usage error.
+
+set -uo pipefail
+export LC_ALL=C LANG=C
+
+readonly program_name=${0##*/}
+readonly max_listed_lines=20
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P) || exit 2
+readonly root
+
+usage() {
+  cat <<USAGE
+Usage: $program_name [options] [variant...]
+
+Configures, builds, and tests Philios build variants and prints a JSON summary.
+
+Variants (default: all, in this order):
+  debug     build          Debug, clang-tidy
+  release   build-release  Release, clang-tidy
+  asan      build-asan     Debug, clang-tidy, AddressSanitizer and UndefinedBehaviorSanitizer
+
+Options:
+  -j, --jobs N           Use N parallel build and test jobs (default: nproc).
+  -R, --tests-regex RE   Run only the CTest tests whose names match RE.
+      --no-tests         Configure and build only.
+      --clean            Rebuild every target. Use this to find warnings in unchanged files,
+                         because an incremental build does not recompile them.
+      --log-dir DIR      Write logs to DIR (default: build-scratch/philios-build-all).
+  -h, --help             Show this help.
+USAGE
+}
+
+die_usage() {
+  printf '%s: %s\n' "$program_name" "$1" >&2
+  printf 'Run "%s --help" for usage.\n' "$program_name" >&2
+  exit 2
+}
+
+progress() {
+  printf '[%s] %s\n' "$program_name" "$*" >&2
+}
+
+json_string() {
+  local s=$1
+  s=${s//\\/\\\\}
+  s=${s//\"/\\\"}
+  s=${s//$'\t'/\\t}
+  printf '"%s"' "$s"
+}
+
+# Prints a JSON array of the first max_listed_lines lines of a file. Removes the repository
+# root prefix and every byte outside printable ASCII and tab so that the output is valid JSON.
+json_lines_array() {
+  local file=$1 line first=1
+  printf '['
+  if [[ -s $file ]]; then
+    while IFS= read -r line; do
+      line=${line//"$root/"/}
+      ((first)) || printf ', '
+      first=0
+      json_string "$line"
+    done < <(tr -cd '\11\12\40-\176' <"$file" | head -n "$max_listed_lines")
+  fi
+  printf ']'
+}
+
+count_lines() {
+  if [[ -s $1 ]]; then wc -l <"$1" | tr -d ' '; else printf '0'; fi
+}
+
+jobs=$(nproc 2>/dev/null || printf '4')
+tests_regex=''
+run_tests=1
+clean=0
+log_dir="$root/build-scratch/$program_name"
+variants=()
+
+while (($# > 0)); do
+  case $1 in
+    -j | --jobs)
+      (($# >= 2)) || die_usage "$1 requires a value."
+      jobs=$2
+      shift 2
+      ;;
+    -R | --tests-regex)
+      (($# >= 2)) || die_usage "$1 requires a value."
+      tests_regex=$2
+      shift 2
+      ;;
+    --no-tests) run_tests=0; shift ;;
+    --clean) clean=1; shift ;;
+    --log-dir)
+      (($# >= 2)) || die_usage "$1 requires a value."
+      log_dir=$2
+      shift 2
+      ;;
+    -h | --help) usage; exit 0 ;;
+    debug | release | asan)
+      [[ " ${variants[*]-} " == *" $1 "* ]] || variants+=("$1")
+      shift
+      ;;
+    *) die_usage "unknown argument: $1" ;;
+  esac
+done
+
+[[ $jobs =~ ^[1-9][0-9]{0,3}$ ]] || die_usage "--jobs needs a positive integer."
+((${#variants[@]} > 0)) || variants=(debug release asan)
+mkdir -p -- "$log_dir" || die_usage "cannot create log directory: $log_dir"
+log_dir=$(cd -- "$log_dir" && pwd -P)
+
+overall_ok=1
+build_objects=()
+
+run_variant() {
+  local variant=$1 dir build_type sanitize
+  case $variant in
+    debug) dir=build; build_type=Debug; sanitize=OFF ;;
+    release) dir=build-release; build_type=Release; sanitize=OFF ;;
+    asan) dir=build-asan; build_type=Debug; sanitize=ON ;;
+  esac
+
+  local configure_log="$log_dir/$variant-configure.log"
+  local build_log="$log_dir/$variant-build.log"
+  local test_log="$log_dir/$variant-test.log"
+  local scratch="$log_dir/.$variant"
+  rm -f -- "$configure_log" "$build_log" "$test_log"
+  rm -rf -- "$scratch"
+  mkdir -p -- "$scratch"
+  : >"$scratch/errors" ; : >"$scratch/warnings" ; : >"$scratch/sanitizer" ; : >"$scratch/tests"
+
+  local configure_status=skipped build_status=skipped test_status=skipped
+  local passed=0 failed=0 total=0 started=$SECONDS
+
+  progress "$variant: configuring $dir"
+  if cmake -S "$root" -B "$root/$dir" -DCMAKE_BUILD_TYPE="$build_type" \
+      -DPHILIOS_SANITIZE="$sanitize" >"$configure_log" 2>&1; then
+    configure_status=pass
+  else
+    configure_status=fail
+    grep -E '^CMake Error' "$configure_log" | sort -u >"$scratch/errors"
+  fi
+
+  if [[ $configure_status == pass ]]; then
+    progress "$variant: building with $jobs jobs"
+    local build_args=(--build "$root/$dir" -j "$jobs")
+    ((clean)) && build_args+=(--clean-first)
+    if cmake "${build_args[@]}" >"$build_log" 2>&1; then
+      build_status=pass
+    else
+      build_status=fail
+    fi
+    grep -E ': (fatal )?error: |undefined reference to ' "$build_log" | sort -u >"$scratch/errors"
+    grep -E '^[^ ].*:[0-9]+:[0-9]+: warning: ' "$build_log" | sort -u >"$scratch/warnings"
+    if [[ $build_status == pass && -s $scratch/warnings ]]; then
+      build_status=warnings
+    fi
+  fi
+
+  if [[ $configure_status == pass && $build_status != fail ]] && ((run_tests)); then
+    progress "$variant: testing"
+    local ctest_args=(--test-dir "$root/$dir" -j "$jobs" --output-on-failure --no-tests=error)
+    [[ -n $tests_regex ]] && ctest_args+=(-R "$tests_regex")
+    if ctest "${ctest_args[@]}" >"$test_log" 2>&1; then
+      test_status=pass
+    else
+      test_status=fail
+    fi
+    local counts
+    counts=$(grep -oE '[0-9]+ tests? failed out of [0-9]+' "$test_log" | tail -n 1)
+    if [[ $counts =~ ^([0-9]+)\ tests?\ failed\ out\ of\ ([0-9]+)$ ]]; then
+      failed=${BASH_REMATCH[1]}
+      total=${BASH_REMATCH[2]}
+      passed=$((total - failed))
+    fi
+    # Reads the "FAILED" and "did not run" lists that ctest prints after the run. Each entry
+    # has the form "<index> - <name> (<reason>)".
+    awk '
+      /^The following tests FAILED:/ { mode = "failed"; next }
+      /^The following tests did not run:/ { mode = "not_run"; next }
+      mode != "" && match($0, /^[ \t]+[0-9]+ - /) {
+        entry = substr($0, RLENGTH + 1)
+        reason = ""
+        if (match(entry, / \([^()]*\)$/)) {
+          reason = substr(entry, RSTART + 2, RLENGTH - 3)
+          entry = substr(entry, 1, RSTART - 1)
+        }
+        print mode "\t" entry "\t" reason
+        next
+      }
+      { mode = "" }
+    ' "$test_log" >"$scratch/tests"
+    grep -E 'SUMMARY: [A-Za-z]+Sanitizer|ERROR: [A-Za-z]+Sanitizer|runtime error: ' "$test_log" \
+      | sort -u >"$scratch/sanitizer"
+  fi
+
+  local ok=1
+  [[ $configure_status == pass ]] || ok=0
+  [[ $build_status == pass ]] || ok=0
+  if ((run_tests)) && [[ $test_status != pass ]]; then ok=0; fi
+  [[ -s $scratch/sanitizer ]] && ok=0
+  ((ok)) || overall_ok=0
+
+  local failed_json='[' not_run_json='[' kind name reason first_failed=1 first_not_run=1 item
+  while IFS=$'\t' read -r kind name reason; do
+    item="{\"name\": $(json_string "$name"), \"reason\": $(json_string "$reason")}"
+    if [[ $kind == failed ]] && ((${#failed_json} < 4096)); then
+      ((first_failed)) || failed_json+=', '
+      first_failed=0
+      failed_json+=$item
+    elif [[ $kind == not_run ]] && ((${#not_run_json} < 4096)); then
+      ((first_not_run)) || not_run_json+=', '
+      first_not_run=0
+      not_run_json+=$item
+    fi
+  done < <(tr -cd '\11\12\40-\176' <"$scratch/tests")
+  failed_json+=']'
+  not_run_json+=']'
+
+  local object
+  object=$(
+    printf '    {\n'
+    printf '      "variant": %s, "dir": %s, "ok": %s, "seconds": %d,\n' \
+      "$(json_string "$variant")" "$(json_string "$dir")" \
+      "$( ((ok)) && printf true || printf false)" "$((SECONDS - started))"
+    printf '      "configure": %s, "build": %s, "tests": %s,\n' \
+      "$(json_string "$configure_status")" "$(json_string "$build_status")" \
+      "$(json_string "$test_status")"
+    printf '      "test_counts": {"passed": %d, "failed": %d, "total": %d},\n' \
+      "$passed" "$failed" "$total"
+    printf '      "failed_tests": %s,\n' "$failed_json"
+    printf '      "not_run_tests": %s,\n' "$not_run_json"
+    printf '      "error_count": %s, "errors": %s,\n' \
+      "$(count_lines "$scratch/errors")" "$(json_lines_array "$scratch/errors")"
+    printf '      "warning_count": %s, "warnings": %s,\n' \
+      "$(count_lines "$scratch/warnings")" "$(json_lines_array "$scratch/warnings")"
+    printf '      "sanitizer_count": %s, "sanitizer_reports": %s\n' \
+      "$(count_lines "$scratch/sanitizer")" "$(json_lines_array "$scratch/sanitizer")"
+    printf '    }'
+  )
+  build_objects+=("$object")
+  rm -rf -- "$scratch"
+  progress "$variant: $( ((ok)) && printf 'ok' || printf 'FAILED') ($((SECONDS - started)) s)"
+}
+
+for variant in "${variants[@]}"; do
+  run_variant "$variant"
+done
+
+printf '{\n'
+printf '  "ok": %s,\n' "$( ((overall_ok)) && printf true || printf false)"
+printf '  "log_dir": %s,\n' "$(json_string "${log_dir//"$root/"/}")"
+printf '  "max_listed_lines": %d,\n' "$max_listed_lines"
+printf '  "builds": [\n'
+for index in "${!build_objects[@]}"; do
+  ((index > 0)) && printf ',\n'
+  printf '%s' "${build_objects[$index]}"
+done
+printf '\n  ]\n}\n'
+
+((overall_ok)) && exit 0 || exit 1
