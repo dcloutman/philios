@@ -41,6 +41,12 @@ The `.github/scripts/philios-build-all` script configures, builds, and tests all
 
 An incremental build does not recompile unchanged files, so it does not repeat their warnings. Use `--clean` to find every warning. Run the script with `--help` to see all of its options.
 
+The `.github/scripts/philios-sort-clang-tidy-output` script reads `clang-tidy` findings from build logs and prints them as JSON, grouped by check and by file. It requires GNU `awk` 5.2.1 or later, as described in [Required Tools](required-tools.md). With no arguments, it reads the build logs that `philios-build-all` wrote. The `--base <commit>` option marks the findings on lines that changed since that commit, and `--new-only` lists only those findings.
+
+```bash
+.github/scripts/philios-sort-clang-tidy-output --base main --new-only
+```
+
 ## Running `philios`
 The interpreter runs `main.phil` in the current directory:
 

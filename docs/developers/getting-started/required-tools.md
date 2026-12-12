@@ -9,3 +9,6 @@ The following tools are required to develop `philios`:
 - **`clang-tidy` 18+**
 - **Catch2 3.16.1** (test-only dependency, resolved by CMake)
 - **Python 3.11+** (for AI loop helpers)
+- **GNU `awk` 5.2.1+** (for the helper scripts in `.github/scripts`)
+
+macOS includes BSD `awk`, which the helper scripts do not support. Install GNU `awk` with Homebrew by running `brew install gawk`, or upgrade an older version by running `brew update && brew upgrade gawk`. Homebrew installs the command as `gawk`. Make sure that `$(brew --prefix)/bin` is on your `PATH`.

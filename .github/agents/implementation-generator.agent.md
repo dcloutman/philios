@@ -40,6 +40,7 @@ It is possible that the implementation loop may have stalled or encountered an i
 - Run this loop until all test conditions are met or a blocker is encountered.
   - Run the plan's build and test checks with Bash in the project's POSIX development environment to verify compilation and acceptance criteria.
     - Use `.github/scripts/philios-build-all` as described in `.github/agents/AGENTS.md`. Use `-R <regex>` while iterating, and finish with one run without `-R`.
+    - When a build reports `clang-tidy` findings, list them with `.github/scripts/philios-sort-clang-tidy-output --base HEAD` as described in `.github/agents/AGENTS.md`, and fix them by restructuring the code.
     - One full `ctest` run has completed in each of the three builds.
     - No tests failed or were skipped. The JSON summary must show `"ok": true` and an empty `not_run_tests` list for every variant.
     - No solo reruns.

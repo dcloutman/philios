@@ -48,6 +48,7 @@ It is possible that the implementation loop may have stalled or encountered an i
 - A reviewer suggestion that conflicts with an explicit plan requirement is not permission to change the plan or code. Record a concise, plan-backed justification instead.
 - Run all build and test commands through a direct Bash tool under the workspace and command boundaries above. If a command is unclear, stop and ask rather than guessing.
 - Build and test with `.github/scripts/philios-build-all`. Read the `## Building and Testing Philios` section of `.github/agents/AGENTS.md` before the first build.
+- When a build reports `clang-tidy` findings, list them with `.github/scripts/philios-sort-clang-tidy-output --base HEAD` as described in the `### Sorting clang-tidy Findings` section of `.github/agents/AGENTS.md`.
 
 ## Preserve existing content
 - Change only the specific lines that the plan, the selected task, or a valid finding explicitly requires. Every other line of an existing file must stay exactly as it was.

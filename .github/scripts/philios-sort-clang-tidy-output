@@ -1,0 +1,338 @@
+#!/usr/bin/env bash
+# Reads clang-tidy diagnostics from build logs or clang-tidy output, removes duplicates, groups
+# them by check and file, and prints one JSON summary on standard output. With --base, marks the
+# findings on lines that changed since a Git commit.
+#
+# Exit status: 0 when no finding is listed, 1 when at least one finding is listed, 2 for a usage
+# error. With --new-only, only new findings are listed.
+
+set -uo pipefail
+export LC_ALL=C LANG=C
+
+readonly program_name=${0##*/}
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P) || exit 2
+readonly root
+readonly default_log_glob="$root/build-scratch/philios-build-all/*-build.log"
+
+usage() {
+  cat <<USAGE
+Usage: $program_name [options] [file...]
+
+Groups clang-tidy findings by check and file and prints a JSON summary.
+
+Input files may be build logs or saved clang-tidy output. Use "-" for standard input. With no
+file arguments, the script reads standard input when it is not a terminal, and otherwise reads
+the build logs that philios-build-all wrote to build-scratch/philios-build-all/.
+
+Compiler diagnostics, such as GCC warnings tagged [-Wshadow], are ignored. Findings that appear
+more than once, for example in a header included by several files or in several build logs, are
+listed once with an occurrence count.
+
+Requires GNU awk 5.2.1 or later. On macOS, install it with "brew install gawk".
+
+Options:
+  -b, --base REF        Mark findings on lines added or changed since commit REF, comparing REF
+                        with the working tree. Findings in untracked files are new.
+  -n, --new-only        List only new findings. Requires --base.
+  -m, --max-findings N  List at most N findings (default: 100). Counts still cover every finding.
+  -h, --help            Show this help.
+USAGE
+}
+
+die_usage() {
+  printf '%s: %s\n' "$program_name" "$1" >&2
+  printf 'Run "%s --help" for usage.\n' "$program_name" >&2
+  exit 2
+}
+
+readonly minimum_gawk_version=5.2.1
+
+# Sets awk_bin to a GNU awk of at least minimum_gawk_version, or exits with status 2 and
+# installation instructions.
+require_gawk() {
+  local candidate='' version=''
+  if command -v gawk >/dev/null 2>&1; then
+    candidate=gawk
+  elif awk --version 2>/dev/null | head -n 1 | grep -q '^GNU Awk '; then
+    candidate=awk
+  fi
+  if [[ -n $candidate ]]; then
+    version=$("$candidate" --version 2>/dev/null | head -n 1 | sed -nE 's/^GNU Awk ([0-9]+(\.[0-9]+)*).*/\1/p')
+  fi
+
+  if [[ -n $version ]]; then
+    local -a have want
+    IFS=. read -r -a have <<<"$version"
+    IFS=. read -r -a want <<<"$minimum_gawk_version"
+    local i
+    for i in 0 1 2; do
+      if ((10#${have[i]:-0} > 10#${want[i]})); then awk_bin=$candidate; return 0; fi
+      if ((10#${have[i]:-0} < 10#${want[i]})); then break; fi
+      if ((i == 2)); then awk_bin=$candidate; return 0; fi
+    done
+    printf '%s: GNU awk %s is too old. Version %s or later is required.\n' \
+      "$program_name" "$version" "$minimum_gawk_version" >&2
+  else
+    printf '%s: GNU awk %s or later is required, but it was not found.\n' \
+      "$program_name" "$minimum_gawk_version" >&2
+  fi
+
+  if [[ $(uname -s) == Darwin ]]; then
+    if [[ -z $version ]]; then
+      printf 'macOS includes BSD awk, which this script does not support. Install GNU awk with Homebrew:\n' >&2
+      printf '  brew install gawk\n' >&2
+    else
+      printf 'Upgrade GNU awk with Homebrew:\n' >&2
+      printf '  brew update && brew upgrade gawk\n' >&2
+    fi
+    printf 'Homebrew installs the command as "gawk". Make sure \"$(brew --prefix)/bin\" is on your PATH.\n' >&2
+  else
+    printf 'Install GNU awk %s or later with your package manager, for example "sudo apt install gawk".\n' \
+      "$minimum_gawk_version" >&2
+  fi
+  exit 2
+}
+
+base=''
+new_only=0
+max_findings=100
+inputs=()
+
+while (($# > 0)); do
+  case $1 in
+    -b | --base)
+      (($# >= 2)) || die_usage "$1 requires a value."
+      base=$2
+      shift 2
+      ;;
+    -n | --new-only) new_only=1; shift ;;
+    -m | --max-findings)
+      (($# >= 2)) || die_usage "$1 requires a value."
+      max_findings=$2
+      shift 2
+      ;;
+    -h | --help) usage; exit 0 ;;
+    --) shift; inputs+=("$@"); break ;;
+    -?*) die_usage "unknown option: $1" ;;
+    *) inputs+=("$1"); shift ;;
+  esac
+done
+
+[[ $max_findings =~ ^[0-9]{1,6}$ ]] || die_usage "--max-findings needs a nonnegative integer."
+((new_only)) && [[ -z $base ]] && die_usage "--new-only requires --base."
+require_gawk
+
+if ((${#inputs[@]} == 0)); then
+  if [[ ! -t 0 ]]; then
+    inputs=(-)
+  else
+    shopt -s nullglob
+    inputs=($default_log_glob)
+    shopt -u nullglob
+    ((${#inputs[@]} > 0)) || die_usage "no input files, and no philios-build-all build logs exist."
+  fi
+fi
+for input in "${inputs[@]}"; do
+  [[ $input == - || -r $input ]] || die_usage "cannot read input file: $input"
+done
+
+if [[ -n $base ]]; then
+  git -C "$root" rev-parse --verify --quiet "$base^{commit}" >/dev/null \
+    || die_usage "--base is not a commit: $base"
+fi
+
+# Prints each added or changed line range as "<file>\t<first>\t<last>". An untracked file counts
+# as entirely new.
+changed_ranges() {
+  [[ -n $base ]] || return 0
+  git -C "$root" diff -U0 --no-color --no-ext-diff "$base" -- | "$awk_bin" '
+    /^\+\+\+ / {
+      file = substr($0, 5)
+      if (substr(file, 1, 2) == "b/") file = substr(file, 3)
+      next
+    }
+    /^@@ / && file != "/dev/null" {
+      spec = $3
+      sub(/^\+/, "", spec)
+      count = 1
+      comma = index(spec, ",")
+      if (comma > 0) {
+        count = substr(spec, comma + 1) + 0
+        spec = substr(spec, 1, comma - 1)
+      }
+      if (count > 0) printf "%s\t%d\t%d\n", file, spec, spec + count - 1
+    }
+  '
+  git -C "$root" ls-files --others --exclude-standard \
+    | "$awk_bin" '{ printf "%s\t1\t2147483647\n", $0 }'
+}
+
+# Prints one sorted record per finding: checks, file, line, column, severity, message, and notes
+# joined by the 0x1f unit separator. Snippet lines that start with white space are skipped.
+finding_records() {
+  cat -- "${inputs[@]}" | tr -d '\r' | "$awk_bin" -v root="$root" '
+  function relative(path) {
+    if (index(path, root "/") == 1) path = substr(path, length(root) + 2)
+    while (substr(path, 1, 2) == "./") path = substr(path, 3)
+    return path
+  }
+  function clean(text) {
+    gsub(/\t/, " ", text)
+    gsub(/[^ -~]/, "", text)
+    return text
+  }
+  function flush() {
+    if (pending != "") print pending "\t" notes
+    pending = ""
+    notes = ""
+    note_count = 0
+  }
+  # Splits "<file>:<line>:<column>" into location_file, location_line, and location_column.
+  function split_location(text) {
+    if (!match(text, /:[0-9]+:[0-9]+$/)) return 0
+    location_file = relative(substr(text, 1, RSTART - 1))
+    text = substr(text, RSTART + 1)
+    location_line = substr(text, 1, index(text, ":") - 1)
+    location_column = substr(text, index(text, ":") + 1)
+    return 1
+  }
+  /^[ \t]/ { next }
+  {
+    line = clean($0)
+    if (pending != "" && match(line, /: note: /)) {
+      note_text = substr(line, RSTART + 8)
+      if (note_count < 5 && split_location(substr(line, 1, RSTART - 1))) {
+        note = location_file ":" location_line ":" location_column ": " note_text
+        notes = notes (note_count > 0 ? "\037" : "") note
+        note_count++
+      }
+      next
+    }
+    flush()
+    if (!match(line, / \[[^] ]+\]$/)) next
+    checks = substr(line, RSTART + 2, RLENGTH - 3)
+    head = substr(line, 1, RSTART - 1)
+    if (substr(checks, 1, 1) == "-") next
+    gsub(/(^|,)-warnings-as-errors/, "", checks)
+    sub(/^,/, "", checks)
+    if (checks == "") next
+    if (!match(head, /: (error|warning): /)) next
+    severity = substr(head, RSTART + 2, RLENGTH - 4)
+    message = substr(head, RSTART + RLENGTH)
+    if (!split_location(substr(head, 1, RSTART - 1))) next
+    pending = checks "\t" location_file "\t" location_line "\t" location_column "\t" severity "\t" message
+  }
+  END { flush() }
+' | sort -t $'\t' -k1,1 -k2,2 -k3,3n -k4,4n -k6,6
+}
+
+"$awk_bin" -F '\t' -v base="$base" -v new_only="$new_only" -v max_findings="$max_findings" '
+  function json(text) {
+    gsub(/\\/, "\\\\", text)
+    gsub(/"/, "\\\"", text)
+    return "\"" text "\""
+  }
+  function is_new(file, line,    i) {
+    for (i = 1; i <= range_count[file]; i++) {
+      if (line >= range_first[file, i] && line <= range_last[file, i]) return 1
+    }
+    return 0
+  }
+  FILENAME == ARGV[1] {
+    range_count[$1]++
+    range_first[$1, range_count[$1]] = $2 + 0
+    range_last[$1, range_count[$1]] = $3 + 0
+    next
+  }
+  {
+    key = $1 "\t" $2 "\t" $3 "\t" $4 "\t" $6
+    if (key == last_key) { occurrences[unique]++; next }
+    last_key = key
+    unique++
+    check[unique] = $1; file[unique] = $2; line[unique] = $3 + 0; column[unique] = $4 + 0
+    severity[unique] = $5; message[unique] = $6; notes[unique] = $7
+    occurrences[unique] = 1
+    fresh[unique] = (base != "" && is_new($2, $3 + 0))
+    total_occurrences++
+  }
+  END {
+    new_total = 0
+    for (i = 1; i <= unique; i++) {
+      total_occurrences += occurrences[i] - 1
+      new_total += fresh[i]
+      if (!(check[i] in check_count)) check_order[++check_kinds] = check[i]
+      check_count[check[i]]++
+      check_new[check[i]] += fresh[i]
+      if (!(file[i] in file_count)) file_names[++file_kinds] = file[i]
+      file_count[file[i]]++
+      file_new[file[i]] += fresh[i]
+    }
+    # Sorts the file summary by path.
+    for (i = 2; i <= file_kinds; i++) {
+      name = file_names[i]
+      for (j = i - 1; j >= 1 && file_names[j] > name; j--) file_names[j + 1] = file_names[j]
+      file_names[j + 1] = name
+    }
+
+    printf "{\n"
+    printf "  \"base\": %s,\n", (base == "" ? "null" : json(base))
+    printf "  \"unique_findings\": %d, \"occurrences\": %d, \"new_findings\": %s,\n", \
+      unique, total_occurrences, (base == "" ? "null" : new_total)
+    printf "  \"by_check\": ["
+    for (i = 1; i <= check_kinds; i++) {
+      name = check_order[i]
+      printf "%s\n    {\"check\": %s, \"count\": %d", (i > 1 ? "," : ""), json(name), check_count[name]
+      if (base != "") printf ", \"new\": %d", check_new[name]
+      printf "}"
+    }
+    printf "%s],\n", (check_kinds > 0 ? "\n  " : "")
+    printf "  \"by_file\": ["
+    for (i = 1; i <= file_kinds; i++) {
+      name = file_names[i]
+      printf "%s\n    {\"file\": %s, \"count\": %d", (i > 1 ? "," : ""), json(name), file_count[name]
+      if (base != "") printf ", \"new\": %d", file_new[name]
+      printf "}"
+    }
+    printf "%s],\n", (file_kinds > 0 ? "\n  " : "")
+
+    # Lists the findings grouped by check, then by file, in line order.
+    listed = 0
+    omitted = 0
+    open_check = ""
+    open_file = ""
+    printf "  \"findings\": ["
+    for (i = 1; i <= unique; i++) {
+      if (new_only && !fresh[i]) continue
+      if (listed >= max_findings) { omitted++; continue }
+      if (check[i] != open_check) {
+        if (open_check != "") printf "\n        ]}\n      ]},"
+        printf "\n    {\"check\": %s, \"files\": [", json(check[i])
+        open_check = check[i]
+        open_file = ""
+      }
+      if (file[i] != open_file) {
+        if (open_file != "") printf "\n        ]},"
+        printf "\n      {\"file\": %s, \"findings\": [", json(file[i])
+        open_file = file[i]
+        first_in_file = 1
+      }
+      printf "%s\n        {\"line\": %d, \"column\": %d, \"severity\": %s, \"message\": %s", \
+        (first_in_file ? "" : ","), line[i], column[i], json(severity[i]), json(message[i])
+      if (base != "") printf ", \"new\": %s", (fresh[i] ? "true" : "false")
+      if (occurrences[i] > 1) printf ", \"occurrences\": %d", occurrences[i]
+      if (notes[i] != "") {
+        note_total = split(notes[i], note_list, "\037")
+        printf ", \"notes\": ["
+        for (n = 1; n <= note_total; n++) printf "%s%s", (n > 1 ? ", " : ""), json(note_list[n])
+        printf "]"
+      }
+      printf "}"
+      first_in_file = 0
+      listed++
+    }
+    if (open_check != "") printf "\n        ]}\n      ]}\n  "
+    printf "],\n"
+    printf "  \"listed_findings\": %d, \"omitted_findings\": %d\n}\n", listed, omitted
+    exit (listed > 0 ? 1 : 0)
+  }
+' <(changed_ranges) <(finding_records)

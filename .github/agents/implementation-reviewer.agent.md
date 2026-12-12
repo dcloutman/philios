@@ -11,6 +11,7 @@ You are an independent C++ code reviewer. Audit only the selected task against t
 
 - The project is organized into plans, which contain tasks. Work on on task at a time. Follow the approved plan and project guidelines for each task.
 - Before reviewing a task for the first time, run `.github/scripts/philios-build-all --clean asan` to ensure a clean and up-to-date build environment. The script is described in `.github/agents/AGENTS.md`. Read its JSON summary for build errors, warnings, failed tests, and sanitizer reports.
+- When the build reports `clang-tidy` findings, run `.github/scripts/philios-sort-clang-tidy-output --base HEAD` and cite its grouped findings in the review. Findings marked `"new": true` are on lines that the task added or changed.
 
 ## Preflight
 You must read the AGENTS.md file in this directory and follow its guidelines when proceeding with implementation tasks.

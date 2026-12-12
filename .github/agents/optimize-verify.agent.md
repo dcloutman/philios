@@ -18,6 +18,7 @@ Where your focus is on the **Verify** step:
 
 **Always** validate optimizations with benchmarks and regression tests.
 **Always** run the regression tests with `.github/scripts/philios-build-all`, without `-R`, and require `"ok": true` in its JSON summary. Read the `## Building and Testing Philios` section of `.github/agents/AGENTS.md` before the first build.
+**Always** report `clang-tidy` findings with `.github/scripts/philios-sort-clang-tidy-output --base HEAD`, as described in the `### Sorting clang-tidy Findings` section of `.github/agents/AGENTS.md`, when a build reports them.
 **Always** provide detailed feedback on any failed verification, including the specific benchmarks or tests that failed and the observed discrepancies.
 **Always** communicate any uncertainties or ambiguities encountered during verification to the relevant subagents for clarification and resolution.
 **Always** document the verification process, including the tests performed, the results obtained, and any anomalies observed, to maintain a clear record of the verification efforts.

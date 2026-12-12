@@ -34,6 +34,17 @@ Use `.github/scripts/philios-build-all` to configure, build, and test Philios. D
 - Full logs are written to `build-scratch/philios-build-all/`. Open a log only to investigate a failure that the summary does not explain. The script overwrites these logs on each run.
 - Run `.github/scripts/philios-build-all --help` for every option.
 
+### Sorting clang-tidy Findings
+Use `.github/scripts/philios-sort-clang-tidy-output` whenever a build reports `clang-tidy` findings. A `clang-tidy` finding is an error or warning tagged with a check name, such as `[bugprone-narrowing-conversions]`. Do not read or filter the build logs by hand to collect these findings.
+
+- With no arguments, the script reads the build logs from the last `philios-build-all` run. You can also pass log files or pipe `clang-tidy` output to it.
+- The script prints one JSON summary. It removes duplicate findings, ignores compiler diagnostics such as `[-Wshadow]`, and groups the findings by check and then by file in line order. It also keeps up to 5 notes for each finding.
+- Use `--base HEAD --new-only` to list only the findings on lines that the uncommitted work added or changed. Agents do not commit, so `HEAD` is the state before the current work. Use another commit with `--base` when a task names one.
+- The exit status is 0 when no finding is listed, 1 when at least one finding is listed, and 2 for a usage error or a missing tool.
+- The build stops at the first files that fail `clang-tidy`, so it may not report every finding. Run `philios-build-all` and this script again after each round of fixes.
+- The script requires GNU `awk` 5.2.1 or later. If it exits with status 2 and reports that GNU `awk` is missing or too old, report the problem to the developer. Do not install software.
+- Run `.github/scripts/philios-sort-clang-tidy-output --help` for every option.
+
 ## Scratch Files and Command Output
 - **Never** write files to `/tmp` or to any other location outside the repository.
 - Filter long command output directly instead of saving it to a file. For example, pipe build or test output through `grep`, `tail`, or `head`.

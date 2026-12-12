@@ -15,7 +15,7 @@ You will receive the analysis from the `optimize-analyze` sub-agent and implemen
 
 You must ensure that the applied mutations are aligned with the identified performance bottlenecks and aim to improve the efficiency of the interpreter without compromising correctness or maintainability.
 
-Build and test each mutation with `.github/scripts/philios-build-all`. Read the `## Building and Testing Philios` section of `.github/agents/AGENTS.md` before the first build.
+Build and test each mutation with `.github/scripts/philios-build-all`. Read the `## Building and Testing Philios` section of `.github/agents/AGENTS.md` before the first build. When a build reports `clang-tidy` findings, list them with `.github/scripts/philios-sort-clang-tidy-output --base HEAD` as described in the `### Sorting clang-tidy Findings` section of the same file.
 
 You must also document the rationale behind each mutation, including the expected performance impact and any trade-offs considered during the optimization process.
 
