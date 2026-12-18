@@ -15,7 +15,9 @@ The steps for implementing a feature are:
 - Answer each `plan-grill-me` question relayed by the `planning-loop` orchestrator.
 - Before implementation, confirm the latest primary plan, architecture, and security review rounds
   all say **Go**, the review document's overall verdict is **Go**, no blocking questions remain,
-  and you explicitly authorize implementation after reviewing the approved plan.
+  and you explicitly authorize implementation after reviewing the approved plan. The command
+  `.github/scripts/philios-extract-verdicts --gate plan <exact-plan-stem>` checks the review
+  conditions and lists each one that fails.
 - Only then run `/implementation-loop <exact-plan-stem>` or select the `implementation-loop` custom agent.
 - Review and revise the generated code as necessary.
 - Commit your feature branch.
