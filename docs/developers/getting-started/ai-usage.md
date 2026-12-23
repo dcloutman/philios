@@ -105,3 +105,25 @@ Implementation artifacts are stored in `plans/` using
 standard documents are `<plan-id>-architecture_decisions.md`,
 `<plan-id>-implementation_notes.md`, `<plan-id>-code_review.md`, and
 `<plan-id>-security_review.md`. Keep earlier review rounds in the same plan-specific report.
+
+## Workflow Documents
+The agents write the plan, the grill record, the reviews, the task record, the architecture decisions, and the implementation notes with `.github/scripts/philios-doc`. The script writes the parts of each document that other scripts read: headings, finding IDs, status rows, verdict lines, the overall verdict, progress fields, revision entries, and dispositions. The agents write only the prose. This keeps every document in one format, and lets `philios-extract-verdicts` read the documents exactly instead of guessing.
+
+Each document written by the script starts with a `<!-- philios-doc: <type> v1 -->` line. Documents of plans 0001 to 0004 are in an older format. The script does not change them, and `philios-extract-verdicts` still reads them with heuristics.
+
+The format has these rules:
+
+- Every review finding has an ID: `P2.1`, `A1.3`, and `S2.2` in the plan review, `T3.2.1` (task 3, round 2) in the code review, `SEC1.4` in the security review, and `FIN2.3` in the final code review.
+- A finding stays open until a later round of the same review records `Resolved` or `Withdrawn` for it. Each new round lists the open findings that it must give a status.
+- `set-verdict` refuses a Go while a blocking finding or an open question remains, and it closes the round. Plan review verdicts set the overall verdict, and the final security Go sets the plan's status to `Approved`. Code review rounds set the task record's `Review` field.
+- The plan's Review Disposition table holds one row for each finding ID.
+- A `<!-- philios-doc: fill -->` line marks text that an agent must still write.
+
+You can use the script yourself. To start a plan from a draft, run `philios-doc plan create`. The command moves the draft into Appendix A and adds the required sections. To check every document of a plan, run `philios-doc check`:
+
+```bash
+.github/scripts/philios-doc plan create 0006
+.github/scripts/philios-doc check 0006
+```
+
+Run `.github/scripts/philios-doc --help` for every command. After you change `philios-doc`, its format library, or `philios-extract-verdicts`, run `.github/scripts/tests/test-philios-doc`.
