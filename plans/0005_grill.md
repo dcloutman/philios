@@ -1,3 +1,4 @@
+<!-- philios-doc: grill v1 -->
 # Grill Record for Plan 0005
 
 ## Session 2026-12-13
@@ -27,7 +28,7 @@
 - Plan draft left multiple semantics implicit (condition typing, ternary typing/precedence, scope creation, cast failures). The developer resolved these explicitly in D1–D12.
 
 ### Open Questions
-- None.
+None.
 
 ### Deferred / Out of Scope
 - Static compile-time branch compatibility rules stricter than D4/D6 are deferred (runtime compatibility chosen for this plan).

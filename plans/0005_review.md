@@ -1,3 +1,4 @@
+<!-- philios-doc: plan-review v1 -->
 # Review of Plan 0005
 
 **Overall verdict:** Go
@@ -9,17 +10,15 @@
 **Plan verdict:** No-go
 
 #### Earlier findings
-| Finding | Status | Reason |
-|---------|--------|--------|
-| None (first primary review round) | N/A | `plans/0005_review.md` did not exist before this review. |
+None.
 
 #### Findings
-##### High: AGENTS.md open-decision dependency is not dispositioned per plan workflow requirements
+##### P1.1 High: AGENTS.md open-decision dependency is not dispositioned per plan workflow requirements
 - **Plan reference:** `§4.10`, `§4.17`, `§7 AGENTS.md Impact` (`Update task: none`)
 - **Problem:** The plan resolves behavior covered by the `AGENTS.md` Open Decisions entry “Remaining numeric semantics ... conversions not defined by plan 0004” (new conversion and mixed-comparison semantics), but does not include an AGENTS update task and does not leave this as a blocking open question. Under the primary-review rubric’s Open Decisions check, this is incomplete.
 - **Recommendation:** Add explicit disposition for this dependency in-plan: either (a) a developer-owned AGENTS update step outside execution-agent tasks, or (b) a blocking open question that records the developer-approved exception to the usual AGENTS update requirement.
 
-##### Medium: Plan scope is very broad for one execution pass
+##### P1.2 Medium: Plan scope is very broad for one execution pass
 - **Plan reference:** `§2.3 Parts of This Plan`, `§8 Implementation Tasks`
 - **Problem:** The plan combines multiple major language features (control-flow suites/scopes, ternary, casts, new operators, lexer/parser/validator/runtime updates, docs, and full verification) in one plan, increasing execution risk and review surface.
 - **Recommendation:** Consider splitting into at least two execution plans (for example: Part A/B vs Part C) or add explicit phase gates/checkpoints that constrain each execution round.
@@ -39,19 +38,19 @@
 **Plan verdict:** No-go
 
 #### Earlier findings
-| Finding | Status | Reason |
-|---------|--------|--------|
-| High: AGENTS.md open-decision dependency is not dispositioned per plan workflow requirements | Resolved | Revision 4 records developer exception OQ-20 in §4.1/§7/§10.0, updates §11 disposition, and ties it to AC-6 and §8. |
-| Medium: Plan scope is very broad for one execution pass | Resolved | Revision 4 adds part checkpoints CP-A/CP-B/CP-C with strict pass gates (§2.3, §8, §9.0, AC-7), satisfying the phase-gate recommendation. |
+| ID | Status | Reason |
+|----|--------|--------|
+| P1.1 | Resolved | Revision 4 records developer exception OQ-20 in §4.1/§7/§10.0, updates §11 disposition, and ties it to AC-6 and §8. |
+| P1.2 | Resolved | Revision 4 adds part checkpoints CP-A/CP-B/CP-C with strict pass gates (§2.3, §8, §9.0, AC-7), satisfying the phase-gate recommendation. |
 
 #### Findings
-##### High: AC-6 conflicts with required implementation-notes checkpoint recording
+##### P2.1 High: AC-6 conflicts with required implementation-notes checkpoint recording
 - **Plan reference:** `§8 Implementation Tasks` ("At CP-A, CP-B, and CP-C ... The result is recorded in the implementation notes for that part.") and `§9 General acceptance criteria` (`AC-6`)
 - **Problem:** AC-6 forbids changing any file outside `src/`, `tests/`, `CMakeLists.txt`, and `docs/language-users/**` (`docs/index.md` optional), but §8 requires writing checkpoint results to implementation notes, which are plan artifacts outside that allowlist. This makes the plan internally inconsistent and not fully satisfiable as written.
 - **Recommendation:** Amend AC-6 (or §8) to explicitly allow the expected implementation-notes artifact path(s), while still forbidding `AGENTS.md` edits.
 
 #### Open questions for the developer
-- None.
+None.
 
 #### Notes for the secondary reviewers
 - Architecture: None.
@@ -68,17 +67,17 @@
 **Plan verdict:** Go
 
 #### Earlier findings
-| Finding | Status | Reason |
-|---------|--------|--------|
-| High (round 2): AC-6 conflicts with required implementation-notes checkpoint recording | Resolved | Revision 5 updates AC-6 to allow `plans/0005-<record>.md` records and explicitly names `plans/0005-implementation_notes.md` in §8 checkpoint step 3 and CP-A/B/C rows. |
-| High (round 1): AGENTS.md open-decision dependency is not dispositioned per plan workflow requirements | Resolved | Already resolved in revision 4 via OQ-20 developer exception and §7/§11 updates; revision 5 keeps this intact. |
-| Medium (round 1): Plan scope is very broad for one execution pass | Resolved | Already resolved in revision 4 by CP-A/CP-B/CP-C phase gates and part-bound task/test sequencing; revision 5 preserves this structure. |
+| ID | Status | Reason |
+|----|--------|--------|
+| P2.1 | Resolved | Revision 5 updates AC-6 to allow `plans/0005-<record>.md` records and explicitly names `plans/0005-implementation_notes.md` in §8 checkpoint step 3 and CP-A/B/C rows. |
+| P1.1 | Resolved | Already resolved in revision 4 via OQ-20 developer exception and §7/§11 updates; revision 5 keeps this intact. |
+| P1.2 | Resolved | Already resolved in revision 4 by CP-A/CP-B/CP-C phase gates and part-bound task/test sequencing; revision 5 preserves this structure. |
 
 #### Findings
-No new Critical, High, Medium, or Low findings.
+None.
 
 #### Open questions for the developer
-- None.
+None.
 
 #### Notes for the secondary reviewers
 - Architecture: None.
@@ -95,17 +94,17 @@ No new Critical, High, Medium, or Low findings.
 **Plan verdict:** Go
 
 #### Earlier findings
-| Finding | Status | Reason |
-|---------|--------|--------|
-| High (round 2): AC-6 conflicts with required implementation-notes checkpoint recording | Resolved | Revision 5 still keeps AC-6 and §8 consistent by allowing `plans/0005-<record>.md` records and naming `plans/0005-implementation_notes.md` for checkpoint results. |
-| High (round 1): AGENTS.md open-decision dependency is not dispositioned per plan workflow requirements | Resolved | The developer exception OQ-20 remains explicitly recorded in §4.1/§7/§10 and dispositioned in §11. |
-| Medium (round 1): Plan scope is very broad for one execution pass | Resolved | CP-A/CP-B/CP-C part gates, per-part tasking, and per-part test assignment remain in place (§2.3, §8, §9.0, AC-7). |
+| ID | Status | Reason |
+|----|--------|--------|
+| P2.1 | Resolved | Revision 5 still keeps AC-6 and §8 consistent by allowing `plans/0005-<record>.md` records and naming `plans/0005-implementation_notes.md` for checkpoint results. |
+| P1.1 | Resolved | The developer exception OQ-20 remains explicitly recorded in §4.1/§7/§10 and dispositioned in §11. |
+| P1.2 | Resolved | CP-A/CP-B/CP-C part gates, per-part tasking, and per-part test assignment remain in place (§2.3, §8, §9.0, AC-7). |
 
 #### Findings
-No new Critical, High, Medium, or Low findings.
+None.
 
 #### Open questions for the developer
-- None.
+None.
 
 #### Notes for the secondary reviewers
 - Architecture: None.
@@ -121,15 +120,13 @@ No new Critical, High, Medium, or Low findings.
 **Plan verdict:** Go
 
 #### Earlier findings
-| Finding | Status | Reason |
-|---------|--------|--------|
-| Round 4 had no findings. | N/A | No prior open primary-review defect to re-verify in this round. |
+None.
 
 #### Findings
-No new Critical, High, Medium, or Low findings.
+None.
 
 #### Open questions for the developer
-- None.
+None.
 
 #### Notes for the secondary reviewers
 - Architecture: None.
@@ -147,15 +144,13 @@ No new Critical, High, Medium, or Low findings.
 **Architecture verdict:** Go
 
 #### Earlier findings
-| Finding | Status | Reason |
-|---------|--------|--------|
-| None (first architecture review round) | N/A | No earlier `## Architecture Review` rounds exist in this file. |
+None.
 
 #### Findings
-No new Critical, High, Medium, or Low architectural findings.
+None.
 
 #### Open questions for the developer
-- None.
+None.
 
 #### Notes for the security reviewer
 - None.
@@ -173,15 +168,13 @@ No new Critical, High, Medium, or Low architectural findings.
 **Architecture verdict:** Go
 
 #### Earlier findings
-| Finding | Status | Reason |
-|---------|--------|--------|
-| Round 1 had no architectural findings. | N/A | No prior actionable architecture defect to re-verify. |
+None.
 
 #### Findings
-No new Critical, High, Medium, or Low architectural findings after full re-review.
+None.
 
 #### Open questions for the developer
-- None.
+None.
 
 #### Notes for the security reviewer
 - None.
@@ -201,15 +194,13 @@ No new Critical, High, Medium, or Low architectural findings after full re-revie
 **Architecture verdict:** Go
 
 #### Earlier findings
-| Finding | Status | Reason |
-|---------|--------|--------|
-| Round 2 had no architectural findings. | N/A | No prior actionable architecture defect to re-verify in this round. |
+None.
 
 #### Findings
-No new Critical, High, Medium, or Low architectural findings after re-review of revision 6.
+None.
 
 #### Open questions for the developer
-- None.
+None.
 
 #### Notes for the security reviewer
 - None.
@@ -229,15 +220,13 @@ No new Critical, High, Medium, or Low architectural findings after re-review of 
 **Security verdict:** Go
 
 #### Earlier findings
-| Finding | Status | Reason |
-|---------|--------|--------|
-| None (first security review round) | N/A | No earlier security-review rounds exist. |
+None.
 
 #### Findings
-No concrete Critical, High, Medium, or Low security findings.
+None.
 
-#### Open security questions for the developer
-- None.
+#### Open questions for the developer
+None.
 
 #### Key assumptions
 - The existing 2 MiB source limit, evaluation/call-depth controls, iterative environment
@@ -265,36 +254,34 @@ No concrete Critical, High, Medium, or Low security findings.
 **Security verdict:** No-go
 
 #### Earlier findings
-| Finding | Status | Reason |
-|---------|--------|--------|
-| Round 1 reported no findings. | N/A | There is no earlier actionable security finding to disposition; this round is a new independent review. |
+None.
 
 #### Findings
-##### High: `detachChildren` alone does not make destruction iterative
+##### S2.1 High: `detachChildren` alone does not make destruction iterative
 - **Plan reference:** §4.16 says each new node “implements `detachChildren`, so destroying a deeply nested tree or a long `elseif` chain never recurses once per node”; T2, T2B, and T2C require the node classes and `detachChildren` but do not require their destructors to initiate the worklist protocol.
 - **Rule:** C++ style guide, Ownership & Lifetime (“Destruction of linked structures ... must not recurse once per node”); AGENTS.md, Document Precedence (memory safety and no crashes are the first priority).
 - **Security impact:** In the existing AST design, `detachChildren` is called by an already-running destruction worklist; it is not automatically invoked by the base destructor. If a new child-owning node uses an implicit/default destructor, its `unique_ptr` and vector children are destroyed normally and nested `IfStmt`, `WhileStmt`, `BoundStmt`, `ConditionalExpr`, or `CastExpr` trees recurse through native destructors. Deep accepted input, parser-error cleanup, or teardown under ASan or a constrained native stack can therefore terminate with stack exhaustion despite §6.1’s claim.
 - **Recommendation:** Amend §4.16 and T2/T2B/T2C to require an explicit non-throwing destructor for every new child-owning node. Each destructor must move every child, including all condition/block pairs and the optional `else` block, into the existing intrusive worklist and destroy that worklist iteratively. Add direct-root destruction and parser-error cleanup tests for each new node shape, including the deepest accepted mixed tree and the longest accepted `elseif` list.
 
-##### Medium: Infinite `while` loops have no cooperative interrupt contract
+##### S2.2 Medium: Infinite `while` loops have no cooperative interrupt contract
 - **Plan reference:** §4.7 and §6.2 allow an infinite loop and state only that “Ctrl-C ends the process as today”; §6.4 says there is no new mutable global state.
 - **Rule:** C++ style guide, Naming & Layout, signal exception (the sole interrupt flag is set by the handler and polled by the execution context); CERT MSC54.
 - **Security impact:** `while` introduces the first deliberate indefinitely running evaluator path, but the plan neither installs the permitted signal flag nor requires polling it in the loop. Relying on default asynchronous process termination skips normal interpreter cleanup and does not implement the project’s cooperative cancellation design. A future or platform-specific signal setup can also leave a nonterminating script running because the evaluator has no cancellation point.
 - **Recommendation:** Define the script-visible cancellation result, allow exactly the style-guide interrupt flag, and require the execution context to poll it at least before each condition/body iteration and to leave scopes valid during cancellation. Add a CLI test that interrupts a nonterminating loop and verifies bounded termination, the decided nonzero status/diagnostic, cleanup, and sanitizer cleanliness.
 
-##### Medium: Mixed `Integer`/`Float` comparison lacks boundary verification needed to protect its float-to-integer cast
+##### S2.3 Medium: Mixed `Integer`/`Float` comparison lacks boundary verification needed to protect its float-to-integer cast
 - **Plan reference:** §6.3 permits conversion of `std::trunc(Float)` to `Integer` after comparison with `-2^63` and `2^63`; T5-CMP-1 and T5-CMP-2 test the endpoints and a few large equal/inexact values.
 - **Rule:** CERT FLP34-C; C++ style guide, Integers, Floats & Conversions.
 - **Security impact:** The intended algorithm is safe only if every path proves the truncated `double` lies in `[-2^63, 2^63)` before conversion. The tests do not cover the representable values immediately inside and outside both bounds, negative and positive fractional values, the smallest subnormal, signed operand order, or all four operators. An off-by-one boundary implementation can perform an out-of-range floating-to-integer conversion, which is undefined behavior reachable from a comparison expression.
 - **Recommendation:** Make the helper contract explicitly require the half-open range check before every floating-to-integer conversion and forbid using `static_cast<double>(INT64_MAX)` as an inclusive upper bound. Extend pure-helper and UBSan tests to the adjacent representable values around both bounds, `±0.5`, the smallest subnormal, both operand orders, and `<`, `<=`, `>`, and `>=`.
 
-##### Medium: Security tests omit mixed-prefix, unwind, and lexer-boundary cases
+##### S2.4 Medium: Security tests omit mixed-prefix, unwind, and lexer-boundary cases
 - **Plan reference:** §4.2 defines `.`/Float ambiguity and nine new negative-literal positions; §4.14 and §6.1 claim bounded handling of mixed prefix runs and nested control flow; §4.4 promises block release on normal completion, `return`, and runtime error. T5-LEX-2 tests only two negative-literal positions, T5-NEST-3 uses casts alone, and §9 has no deep runtime-error-unwind case.
 - **Rule:** AGENTS.md, C++ Code Verification (regression tests for every touched boundary, including malformed and deeply nested input); C++ style guide, Ownership & Lifetime and Errors & Diagnostics.
 - **Security impact:** The untested combinations are exactly where lexer state, manually balanced parser nesting counters, and RAII scope teardown can diverge. Inputs such as a `.` adjacent to a negative literal versus a digit-run Float, a 100,000-token mixed `!`/unary-`-`/cast run, or a runtime error/`return` from the deepest block chain could expose an out-of-bounds lexer read, leaked nesting count, recursive cleanup, or premature destruction without detection.
 - **Recommendation:** Add lexer cases for every newly listed negative-literal position and boundary forms including `1.-2`, `1 . -2`, `x.-1.5`, `.5`, `1 .5`, and `1.5.2`; add accepted-limit and 100,000-token mixed prefix/cast parser cases; and add ASan/UBSan tests for returning a block-local value and throwing a runtime error from the deepest mixed `if`/`while`/`bound` chain while verifying all block environments are released.
 
-#### Open security questions for the developer
+#### Open questions for the developer
 - What diagnostic and exit status should cooperative Ctrl-C cancellation of a running `while` loop produce? This observable behavior must be decided before the interrupt requirement can be implemented without inventing language/CLI semantics.
 
 #### Key assumptions
@@ -319,18 +306,18 @@ No concrete Critical, High, Medium, or Low security findings.
 **Security verdict:** Go
 
 #### Earlier findings
-| Finding | Status | Reason |
-|---------|--------|--------|
-| High (round 2): `detachChildren` alone does not make destruction iterative | Resolved | Revision 6 §4.16 now requires every new child-owning node to have an explicit non-throwing, non-allocating destructor that moves every child onto the existing intrusive worklist and calls `destroyWorklist`, as well as the matching `detachChildren`; T2/T2B/T2C, §6.1, AC-3, and T5-NEST-8/T5-NEST-9 cover direct-root and parser-error destruction for every new shape. |
-| Medium (round 2): Infinite `while` loops have no cooperative interrupt contract | Resolved | Revision 6 §2.2, §4.7, §6.2, and §6.4 make the already-approved plan 0001/0002 default-`SIGINT` policy explicit, and T5-WHILE-3 verifies signal termination with a timeout. The earlier recommendation for cooperative cancellation is withdrawn because the style guide permits an interrupt flag but does not require one, and the existing language/CLI decision expressly rejects installing one. |
-| Medium (round 2): Mixed `Integer`/`Float` comparison lacks boundary verification | Resolved | Revision 6 §6.3 confines the only float-to-integer cast to an explicit finite, half-open `[-2^63, 2^63)` guard, bans the rounded `INT64_MAX` upper bound, and derives every operator and operand order from one three-way helper; T11A and T5-CMP-2/T5-CMP-6 add adjacent-bound, fractional, subnormal, extreme, reversed-order, all-operator, and float-cast-overflow sanitizer coverage. |
-| Medium (round 2): Security tests omit mixed-prefix, unwind, and lexer-boundary cases | Resolved | Revision 6 §6.1–§6.2 and T5-LEX-3/T5-NEST-9/T5-NEST-10/T5-NEST-11 cover every new negative-literal position, `.`/Float adjacency and exact-size end-of-input lookahead, accepted and over-limit mixed prefix runs, parser-error cleanup, and deepest accepted return/runtime-error environment unwinding under ASan/UBSan. |
+| ID | Status | Reason |
+|----|--------|--------|
+| S2.1 | Resolved | Revision 6 §4.16 now requires every new child-owning node to have an explicit non-throwing, non-allocating destructor that moves every child onto the existing intrusive worklist and calls `destroyWorklist`, as well as the matching `detachChildren`; T2/T2B/T2C, §6.1, AC-3, and T5-NEST-8/T5-NEST-9 cover direct-root and parser-error destruction for every new shape. |
+| S2.2 | Resolved | Revision 6 §2.2, §4.7, §6.2, and §6.4 make the already-approved plan 0001/0002 default-`SIGINT` policy explicit, and T5-WHILE-3 verifies signal termination with a timeout. The earlier recommendation for cooperative cancellation is withdrawn because the style guide permits an interrupt flag but does not require one, and the existing language/CLI decision expressly rejects installing one. |
+| S2.3 | Resolved | Revision 6 §6.3 confines the only float-to-integer cast to an explicit finite, half-open `[-2^63, 2^63)` guard, bans the rounded `INT64_MAX` upper bound, and derives every operator and operand order from one three-way helper; T11A and T5-CMP-2/T5-CMP-6 add adjacent-bound, fractional, subnormal, extreme, reversed-order, all-operator, and float-cast-overflow sanitizer coverage. |
+| S2.4 | Resolved | Revision 6 §6.1–§6.2 and T5-LEX-3/T5-NEST-9/T5-NEST-10/T5-NEST-11 cover every new negative-literal position, `.`/Float adjacency and exact-size end-of-input lookahead, accepted and over-limit mixed prefix runs, parser-error cleanup, and deepest accepted return/runtime-error environment unwinding under ASan/UBSan. |
 
 #### Findings
-No new Critical, High, Medium, or Low security findings.
+None.
 
-#### Open security questions for the developer
-- None.
+#### Open questions for the developer
+None.
 
 #### Key assumptions
 - The existing function-call contract continues to retain the callee and its shared function declaration for the full reentrant call, and `Completion` continues to own a returned value while suite environments are released.
