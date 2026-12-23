@@ -1,0 +1,294 @@
+#!/usr/bin/env bash
+# Tests philios-doc and its use by philios-extract-verdicts. Builds a scratch plans directory in
+# build-scratch/philios-doc-tests/, runs the workflow commands against it, and checks the results
+# and the rejections. Prints one line per failed check and exits with status 1 if any check fails.
+
+set -uo pipefail
+export LC_ALL=C LANG=C PHILIOS_DOC_DATE=2026-12-23
+
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P) || exit 2
+root=${script_dir%/.github/scripts}
+work="$root/build-scratch/philios-doc-tests"
+plans="$work/plans"
+doc() { "$script_dir/philios-doc" --plans-dir "$plans" "$@"; }
+verdicts() { "$script_dir/philios-extract-verdicts" --plans-dir "$plans" "$@"; }
+fill() { sed -i 's/<!-- philios-doc: fill -->/Written./' "$1"; }
+
+failures=0
+checks=0
+pass() { checks=$((checks + 1)); }
+fail() { checks=$((checks + 1)); failures=$((failures + 1)); printf 'FAIL: %s\n' "$1"; }
+
+# Runs a command that must succeed. Standard input is passed through.
+ok() {
+  local what=$1; shift
+  local out
+  if out=$("$@" 2>&1); then pass; else fail "$what: $out"; fi
+}
+# Runs a command that must exit with status 1 and print text matching a pattern.
+rejects() {
+  local what=$1 pattern=$2; shift 2
+  local out status
+  out=$("$@" 2>&1); status=$?
+  if ((status == 1)) && grep -qE -- "$pattern" <<<"$out"; then pass; else fail "$what (status $status): $out"; fi
+}
+has() { if grep -qE -- "$2" "$3"; then pass; else fail "$1"; fi; }
+lacks() { if grep -qE -- "$2" "$3"; then fail "$1"; else pass; fi; }
+
+rm -rf -- "$work"
+mkdir -p -- "$plans"
+printf '# Defining Widgets\n\n## Declaration\nWidgets are declared.\n' >"$plans/9001.md"
+review="$plans/9001_review.md"
+
+# Plan creation from a free-form draft.
+ok 'plan create from a draft' doc plan create 9001
+has 'the draft title becomes the plan title' '^# Plan 9001: Defining Widgets$' "$plans/9001.md"
+has 'draft headings move down two levels' '^#### Declaration$' "$plans/9001.md"
+rejects 'a new plan fails check while placeholders remain' 'Placeholders' doc plan check 9001
+rejects 'plan create refuses a version 1 plan' 'already a version 1 plan' doc plan create 9001
+
+# Plan review round 1.
+rejects 'the Architecture Review cannot start first' 'The Plan Review creates it' \
+  doc plan-review start-round --section architecture 9001
+ok 'start a plan review round' doc plan-review start-round --section plan 9001
+ok 'add two findings' doc plan-review add-finding --section plan 9001 <<'EOF'
+severity: high
+title: The `widget` grammar is missing
+plan reference: §4
+problem: No grammar.
+  A second line | with a pipe.
+recommendation: Add one.
+---
+severity: Low
+title: Typo
+plan reference: §1
+problem: A typo.
+recommendation: Fix it.
+EOF
+has 'findings receive IDs' '^##### P1\.1 High: The `widget` grammar is missing$' "$review"
+has 'continuation lines stay in the list item' '^  A second line \| with a pipe\.$' "$review"
+has 'the second finding is P1.2' '^##### P1\.2 Low: Typo$' "$review"
+rejects 'an unknown field is rejected' 'unknown field "impact"' doc plan-review add-finding --section plan 9001 <<'EOF'
+severity: Low
+title: x
+impact: x
+EOF
+rejects 'a missing field is rejected' 'has no "recommendation" field' doc plan-review add-finding --section plan 9001 <<'EOF'
+severity: Low
+title: x
+plan reference: x
+problem: x
+EOF
+rejects 'a heading in a field is rejected' 'may not contain the heading' doc plan-review add-finding --section plan 9001 <<'EOF'
+severity: Low
+title: x
+plan reference: x
+problem: x
+  ## Injected section
+recommendation: x
+EOF
+rejects 'a marker in a field is rejected' 'may not contain' doc plan-review add-question --section plan 9001 <<'EOF'
+<!-- philios-doc: fill -->
+EOF
+rejects 'a verdict needs every placeholder replaced' 'placeholder' doc plan-review set-verdict --section plan no-go 9001
+fill "$review"
+ok 'add a question' doc plan-review add-question --section plan 9001 <<<'Should widgets nest?'
+rejects 'Go is refused with an open High finding and a question' 'cannot be Go.*open question.*Critical or High' \
+  doc plan-review set-verdict --section plan go 9001
+ok 'No-go closes the round' doc plan-review set-verdict --section plan no-go 9001
+has 'No-go sets the overall verdict' '^\*\*Overall verdict:\*\* No-go$' "$review"
+rejects 'a closed round takes no findings' 'has no open round' doc plan-review add-question --section plan 9001 <<<'x'
+
+# The plan composer's dispositions.
+rejects 'a disposition needs an existing finding' 'has no finding P1\.9' doc plan set-disposition P1.9 accepted 9001 <<<'x'
+ok 'set the status' doc plan set-status 'ready for review' 9001
+fill "$plans/9001.md"
+ok 'dispose of P1.1' doc plan set-disposition P1.1 accepted 9001 <<<'Added the grammar.'
+rejects 'check reports an open finding without a disposition' 'P1\.2 has no disposition' doc plan check 9001
+ok 'dispose of P1.2' doc plan set-disposition P1.2 rejected 9001 <<<'Not a typo.'
+ok 'dispose of P1.2 again' doc plan set-disposition P1.2 'accepted in part' 9001 <<<'Partly a typo.'
+if (($(grep -c '^| P1\.2 ' "$plans/9001.md") == 1)); then pass; else fail 'a repeated disposition replaces its row'; fi
+ok 'add a revision' doc plan add-revision 9001 <<<'Answered P1.1 and P1.2.'
+has 'revisions are numbered' '^- \*\*Revision 1 \(2026-12-23\)\.\*\* Answered' "$plans/9001.md"
+ok 'the plan passes check' doc plan check 9001
+rejects 'Approved needs an overall Go' 'overall verdict of its version 1 review document is Go' \
+  doc plan set-status approved 9001
+
+# Plan review round 2 and the secondary reviews.
+ok 'start round 2' doc plan-review start-round --section plan 9001
+has 'round 2 lists the open findings' '^\| P1\.1 \| <!-- philios-doc: fill --> \|' "$review"
+rejects 'an unknown status is rejected' 'unknown status' doc plan-review set-status P1.1 fixed 9001 <<<'x'
+ok 'resolve P1.1' doc plan-review set-status P1.1 resolved 9001 <<<'Grammar | added.'
+has 'a pipe in a reason is escaped' '^\| P1\.1 \| Resolved \| Grammar \\\| added\. \|$' "$review"
+ok 'resolve P1.2' doc plan-review set-status P1.2 withdrawn 9001 <<<'Not a defect.'
+fill "$review"
+rejects 'check reports an open round' 'has no verdict yet' doc plan-review check 9001
+ok 'Go after every finding is closed' doc plan-review set-verdict --section plan go 9001
+has 'a plan Go waits for the architecture review' 'Overall verdict:\*\* Pending architecture review$' "$review"
+ok 'start the architecture review' doc plan-review start-round --section architecture 9001
+fill "$review"
+ok 'architecture Go' doc plan-review set-verdict --section architecture go 9001
+ok 'start the security review' doc plan-review start-round --section security 9001
+fill "$review"
+ok 'security Go' doc plan-review set-verdict --section security go 9001
+has 'the final Go approves the plan' '^- \*\*Status:\*\* Approved$' "$plans/9001.md"
+ok 'the plan gate passes' verdicts --gate plan 9001
+ok 'every document passes check' doc check 9001
+
+# A later round may reopen a closed finding.
+ok 'start round 3' doc plan-review start-round --section plan 9001
+has 'a new round withdraws the approval' '^- \*\*Status:\*\* Ready for review$' "$plans/9001.md"
+lacks 'closed findings get no row' '^\| P1\.1 \| <!-- philios-doc' "$review"
+ok 'reopen P1.1' doc plan-review set-status P1.1 unresolved 9001 <<<'The grammar was removed again.'
+fill "$review"
+rejects 'a reopened High finding blocks Go' 'Critical or High' doc plan-review set-verdict --section plan go 9001
+ok 'No-go for round 3' doc plan-review set-verdict --section plan no-go 9001
+if verdicts --gate plan 9001 >/dev/null; then fail 'the plan gate fails after a No-go'; else pass; fi
+
+# Tampering is caught by check.
+cp -- "$review" "$work/review.bak"
+sed -i '0,/^\*\*Plan verdict:\*\* No-go$/{s/^\*\*Plan verdict:\*\* No-go$/**Plan verdict:** Go/}' "$review"
+rejects 'check catches a hand-written Go' 'verdict is Go, but 1 blocking' doc plan-review check 9001
+cp -- "$work/review.bak" "$review"
+sed -i '/^| P1\.2 | Withdrawn /d' "$review"
+rejects 'check catches a missing status row' 'no row for P1\.2' doc plan-review check 9001
+cp -- "$work/review.bak" "$review"
+
+# Implementation records.
+ok 'create the task record' doc tasks create 9001
+fill "$plans/9001-implementation-tasks.md"
+ok 'add tasks' doc tasks add-task 9001 <<'EOF'
+title: Lexer
+plan references: §4.2
+dependencies: none
+scope: `src/lexer/`
+implementation objective: Lex widgets.
+stub and unit-test work: Stub the lexer.
+acceptance criteria: AC-1.
+---
+title: Parser
+plan references: §4.3
+dependencies: 1
+scope: `src/parser/`
+implementation objective: Parse widgets.
+stub and unit-test work: Stub the parser.
+acceptance criteria: AC-2.
+EOF
+rejects 'a dependency on a later task is rejected' 'numbers of earlier tasks' doc tasks add-task 9001 <<'EOF'
+title: Bad
+plan references: x
+dependencies: 9
+scope: x
+implementation objective: x
+stub and unit-test work: x
+acceptance criteria: x
+EOF
+rejects 'a task cannot start before its dependencies' 'depends on task 1' \
+  doc --task 2 tasks set-progress 'stub and tests' 'in progress' 9001
+rejects 'implementation needs finished stubs' 'after its stubs are Done' doc --task 1 tasks set-progress implementation done 9001
+ok 'stubs done' doc --task 1 tasks set-progress stub-and-tests done 9001
+rejects 'a task review needs a finished implementation' 'Review it after it is Done' doc --task 1 code-review start-round 9001
+ok 'implementation done' doc --task 1 tasks set-progress implementation done 9001
+ok 'start a task review' doc --task 1 code-review start-round 9001
+if [[ $(doc --task 1 tasks get review 9001) == 'In progress' ]]; then pass; else fail 'start-round sets Review to In progress'; fi
+ok 'add a Low finding' doc --task 1 code-review add-finding 9001 <<'EOF'
+severity: low
+title: Naming
+location: `src/lexer/lexer.cpp:10`
+problem: A poor name.
+required change: Rename it.
+EOF
+fill "$plans/9001-code_review.md"
+rejects 'a task review is not GO with an open Low finding' 'no open finding' doc --task 1 code-review set-verdict go 9001
+ok 'task NO-GO' doc --task 1 code-review set-verdict no-go 9001
+if [[ $(doc --task 1 tasks get review 9001) == NO-GO ]]; then pass; else fail 'set-verdict sets Review'; fi
+ok 'start task round 2' doc --task 1 code-review start-round 9001
+ok 'resolve T1.1.1' doc code-review set-status T1.1.1 resolved 9001 <<<'Renamed.'
+fill "$plans/9001-code_review.md"
+ok 'task GO' doc --task 1 code-review set-verdict go 9001
+ok 'the task gate passes' verdicts --gate task --task 1 9001
+rejects 'the security review needs the tasks gate' 'Task 2 has Stub and tests' doc security-review start-round 9001
+for field in 'stub and tests' implementation; do doc --task 2 tasks set-progress "$field" done 9001 >/dev/null 2>&1; done
+doc --task 2 code-review start-round 9001 >/dev/null 2>&1
+fill "$plans/9001-code_review.md"
+ok 'task 2 GO' doc --task 2 code-review set-verdict go 9001
+rejects 'the final review needs the security gate' '"security" gate' doc final-review start-round 9001
+ok 'start the security review' doc security-review start-round 9001
+rejects 'findings must name existing tasks' 'names task 7' doc security-review add-finding 9001 <<'EOF'
+severity: Medium
+title: Overflow
+tasks: 1, 7
+location: `src/a.cpp:3`
+rule: INT30-C
+security impact: A crash.
+remediation: Check the range.
+EOF
+ok 'add a security finding' doc security-review add-finding 9001 <<'EOF'
+severity: Medium
+title: Overflow
+tasks: 1,2
+location: `src/a.cpp:3`
+rule: INT30-C
+security impact: A crash.
+remediation: Check the range.
+EOF
+fill "$plans/9001-security_review.md"
+ok 'security GO with an open Medium finding' doc security-review set-verdict go 9001
+if grep -q '"security_review": .*"format": "v1".*"medium": 1' <<<"$(verdicts 9001)"; then pass; else fail 'the verdict script counts the open Medium finding'; fi
+ok 'start the final review' doc final-review start-round 9001
+rejects 'an unknown area is rejected' 'unknown area' doc final-review add-finding 9001 <<'EOF'
+severity: Low
+title: x
+tasks: 1
+area: vibes
+location: x
+problem: x
+recommendation: x
+EOF
+fill "$plans/9001-final-code-review.md"
+ok 'final GO' doc final-review set-verdict go 9001
+ok 'the complete gate passes' verdicts --gate complete 9001
+
+# Notes, architecture decisions, and the grill record.
+ok 'add a note' doc --task 1 notes add implementation 9001 <<'EOF'
+Implemented the lexer.
+
+### Test results
+All tests passed.
+EOF
+rejects 'a level 2 heading in a note is rejected' 'level 3 or deeper' doc notes add observation 9001 <<<'## Bad'
+ok 'create the architecture record' doc architecture create 9001
+fill "$plans/9001-architecture_decisions.md"
+ok 'add a re-run' doc architecture add-rerun 9001 <<<'Re-ran after a stall.'
+ok 'start a grill session' doc grill start-session 9001
+rejects 'one session per day' 'exists. Add to it instead' doc grill start-session 9001
+ok 'add decisions' doc grill add decision 9001 <<'EOF'
+question: Do widgets nest?
+decision: No.
+rationale: Simpler.
+plan section: §4
+---
+question: How large is a widget?
+decision: 8 bytes.
+rationale: Alignment.
+plan section: §6
+EOF
+has 'decisions are numbered' '^\| D2 \| How large is a widget\? \|' "$plans/9001_grill.md"
+rejects 'an open decision needs yes or no' 'agents.md update' doc grill add open-decision 9001 <<'EOF'
+entry: Numerics
+decision: still open
+agents.md update: maybe
+EOF
+ok 'every document passes check' doc check 9001
+
+# Older documents are never changed.
+printf '# Plan 9002\n' >"$plans/9002.md"
+printf '# Review of Plan 9002\n\n**Overall verdict:** Go\n' >"$plans/9002_review.md"
+cp -- "$plans/9002_review.md" "$work/legacy.bak"
+rejects 'a legacy review is not changed' 'not a version 1 document' doc plan-review start-round --section plan 9002
+if cmp -s -- "$plans/9002_review.md" "$work/legacy.bak"; then pass; else fail 'the legacy review is unchanged'; fi
+if [[ $(doc check 9002) == *'not a version 1 document, so it was not checked'* ]]; then pass; else fail 'check skips legacy documents'; fi
+
+rm -rf -- "$work"
+printf '%d of %d checks passed.\n' "$((checks - failures))" "$checks"
+((failures == 0))
