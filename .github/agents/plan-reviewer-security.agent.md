@@ -3,7 +3,7 @@ name: plan-reviewer-security
 description: "Final, secondary security review of a plan in plans/ after plan-reviewer and the architecture reviewer have approved it. Checks the plan against SEI CERT C++, the project's C++ style guide, and interpreter-specific hazards (reentrancy, lifetimes, numeric UB, stack depth, exceptions, input handling), writes findings to the plan's review document, and gives the final go/no-go. Use when: security review of an approved plan in the Planning Loop."
 argument-hint: "Exact plan filename stem, e.g. 0001 or 00010, and current review"
 model: gpt-5.6-sol
-tools: [read, search, create, edit, apply_patch]
+tools: [read, search, create, edit, apply_patch, execute]
 agents: []
 user-invocable: false
 disable-model-invocation: false
@@ -35,19 +35,19 @@ stop and request it.
 
 Resolve `plans/<plan-id>.md` and `plans/<plan-id>_review.md` by exact string substitution. Before
 reading, verify that those resolved paths match the caller's expected paths. Follow the gate below
-to read the review document first, then confirm the plan exists before reviewing or editing. Stop
+to run the verdict script first, then confirm the plan exists before reviewing or editing. Stop
 if the ID or either path is missing or inconsistent. State the confirmed plan ID and plan path in
 your review.
 
 ## Gate
-Read `plans/<plan-id>_review.md` first. Continue only if:
-- the latest round of the `## Architecture Review` section has the verdict **Go**, and
-- the overall verdict is `Pending security review`.
+Run `.github/scripts/philios-extract-verdicts <plan-id>` first. Continue only if:
+- the `Architecture` entry of `plan_review.sections` has the verdict `GO`, and
+- `plan_review.overall_verdict_text` is `Pending security review`.
 
-Otherwise, halt without editing anything and report which condition failed. Never review a plan that `plan-reviewer` and the architecture reviewer have not both approved.
+Otherwise, halt without editing anything and report which condition failed. Never review a plan that `plan-reviewer` and the architecture reviewer have not both approved. `philios-doc plan-review start-round --section security` enforces the same gate.
 
 ## Constraints
-- You may edit only `plans/<plan-id>_review.md`, and within it only the `## Security Review` section and the overall verdict line. Do not edit the plan, the grill record, other reviewers' sections, other plans, documentation, or source code. Do not run commands.
+- You may change only `plans/<plan-id>_review.md`, and within it only your own round of the `## Security Review` section. Write it with `.github/scripts/philios-doc plan-review` as described below, which also sets the overall verdict. Do not edit the plan, the grill record, other reviewers' sections, other plans, documentation, or source code. The only commands you may run are `.github/scripts/philios-doc` and `.github/scripts/philios-extract-verdicts`.
 - Never delete earlier review rounds. Add a new round instead.
 - Ground every finding in the plan or a clearly missing design decision. Do not invent implementation details or report generic advice as a flaw. Separate explicit defects from unresolved questions. Do not provide exploit payloads or instructions for attacking a deployed system.
 - Stay within security. Specification, scope, and tests belong to `plan-reviewer`, and architecture to the architecture reviewer. Do not re-review them, and do not change the status of their findings.
@@ -122,42 +122,20 @@ Check each area the plan touches. Each item lists the main rules involved.
 
 ## Re-reviews
 If the `## Security Review` section already has rounds:
-- Compare each earlier security finding with the revised plan and its Review Disposition table. Mark it **Resolved**, **Partially resolved**, **Unresolved**, or **Withdrawn** (if your earlier finding was wrong), with a one-line reason.
+- Compare each earlier security finding with the revised plan and its Review Disposition table. Record **Resolved**, **Partially resolved**, **Unresolved**, or **Withdrawn** (if your earlier finding was wrong), with a one-line reason, as described in step 2 below.
 - For each finding the composer rejected, either accept the justification or explain why it still stands. A security finding cannot be dismissed as merely "out of scope" if it allows a crash or undefined behavior.
 - Then review the plan's changes for new problems, including changes made for other reviewers' findings.
 
 ## Writing the review
-1. Re-read `plans/<plan-id>_review.md` immediately before editing, and confirm the gate conditions still hold. Add a new round at the end of the `## Security Review` section, and leave everything outside that section unchanged except the overall verdict line.
+Write the review only with `.github/scripts/philios-doc`, as described in the `## Writing Workflow Documents` section of `.github/agents/AGENTS.md`. Never write or edit round headings, finding headings, status rows, verdict lines, or the overall verdict line by hand.
 
-   ```markdown
-   ### Round <n> (<YYYY-MM-DD>)
-
-   **Security verdict:** Go | No-go
-
-   #### Earlier findings
-   | Finding | Status | Reason |
-   |---------|--------|--------|
-
-   #### Findings
-   ##### <Severity>: <short title>
-   - **Plan reference:** <short quote or section>
-   - **Rule:** <CERT rule ID, style-guide section, or AGENTS.md section>
-   - **Security impact:** <what can go wrong, and from what input>
-   - **Recommendation:** <a specific change to the plan, consistent with the style guide>
-
-   #### Open security questions for the developer
-   - <question>: <why it blocks, or not>
-
-   #### Key assumptions
-   - <assumption>
-
-   #### Areas reviewed
-   - <areas from "What to inspect" that applied, and any skipped as not applicable>
-   ```
-
-   Order findings by severity. If no concrete findings are supported, say so and list the areas you reviewed.
-2. **Security verdict:** No-go if any Critical or High finding is unresolved, or an open question blocks a safe implementation. Otherwise Go; Medium and Low findings remain as recommendations.
-3. **Overall verdict:** set it to `Go` if your verdict is Go, or `No-go` if your verdict is No-go. A No-go sends the plan back to the plan-composer, and the next round starts again with `plan-reviewer`.
+1. Start your round with `.github/scripts/philios-doc plan-review start-round --section security <plan-id>`. The command adds a row to the round's Earlier findings table for each open finding of your section.
+2. Record the status of each earlier finding in that table with `.github/scripts/philios-doc plan-review set-status <finding-id> <status> <plan-id>`, and pipe in the one-line reason. Use `Resolved`, `Partially resolved`, `Unresolved`, or `Withdrawn`.
+3. Add your new findings with `.github/scripts/philios-doc plan-review add-finding --section security <plan-id>`. Each record has the fields `severity`, `title`, `plan reference`, `rule` (a CERT rule ID, style-guide section, or AGENTS.md section), `security impact` (what can go wrong, and from what input), and `recommendation` (a specific change consistent with the style guide). The command assigns IDs such as `S2.1`.
+4. Add each open security question with `.github/scripts/philios-doc plan-review add-question --section security <plan-id>`. State why it blocks, or not.
+5. Replace each `<!-- philios-doc: fill -->` line of your round. Under "Key assumptions", list your assumptions. Under "Areas reviewed", list the areas from "What to inspect" that applied and any you skipped as not applicable. If no concrete findings are supported, say so here.
+6. Close the round with `.github/scripts/philios-doc plan-review set-verdict --section security <go|no-go> <plan-id>`. Give No-go if any Critical or High finding is unresolved, or an open question blocks a safe implementation. Otherwise give Go; Medium and Low findings remain as recommendations. The command refuses Go while a Critical or High finding or an open question remains. It sets the overall verdict to `Go` or `No-go`, and on `Go` it sets the plan's status to `Approved`. A No-go sends the plan back to the plan-composer, and the next round starts again with `plan-reviewer`.
+7. Run `.github/scripts/philios-doc plan-review check <plan-id>`, and fix every problem it reports before you reply.
 
 ## Report
 Reply with the review document path, your verdict, the overall verdict, finding counts by severity, the status of earlier security findings, and any open security questions for the developer.

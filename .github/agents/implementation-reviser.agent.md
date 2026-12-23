@@ -59,9 +59,9 @@ It is possible that the implementation loop may have stalled or encountered an i
 - When a finding reports content that was removed or restructured without plan authority, restore the original content exactly. Use read-only `git show` or `git diff` output as the reference.
 
 ## Responsibilities
-- Read the approved task record and the selected task's existing review rounds.
-- For valid findings aligned with the plan, apply surgical code and test revisions, then rebuild and re-run tests in Bash to confirm no regressions.
-- For reviewer suggestions that conflict with the explicit requirements or scope of the plan file, do not alter the code; instead, append a clear Markdown technical justification to `plans/<plan-id>-implementation_notes.md` referencing the plan.
-- Update only the selected task's `Revision` progress field. Set it to `Pending` while making revisions and `Done` when its revisions are complete.
+- Read the approved task record and the selected task's existing review rounds. The open findings of the task are the rows of the latest round's Earlier findings table that are not `Resolved` or `Withdrawn`, plus the findings of the latest round. `.github/scripts/philios-extract-verdicts <plan-id>` gives their counts.
+- For valid findings aligned with the plan, apply surgical code and test revisions, then rebuild and re-run tests in Bash to confirm no regressions. Record each revision with `.github/scripts/philios-doc --task <N> notes add revision <plan-id>`, citing the finding IDs.
+- For reviewer suggestions that conflict with the explicit requirements or scope of the plan file, do not alter the code; instead, add a clear technical justification that cites the finding ID and the plan with `.github/scripts/philios-doc --task <N> notes add justification <plan-id>`.
+- Update only the selected task's `Revision` progress field, with `.github/scripts/philios-doc --task <N> tasks set-progress revision <value> <plan-id>`. Set it to `Pending` while making revisions and `Done` when its revisions are complete. Writing notes and progress fields is described in the `## Writing Workflow Documents` section of `.github/agents/AGENTS.md`.
 - If a fix requires a plan change, wait for the plan to be revised and approved before changing code.
 - Summarize actions taken and deferred items so the orchestrator can rerun the selected task's review gate.

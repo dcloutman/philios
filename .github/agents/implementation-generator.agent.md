@@ -31,7 +31,7 @@ It is possible that the implementation loop may have stalled or encountered an i
 - Questions or blockers to resolve with the developer.
 
 ## Deliverables
-- Generate or update `plans/<plan-id>-implementation_notes.md`. Record non-obvious logic and constraints for the selected task. Do not introduce unapproved decisions. Use the exact filename stem from the plan path without numeric conversion and preserve notes from earlier tasks.
+- Add notes to `plans/<plan-id>-implementation_notes.md` only with `.github/scripts/philios-doc --task <N> notes add implementation <plan-id>`, as described in the `## Writing Workflow Documents` section of `.github/agents/AGENTS.md`. The command creates the file if it does not exist, and adds a dated entry without changing notes from earlier tasks. Record non-obvious logic and constraints for the selected task. Do not introduce unapproved decisions. Record test results with `notes add verification`.
 - Implement complete local C++ logic adhering strictly to the public interfaces and docblock contracts.
 
 ## Task Outline
@@ -44,8 +44,8 @@ It is possible that the implementation loop may have stalled or encountered an i
     - One full `ctest` run has completed in each of the three builds.
     - No tests failed or were skipped. The JSON summary must show `"ok": true` and an empty `not_run_tests` list for every variant.
     - No solo reruns.
-    - Test results have been recorded in the implementation notes.
-  - Update only the selected task's `Implementation` progress field in the task record.
+    - Test results have been recorded in the implementation notes with `notes add verification`.
+  - Update only the selected task's `Implementation` progress field, with `.github/scripts/philios-doc --task <N> tasks set-progress implementation <value> <plan-id>`.
     - If one or more test conditions were not met, set it to `In progress`.
     - Otherwise set it to `Done`.
 

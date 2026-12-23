@@ -3,7 +3,7 @@ name: optimize-loop
 description: Orchestrates the optimization loop across subagents.
 model: ['Claude Sonnet 4.6', 'GPT-5.6 Terra']
 tools: ['agent', 'read', 'search', 'execute', 'todo']
-agents: []
+agents: ['optimize-measure', 'optimize-analyze', 'optimize-mutate', 'optimize-verify']
 user-invocable: true
 disable-model-invocation: false
 argument-hint: "Provide any relevant context or instructions for the optimization loop."

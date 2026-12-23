@@ -1,5 +1,5 @@
 ---
-title: Optimize Loop: Verification Sub-Agent
+name: optimize-verify
 description: This sub-agent is responsible for verifying the optimizations applied by the optimization loop, ensuring correctness and performance improvements.
 model: ['GPT-5.6 Sol']
 tools: ['read', 'search', 'edit', 'create', 'apply_patch', 'execute']

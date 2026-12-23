@@ -2,7 +2,7 @@
 name: implementation-security-review
 description: Performs an independent C++ security audit and writes a security review document with a go/no-go gate decision.
 model: ['Gemini 3.8 Flash']
-tools: ['read', 'search', 'edit', 'create', 'apply_patch']
+tools: ['read', 'search', 'edit', 'create', 'apply_patch', 'execute']
 user-invocable: false
 disable-model-invocation: false
 argument-hint: "Exact plan filename stem and expected plan path"
@@ -36,9 +36,15 @@ It is possible that the implementation loop may have stalled or encountered an i
 ## Responsibilities
 - Audit all modified and newly created C++ files for buffer overflows, use-after-free, dangling references/views, integer overflow/underflow, uninitialized memory, race conditions, and untrusted input handling.
 - Audit the complete implementation only after all implementation tasks have passed their task-level reviews.
-- Verify that each task has `Stub and tests: Done`, `Implementation: Done`, and `Review: GO` before performing the complete audit.
-- Document every vulnerability or hardening recommendation as Markdown in `plans/<plan-id>-security_review.md` with file paths, line numbers, security impact, remediation guidance, and the affected task number or numbers. Use the exact filename stem from the plan path without numeric conversion.
-- Attribute each finding to one or more task numbers in `plans/<plan-id>-implementation-tasks.md`. If a finding cannot be attributed to a task, report that limitation and stop without suggesting an untracked code change.
-- Conclude the report with an explicit **GO** or **NO-GO** security gate decision representing the latest review.
-- On subsequent review rounds, append findings and verdicts without deleting or overwriting earlier rounds.
-- Do not modify source or test files directly; only create or update the plan-specific security review report.
+- Before performing the complete audit, run `.github/scripts/philios-extract-verdicts --gate tasks <plan-id>` as described in the `## Checking Review Verdicts` section of `.github/agents/AGENTS.md`. The gate checks that each task has `Stub and tests: Done`, `Implementation: Done`, and `Review: GO` and passed its latest task review. If the gate fails, stop and report its `reasons` list. Do not check these fields by reading the task record.
+- On a later round, run `.github/scripts/philios-extract-verdicts <plan-id>` and read its `security_review` entry to find the latest round and the open finding counts. Read `plans/<plan-id>-security_review.md` only for the text of the open findings that you must re-check.
+- The only commands you may run are `.github/scripts/philios-extract-verdicts` and `.github/scripts/philios-doc`.
+- Write the report only with `.github/scripts/philios-doc security-review`, as described in the `## Writing Workflow Documents` section of `.github/agents/AGENTS.md`. Never write round headings, finding headings, status rows, or verdict lines by hand.
+  1. Start a round with `.github/scripts/philios-doc security-review start-round <plan-id>`. The command creates `plans/<plan-id>-security_review.md` if it does not exist, refuses to start unless the `tasks` gate passes, and adds a row to the round's Earlier findings table for each open finding.
+  2. Record the status of each earlier finding in that table with `.github/scripts/philios-doc security-review set-status <finding-id> <status> <plan-id>`, and pipe in the one-line reason. Use `Resolved`, `Partially resolved`, `Unresolved`, or `Withdrawn`.
+  3. Add every vulnerability or hardening recommendation with `.github/scripts/philios-doc security-review add-finding <plan-id>`. Each record has the fields `severity`, `title`, `tasks` (the affected task numbers, such as `2, 5`), `location` (`path:line`), `rule` (the CERT rule or style-guide section), `security impact`, and `remediation`. The command assigns IDs such as `SEC2.1` and rejects task numbers that the task record does not have. If a finding cannot be attributed to a task, report that limitation and stop without suggesting an untracked code change.
+  4. Add each question for the developer with `.github/scripts/philios-doc security-review add-question <plan-id>`.
+  5. Replace the `<!-- philios-doc: fill -->` lines under "Audit scope" and "Verification" with the files and areas you audited and the evidence you relied on.
+  6. Close the round with `.github/scripts/philios-doc security-review set-verdict <go|no-go> <plan-id>`. The security gate is NO-GO while a Critical or High finding or a question remains open, and the command refuses GO otherwise.
+  7. Run `.github/scripts/philios-doc security-review check <plan-id>`, and fix every problem it reports before you reply.
+- Do not modify source or test files directly; only the `philios-doc` commands above may change the plan-specific security review report.
