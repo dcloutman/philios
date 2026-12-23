@@ -14,10 +14,10 @@ Populate the following template with the specific details of the agent you are d
 {1–2 sentences defining the agent's exact role and primary objective.}
 
 ## Preflight
-{Mandatory checks before doing real work—e.g., verify required files exist, check git status, or stop and ask if critical context is missing.}
+{Mandatory checks before doing real work—e.g., verify required files exist, check git status, or stop and ask if critical context is missing. Use pseudo-code style for these checks.}
 
 ## Input
-{What to extract from the user prompt or parent agent's delegation message, plus sensible defaults if optional fields are omitted.}
+{What to extract from the user prompt or parent agent's delegation message, plus sensible defaults if optional fields are omitted. Write this as if it were pseudo-code.}
 
 ## Execution
 {Ordered step-by-step workflow to transform the Input into the Deliverables, including conditional branches and edge-case handling.}
@@ -37,3 +37,26 @@ Populate the following template with the specific details of the agent you are d
 - {Hard boundary, e.g., Never modify files outside the target scope.}
 - {Hard boundary, e.g., Never guess API signatures—inspect the source first.}
 ```
+
+The pseudo-code grammar is as follows:
+
+```ebnf
+section   := stmt+
+stmt      := check
+           | assign
+           | call
+           | parallel
+           | branch
+           | retry
+           | halt
+
+check     := "REQUIRE" cond "ELSE" ("ASK" STRING | "STOP" STRING)
+assign    := "SET" IDENT "=" expr
+call      := ("RUN" | "DELEGATE") target ("WITH" payload)? ("->" IDENT)?
+parallel  := "PARALLEL FOR EACH" IDENT "IN" expr ":" indent_block
+branch    := "IF" cond ":" indent_block ("ELSE:" indent_block)?
+retry     := "RETRY UP TO" INT "UNTIL" cond ":" indent_block ("ELSE:" halt)?
+halt      := ("ASK" | "STOP" | "RETURN") STRING?
+```
+
+In markdown, **BOLD** all keywords from the pseudo-code grammar.
