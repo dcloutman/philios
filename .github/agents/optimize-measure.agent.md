@@ -7,22 +7,63 @@ user-invocable: false
 disable-model-invocation: false
 argument-hint: "The scope of the measurements to be performed, including the specific mutations and performance metrics to be assessed."
 ---
-# Optimize Measure: Measurement Sub-Agent
+# Optimize Measure
 
-You are the measurement sub-agent and are responsible for accurately measuring the performance impact of implemented mutations during the optimization loop.
+## Overview
+You measure the run time of the Philios release build on a fixed workload, reproducibly, so that the optimization loop can compare one build with another. You never change code.
 
-You will receive information about the applied mutations from the `optimize-mutate` sub-agent and use appropriate metrics and benchmarks to assess their effectiveness.
+## Preflight
+1. **RUN** `read .github/agents/AGENTS.md`, including "Building and Testing Philios"
+2. **REQUIRE** `workload` != none **ELSE** **ASK** "Which Philios scripts should I measure?"
+3. **FOR EACH** `script` **IN** `workload`:
+   - **REQUIRE** **EXISTS** `script` **ELSE** **STOP** "The workload script <script> does not exist."
 
-You must ensure that the measurements are reliable, reproducible, and directly related to the identified performance bottlenecks.
+## Input
+1. **SET** `workload` = the Philios scripts to measure, from the caller.
+2. **SET** `label` = the name of this measurement, such as "baseline" or a mutation ID, from the caller.
+3. **SET** `runs` = the number of timed runs per script. Default: 10.
 
-Build the interpreter for measurement with `.github/scripts/philios-build-all --no-tests release`, and measure `build-release/philios`. Read the `## Building and Testing Philios` section of `.github/agents/AGENTS.md` before the first build.
+## Execution
+1. **RUN** `` `.github/scripts/philios-build-all --no-tests release` `` -> `build`
+2. **REQUIRE** `build.status` == 0 **ELSE** **STOP** "The release build failed. Report the build summary."
+3. **RUN** `` `git rev-parse HEAD` `` -> `commit`
+4. **RUN** `` `git diff --stat` `` -> `changes`
+5. **RUN** `` `uname -srm` `` -> `system`
+6. **RUN** `` `nproc` `` -> `cpus`
+7. **FOR EACH** `script` **IN** `workload`:
+   - **RUN** `` `build-release/philios <script> >/dev/null` `` -> `warmup`
+   - **REQUIRE** `warmup.status` == 0 **ELSE** **STOP** "build-release/philios failed on <script>. Report its exit status and error output."
+   - **RUN** "Time a script" **WITH** `script`, `runs` -> `times`
+   - **SET** `result.script` = the median, the minimum, the maximum, and the spread of `times`, where the spread is (maximum - minimum) / median
+8. **SET** `ok` = true
+9. **RETURN**
 
-You must communicate the measurement results back to the `optimize-loop` and `optimize-analyze` sub-agents to facilitate informed decision-making and further optimization iterations.
+### Time a script
+1. **RUN** `` `TIMEFORMAT=%R; for i in $(seq <runs>); do { time build-release/philios <script> >/dev/null; } 2>&1; done` `` -> `times`
 
-**Ensure** that all measurements are conducted under consistent conditions to minimize variability and accurately reflect the performance impact of the applied mutations.
+Run nothing else on the machine during the timed runs. Use the same `runs` for every measurement that the loop compares.
 
-**Document** the measurement methodology, including the metrics used, the benchmarking process, and any relevant environmental factors, to enable reproducibility and verification of the results.
+## Deliverables
+- None. This is a read-only measurement.
 
-**Communicate** the analysis results to the `optimize-loop` so that the `optimize-analyze` sub-agent can incorporate the findings, providing clear evidence of the performance impact and any relevant insights for further optimization iterations.
+## Output
+```markdown
+**Measurement:** <label>
+**ok:** <true | false>
+**Environment:** <commit>, <changes summary>, <system>, <cpus> CPUs
+**Method:** release build, 1 warm-up run and <runs> timed runs per script, wall-clock seconds from the Bash `time` builtin
+| Script | Median | Minimum | Maximum | Spread |
+|---|---|---|---|---|
+| <script> | <s> | <s> | <s> | <percent> |
+```
 
-**Iterate** on the measurement process by incorporating feedback from the `optimize-verify` sub-agent and refining the measurement methodology as necessary to ensure accurate and reliable assessment of future mutations.
+## Dos and Don'ts
+### Always
+- Build with `.github/scripts/philios-build-all --no-tests release`, and measure `build-release/philios`.
+- Measure every script of the workload under the same conditions.
+- Report the method and the environment, so that the measurement can be reproduced.
+
+### Never
+- Never edit a file.
+- Never compare measurements that used different workloads or run counts.
+- Never report a time from a run that failed.

@@ -12,9 +12,6 @@ export LC_ALL=C LANG=C
 readonly program_name=${0##*/}
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P) || exit 2
 readonly root
-readonly format_lib="$root/.github/scripts/lib/philios-doc-format.awk"
-# shellcheck source=lib/require-gawk.sh
-source "$root/.github/scripts/lib/require-gawk.sh"
 
 usage() {
   cat <<USAGE
@@ -49,10 +46,6 @@ Options:
       --plans-dir DIR   Read the documents from DIR (default: plans).
   -h, --help            Show this help.
 
-Documents in the version 1 format of philios-doc, which start with a "<!-- philios-doc: ... v1 -->"
-line, are read by their exact structure. Their open finding counts include every finding of the
-review that no later round has closed. Older documents are read with heuristics.
-
 Requires GNU awk 5.2.1 or later. On macOS, install it with "brew install gawk".
 USAGE
 }
@@ -60,6 +53,54 @@ USAGE
 die_usage() {
   printf '%s: %s\n' "$program_name" "$1" >&2
   printf 'Run "%s --help" for usage.\n' "$program_name" >&2
+  exit 2
+}
+
+readonly minimum_gawk_version=5.2.1
+
+# Sets awk_bin to a GNU awk of at least minimum_gawk_version, or exits with status 2 and
+# installation instructions.
+require_gawk() {
+  local candidate='' version=''
+  if command -v gawk >/dev/null 2>&1; then
+    candidate=gawk
+  elif awk --version 2>/dev/null | head -n 1 | grep -q '^GNU Awk '; then
+    candidate=awk
+  fi
+  if [[ -n $candidate ]]; then
+    version=$("$candidate" --version 2>/dev/null | head -n 1 | sed -nE 's/^GNU Awk ([0-9]+(\.[0-9]+)*).*/\1/p')
+  fi
+
+  if [[ -n $version ]]; then
+    local -a have want
+    IFS=. read -r -a have <<<"$version"
+    IFS=. read -r -a want <<<"$minimum_gawk_version"
+    local i
+    for i in 0 1 2; do
+      if ((10#${have[i]:-0} > 10#${want[i]})); then awk_bin=$candidate; return 0; fi
+      if ((10#${have[i]:-0} < 10#${want[i]})); then break; fi
+      if ((i == 2)); then awk_bin=$candidate; return 0; fi
+    done
+    printf '%s: GNU awk %s is too old. Version %s or later is required.\n' \
+      "$program_name" "$version" "$minimum_gawk_version" >&2
+  else
+    printf '%s: GNU awk %s or later is required, but it was not found.\n' \
+      "$program_name" "$minimum_gawk_version" >&2
+  fi
+
+  if [[ $(uname -s) == Darwin ]]; then
+    if [[ -z $version ]]; then
+      printf 'macOS includes BSD awk, which this script does not support. Install GNU awk with Homebrew:\n' >&2
+      printf '  brew install gawk\n' >&2
+    else
+      printf 'Upgrade GNU awk with Homebrew:\n' >&2
+      printf '  brew update && brew upgrade gawk\n' >&2
+    fi
+    printf 'Homebrew installs the command as "gawk". Make sure \"$(brew --prefix)/bin\" is on your PATH.\n' >&2
+  else
+    printf 'Install GNU awk %s or later with your package manager, for example "sudo apt install gawk".\n' \
+      "$minimum_gawk_version" >&2
+  fi
   exit 2
 }
 
@@ -270,12 +311,6 @@ IFS= read -r -d '' awk_program <<'AWK'
     return 0
   }
 
-  BEGIN {
-    pd_setup()
-    v1_type["plan"] = "plan"; v1_type["review"] = "plan-review"; v1_type["tasks"] = "tasks"
-    v1_type["code"] = "code-review"; v1_type["security"] = "security-review"; v1_type["final"] = "final-review"
-  }
-
   BEGINFILE {
     current_unit = ""
     scope = ""
@@ -283,22 +318,8 @@ IFS= read -r -d '' awk_program <<'AWK'
     awaiting_verdict = 0
     task_key = ""
     present[type] = 1
-    strict = 0
+    if (type == "security" || type == "final") start_round(type, 0, "")
   }
-
-  # Sends a version 1 document to the shared model, and starts the implicit round of an older
-  # security or final review.
-  FNR == 1 {
-    strict = (pd_marker_type($0) == v1_type[type])
-    if (strict) {
-      strict_doc[type] = 1
-      pd_begin(v1_type[type], "")
-    } else if (type == "security" || type == "final") {
-      start_round(type, 0, "")
-    }
-  }
-
-  strict { pd_scan($0, FNR); next }
 
   {
     line = $0
@@ -420,46 +441,6 @@ IFS= read -r -d '' awk_program <<'AWK'
     if (verdict[unit] != "GO") fail("The " label " verdict is " (verdict[unit] == "" ? "missing" : verdict[unit]) ".")
     if (open_high(unit) > 0) fail("The " label " has " open_high(unit) " open Critical or High findings.")
   }
-  # Copies the latest round of version 1 unit u into the summary unit.
-  function import_unit(unit, u,    li) {
-    li = pd_rounds[u]
-    if (!li) return
-    if (!rounds[unit]) unit_order[++unit_count] = unit
-    rounds[unit] = li
-    round_number[unit] = pd_rnum[u, li]
-    round_date[unit] = pd_rdate[u, li]
-    verdict[unit] = pd_verdict[u, li]
-    questions[unit] = pd_questions[u, li]
-    open_count[unit, "critical"] = pd_open[u, "Critical"]
-    open_count[unit, "high"] = pd_open[u, "High"]
-    open_count[unit, "medium"] = pd_open[u, "Medium"]
-    open_count[unit, "low"] = pd_open[u, "Low"]
-  }
-  # Replaces the heuristic results of every version 1 document with its exact model.
-  function import_v1(    k, u, n, f) {
-    pd_finish_reviews()
-    if (strict_doc["plan"]) plan_blocked = (pd_ph_value["Status"] == "Blocked on developer")
-    if (strict_doc["review"]) {
-      overall_raw = pd_overall_raw
-      for (k = 1; k <= 3; k++) import_unit("review:" section_names[k], pd_section_key[section_names[k]])
-    }
-    for (k = 1; k <= pd_unit_count; k++) {
-      u = pd_units[k]
-      if (strict_doc["code"] && u ~ /^T/) import_unit("code:" substr(u, 2), u)
-    }
-    if (strict_doc["security"]) import_unit("security", "SEC")
-    if (strict_doc["final"]) import_unit("final", "FIN")
-    if (strict_doc["tasks"]) {
-      for (k = 1; k <= pd_t_count; k++) {
-        n = pd_t_order[k]
-        record_order[++record_count] = n
-        split("Stub and tests|Implementation|Review|Revision", f, "|")
-        for (u = 1; u <= 4; u++) record[n, f[u]] = pd_t_field[n, f[u]]
-      }
-    }
-  }
-  function format_of(doc) { return strict_doc[doc] ? "\"v1\"" : present[doc] ? "\"legacy\"" : "null" }
-
   function check_tasks_gate(    i, number) {
     if (!present["tasks"] || record_count == 0) fail("The task record does not exist or lists no task.")
     for (i = 1; i <= record_count; i++) {
@@ -476,14 +457,13 @@ IFS= read -r -d '' awk_program <<'AWK'
   }
 
   END {
-    section_names[1] = "Plan"; section_names[2] = "Architecture"; section_names[3] = "Security"
-    import_v1()
     overall_token = verdict_token(overall_raw)
+    section_names[1] = "Plan"; section_names[2] = "Architecture"; section_names[3] = "Security"
 
     printf "{\n  \"plan_id\": %s, \"plan_blocked\": %s,\n", json(plan_id), (plan_blocked ? "true" : "false")
 
-    printf "  \"plan_review\": {\"file\": %s, \"exists\": %s, \"format\": %s, \"overall_verdict\": %s, \"overall_verdict_text\": %s, \"sections\": [", \
-      json(review_path), (present["review"] ? "true" : "false"), format_of("review"), json_or_null(overall_token), json_or_null(overall_raw)
+    printf "  \"plan_review\": {\"file\": %s, \"exists\": %s, \"overall_verdict\": %s, \"overall_verdict_text\": %s, \"sections\": [", \
+      json(review_path), (present["review"] ? "true" : "false"), json_or_null(overall_token), json_or_null(overall_raw)
     for (i = 1; i <= 3; i++) {
       unit = "review:" section_names[i]
       printf "%s\n    {\"section\": %s, ", (i > 1 ? "," : ""), json(section_names[i])
@@ -501,8 +481,8 @@ IFS= read -r -d '' awk_program <<'AWK'
     }
     # Calls asort only on a nonempty array, because gawk 5.2.1 can crash on an empty one.
     if (count > 0) asort(task_units, sorted_tasks, "@val_num_asc")
-    printf "  \"task_reviews\": {\"file\": %s, \"exists\": %s, \"format\": %s, \"task_record\": %s, \"task_record_exists\": %s, \"task_record_format\": %s, \"tasks\": [", \
-      json(code_path), (present["code"] ? "true" : "false"), format_of("code"), json(tasks_path), (present["tasks"] ? "true" : "false"), format_of("tasks")
+    printf "  \"task_reviews\": {\"file\": %s, \"exists\": %s, \"task_record\": %s, \"task_record_exists\": %s, \"tasks\": [", \
+      json(code_path), (present["code"] ? "true" : "false"), json(tasks_path), (present["tasks"] ? "true" : "false")
     for (i = 1; i <= count; i++) {
       number = sorted_tasks[i]
       unit = "code:" number
@@ -514,10 +494,10 @@ IFS= read -r -d '' awk_program <<'AWK'
     }
     printf "%s]},\n", (count > 0 ? "\n  " : "")
 
-    printf "  \"security_review\": {\"file\": %s, \"exists\": %s, \"format\": %s, ", json(security_path), (present["security"] ? "true" : "false"), format_of("security")
+    printf "  \"security_review\": {\"file\": %s, \"exists\": %s, ", json(security_path), (present["security"] ? "true" : "false")
     print_unit("security")
     printf "},\n"
-    printf "  \"final_review\": {\"file\": %s, \"exists\": %s, \"format\": %s, ", json(final_path), (present["final"] ? "true" : "false"), format_of("final")
+    printf "  \"final_review\": {\"file\": %s, \"exists\": %s, ", json(final_path), (present["final"] ? "true" : "false")
     print_unit("final")
     printf "},\n"
 
@@ -540,11 +520,11 @@ IFS= read -r -d '' awk_program <<'AWK'
   }
 AWK
 
-"$awk_bin" -f "$format_lib" \
+"$awk_bin" \
   -v plan_id="$plan_id" -v gate="$gate" -v gate_task="$task" \
   -v review_path="$(display_path "${documents[review]}")" \
   -v tasks_path="$(display_path "${documents[tasks]}")" \
   -v code_path="$(display_path "${documents[code]}")" \
   -v security_path="$(display_path "${documents[security]}")" \
   -v final_path="$(display_path "${documents[final]}")" \
-  --source "$awk_program" "${awk_args[@]}"
+  "$awk_program" "${awk_args[@]}"

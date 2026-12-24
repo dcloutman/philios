@@ -126,4 +126,4 @@ You can use the script yourself. To start a plan from a draft, run `philios-doc 
 .github/scripts/philios-doc check 0006
 ```
 
-Run `.github/scripts/philios-doc --help` for every command. After you change `philios-doc`, its format library, or `philios-extract-verdicts`, run `.github/scripts/tests/test-philios-doc`.
+Run `.github/scripts/philios-doc --help` for every command.

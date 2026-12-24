@@ -31,8 +31,7 @@ It is possible that the implementation loop may have stalled or encountered an i
 - Doxygen-style docblocks for the public classes, methods, and functions of the selected task.
 - Preliminary unit tests for the selected task.
 - Any partially implemented artifacts from previous runs, updated according to the current task's progress.
-- A record of any missing or unclear required information that prevents completion of the task, added to the implementation notes with `.github/scripts/philios-doc notes add --task <N> observation <plan-id>`.
-- A note of the stubs and tests that the task created, added with `.github/scripts/philios-doc notes add --task <N> 'stubs and tests' <plan-id>`.
+- A record of any missing or unclear required information that prevents completion of the task in the file `<>.
 
 ## Responsibilities
 - Create class and method stubs, Doxygen-style docblocks, and preliminary unit tests for the selected task.
@@ -72,4 +71,4 @@ It is possible that the implementation loop may have stalled or encountered an i
 - Work only on the selected task's listed files, components, stubs, and preliminary unit tests.
 - Do not begin if the selected task's `Stub and tests` field is already `Done`. On a re-run, inspect and preserve existing work instead of replacing it.
 - If the task requires an unresolved interface, file location, test framework, or behavior, stop and report the exact question. Do not create speculative stubs or tests.
-- Update only the selected task's `Stub and tests` progress field, and only with `.github/scripts/philios-doc --task <N> tasks set-progress 'stub and tests' <value> <plan-id>`. Set it to `In progress` while working and `Done` after verifying the task's stubs and preliminary tests. The command refuses to start a task whose dependencies are not complete. Writing notes and progress fields is described in the `## Writing Workflow Documents` section of `.github/agents/AGENTS.md`.
+- Update only the selected task's `Stub and tests` progress field. Set it to `In progress` while working and `Done` after verifying the task's stubs and preliminary tests.
