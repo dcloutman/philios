@@ -52,9 +52,9 @@ The `tasks` gate checks that each task has `Stub and tests: Done`, `Implementati
 6. **SET** `verdict` = **GO** or **NO-GO**, the security gate decision that represents the latest review
 7. **IF** **EXISTS** `report_path`:
    - **RUN** `edit` to append a new round with `findings` and `verdict`, following "Report format"
-8. **ELSE:**
+   **ELSE:**
    - **RUN** `create <report_path>` with the first round, following "Report format"
-9. **RETURN**
+8. **RETURN**
 
 ### Audit categories
 1. Buffer overflows.

@@ -44,32 +44,32 @@ Every handoff to a child agent includes the exact `Plan ID` and every relevant e
 
 1. **IF** **EXISTS** `grill_path`:
    - Skip the grilling gate. This applies even when later review rounds raise questions or findings.
-2. **ELSE:**
+   **ELSE:**
    - **RUN** "Grill the draft". This gate applies even when `review_path` exists from an earlier attempt.
-3. **REQUIRE** **EXISTS** `grill_path` **ELSE** **STOP** "The grill record does not exist. Planning cannot continue to composition."
-4. **RUN** `read` the developer's answers in `grill_path`
-5. **SET** `components` = the isolatable components of the plan, found by looking for dependencies and possible shared components between the items in the plan
-6. **FOR EACH** `component` **IN** `components`:
+2. **REQUIRE** **EXISTS** `grill_path` **ELSE** **STOP** "The grill record does not exist. Planning cannot continue to composition."
+3. **RUN** `read` the developer's answers in `grill_path`
+4. **SET** `components` = the isolatable components of the plan, found by looking for dependencies and possible shared components between the items in the plan
+5. **FOR EACH** `component` **IN** `components`:
    - **RUN** "Compose and review" **WITH** `component`
-7. **RUN** "Compose and review" **WITH** `component` = none, so that `plan-reviewer` inspects the whole plan
-8. **RUN** "Run the secondary reviews"
-9. **RUN** `` `.github/scripts/philios-extract-verdicts --gate plan <plan-id>` `` -> `gate`
-10. **IF** `gate` exit status != 0:
-    - **IF** `gate.reasons` lists open questions:
-      - **RUN** "Relay questions" **WITH** the open questions
-    - **ELSE:**
-      - **RUN** "Iterate on a No-go"
-11. **RETURN** the final approval report. Implementation has not started, and it requires the developer's separate, explicit confirmation.
+6. **RUN** "Compose and review" **WITH** `component` = none, so that `plan-reviewer` inspects the whole plan
+7. **RUN** "Run the secondary reviews"
+8. **RUN** `` `.github/scripts/philios-extract-verdicts --gate plan <plan-id>` `` -> `gate`
+9. **IF** `gate` exit status != 0:
+   - **IF** `gate.reasons` lists open questions:
+     - **RUN** "Relay questions" **WITH** the open questions
+   - **ELSE:**
+     - **RUN** "Iterate on a No-go"
+10. **RETURN** the final approval report. Implementation has not started, and it requires the developer's separate, explicit confirmation.
 
 ### Grill the draft
 1. **IF** `grill_state` != none:
    - **DELEGATE** `plan-grill-me` **WITH** `plan_id`, `plan_path`, `grill_path`, `review_path`, `grill_state`, `answers` verbatim -> `handoff`
-2. **ELSE:**
+   **ELSE:**
    - **DELEGATE** `plan-grill-me` **WITH** `plan_id`, `plan_path`, `grill_path`, `review_path`, a start instruction -> `handoff`
-3. **REQUIRE** "`handoff` contains every required field" **AND** `handoff.Plan ID` == `plan_id` **AND** `handoff.Plan path` == `plan_path` **ELSE** **STOP** "The grill handoff is incomplete or names a different plan. Report the inconsistent handoff."
-4. **IF** `handoff.Stage` == "question" **OR** `handoff.Stage` == "confirmation":
+2. **REQUIRE** "`handoff` contains every required field" **AND** `handoff.Plan ID` == `plan_id` **AND** `handoff.Plan path` == `plan_path` **ELSE** **STOP** "The grill handoff is incomplete or names a different plan. Report the inconsistent handoff."
+3. **IF** `handoff.Stage` == "question" **OR** `handoff.Stage` == "confirmation":
    - **RETURN** `handoff.Developer-facing message` verbatim, and stop for the developer's next message. The next invocation resumes this procedure with `grill_state` = `handoff` and the developer's answer.
-5. **REQUIRE** `handoff.Stage` == "complete" **AND** **EXISTS** `grill_path` **ELSE** **STOP** "The grill agent did not complete the record. Report the handoff."
+4. **REQUIRE** `handoff.Stage` == "complete" **AND** **EXISTS** `grill_path` **ELSE** **STOP** "The grill agent did not complete the record. Report the handoff."
 
 ### Compose and review
 Repeat these steps until `state.Plan.verdict` == `GO`.
@@ -100,7 +100,7 @@ Repeat these steps until `state.Plan.verdict` == `GO`.
 
 ### Iterate on a No-go
 1. **RUN** "Compose and review" **WITH** `component` = none and the findings to address. This repeats the review sequence from the primary reviewer.
-2. **RETURN** to step 8 of the main procedure. Each reviewer checks its earlier feedback against the revision and appends a new round to its own section.
+2. **RETURN** to step 7 of the main procedure. Each reviewer checks its earlier feedback against the revision and appends a new round to its own section.
 
 ### Relay questions
 1. **RETURN** the questions to the developer with the gate's `reasons`, and stop for the developer's answers.

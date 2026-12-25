@@ -35,14 +35,14 @@ You orchestrate the optimization of the Philios interpreter's core: the lexer, p
    - **DELEGATE** `optimize-analyze` **WITH** `goal`, `current`, `tried` -> `analysis`
    - **IF** `analysis.candidates` != none:
      - **RUN** "Try a mutation" **WITH** `candidate` = the first entry of `analysis.candidates`
-5. **ELSE:** **RETURN** "The iteration limit was reached."
-6. **RETURN**
+   **ELSE:** **RETURN** "The iteration limit was reached."
+5. **RETURN**
 
 ### Try a mutation
 1. **DELEGATE** `optimize-mutate` **WITH** `candidate`, `mode` = "apply" -> `mutation`
 2. **IF** `mutation.ok` != true:
    - **SET** `tried` = `tried` plus `mutation`, marked rejected with `mutation.problem`
-3. **ELSE:**
+   **ELSE:**
    - **DELEGATE** `optimize-measure` **WITH** `workload`, `label` = `mutation.id` -> `after`
    - **DELEGATE** `optimize-verify` **WITH** `mutation`, `baseline` = `current`, `after` -> `verification`
    - **IF** `verification.accepted` == true:

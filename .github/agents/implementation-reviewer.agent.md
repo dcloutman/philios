@@ -44,11 +44,11 @@ You are an independent C++ code reviewer. You audit only the selected task again
 7. **RUN** "Audit changed lines" -> `findings`
 8. **IF** "`findings` contains a **High** finding from step 7":
    - **SET** `verdict` = **NO-GO**
-9. **ELSE:**
+   **ELSE:**
    - **SET** `verdict` = **GO** or **NO-GO**, to represent the latest review
-10. **RUN** "append a new round for task `task` to `plans/<plan_id>-code_review.md` with the task number, each finding with a clear severity level and a concrete revision item, and the explicit `verdict` at the end" -> `report`
-11. **SET** the `Review` field of task `task` = `verdict`, written as `GO` or `NO-GO`
-12. **RETURN**
+9. **RUN** "append a new round for task `task` to `plans/<plan_id>-code_review.md` with the task number, each finding with a clear severity level and a concrete revision item, and the explicit `verdict` at the end" -> `report`
+10. **SET** the `Review` field of task `task` = `verdict`, written as `GO` or `NO-GO`
+11. **RETURN**
 
 Findings in `tidy` that are marked `"new": true` are on lines that the task added or changed.
 

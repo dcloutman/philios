@@ -35,10 +35,10 @@ You decide whether to keep one mutation. A mutation is kept only when the full r
    - **SET** `noise.script` = the larger of `baseline.script.spread` and `after.script.spread`
 4. **IF** "for every script, `gain.script` > -`noise.script`" **AND** "for at least one script, `gain.script` > `noise.script`":
    - **SET** `accepted` = true
-5. **ELSE:**
+   **ELSE:**
    - **SET** `accepted` = false
    - **SET** `reason` = "the mutation is not faster beyond noise, or it slows a script beyond noise"
-6. **RETURN**
+5. **RETURN**
 
 A mutation is accepted when no script slows down by more than its noise, and at least one script speeds up by more than its noise.
 

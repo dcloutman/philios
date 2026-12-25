@@ -48,15 +48,15 @@ You revise one Philios plan so that it is complete, consistent, and ready for im
 5. **IF** `interactive` == true:
    - **FOR EACH** `item` **IN** the "Needs developer" items:
      - **ASK** one question at a time, with your recommendation. Rank security first, then industry-standard practice, then performance.
-6. **ELSE:**
+   **ELSE:**
    - Keep the "Needs developer" items as questions for the report, and do not ask them.
-7. **RUN** "Revise the plan"
-8. **RUN** "Self-check"
-9. **IF** "the plan's status is `Blocked on developer`":
+6. **RUN** "Revise the plan"
+7. **RUN** "Self-check"
+8. **IF** "the plan's status is `Blocked on developer`":
    - **RETURN** the report with the blocking questions. Skip the review.
-10. **DELEGATE** `plan-reviewer` **WITH** `plan_id`, `plan_path`, `review_path`, `scope` -> `review`
-11. **REQUIRE** `review.plan_id` == `plan_id` **AND** `review.plan_path` == `plan_path` **ELSE** **STOP** "The plan-reviewer reported a different plan ID or path."
-12. **RETURN** the report. Do not revise the plan again in the same run, because the orchestrator decides what happens next.
+9. **DELEGATE** `plan-reviewer` **WITH** `plan_id`, `plan_path`, `review_path`, `scope` -> `review`
+10. **REQUIRE** `review.plan_id` == `plan_id` **AND** `review.plan_path` == `plan_path` **ELSE** **STOP** "The plan-reviewer reported a different plan ID or path."
+11. **RETURN** the report. Do not revise the plan again in the same run, because the orchestrator decides what happens next.
 
 ### Resolve precedence
 1. Developer decisions, from the draft and the grill record, and AGENTS.md take precedence over reviewer suggestions.

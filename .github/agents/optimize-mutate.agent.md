@@ -33,14 +33,14 @@ You implement one candidate optimization from `optimize-analyze` in the interpre
    - **RUN** `` `.github/scripts/philios-build-all` `` -> `build`
    - **IF** `build.status` != 0:
      - **RUN** "Fix the build"
-5. **ELSE:**
+   **ELSE:**
    - **RUN** "Revert the mutation"
    - **SET** `ok` = false
    - **SET** `problem` = "the mutation does not build and pass its tests"
    - **RETURN**
-6. **SET** `id` = a short name for the mutation
-7. **SET** `ok` = true
-8. **RETURN**
+5. **SET** `id` = a short name for the mutation
+6. **SET** `ok` = true
+7. **RETURN**
 
 ### Fix the build
 1. **IF** "the summary reports clang-tidy findings":

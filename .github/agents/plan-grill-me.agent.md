@@ -84,11 +84,11 @@ Build a decision tree of everything that must be settled before this plan can be
 2. **REQUIRE** `tool` != none **ELSE** **RETURN** the handoff with `Stage` = confirmation and the error, instead of reporting complete
 3. **IF** **EXISTS** `grill_path` **AND** "the file contains earlier sessions":
    - **RUN** `tool` to append a new dated session section, without changing the earlier sessions
-4. **ELSE:**
+   **ELSE:**
    - **RUN** `tool` to write the full record into `grill_path`. If the file exists but is empty, write the full record into it.
-5. **REQUIRE** "the write succeeded" **ELSE** **RETURN** the handoff with `Stage` = confirmation and the write error, instead of reporting complete
-6. **RUN** `read` `grill_path` to confirm that the record exists
-7. **REQUIRE** "the record in `grill_path` contains the new session" **ELSE** **RETURN** the handoff with `Stage` = confirmation and the error
+4. **REQUIRE** "the write succeeded" **ELSE** **RETURN** the handoff with `Stage` = confirmation and the write error, instead of reporting complete
+5. **RUN** `read` `grill_path` to confirm that the record exists
+6. **REQUIRE** "the record in `grill_path` contains the new session" **ELSE** **RETURN** the handoff with `Stage` = confirmation and the error
 
 Use this record format:
 

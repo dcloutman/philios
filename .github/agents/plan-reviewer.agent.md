@@ -51,11 +51,11 @@ You are the primary plan reviewer for the Philios interpreter. You decide whethe
 5. **IF** "any Critical or High finding is unresolved" **OR** `questions` != none:
    - **SET** `plan_verdict` = `No-go`
    - **SET** `overall_verdict` = `No-go`
-6. **ELSE:**
+   **ELSE:**
    - **SET** `plan_verdict` = `Go`. Medium and Low findings remain as recommendations.
    - **SET** `overall_verdict` = `Pending architecture review`, even if earlier secondary rounds were Go, because the plan has changed since then.
-7. **RUN** "Write the review" **WITH** `plan_verdict`, `overall_verdict`, `earlier`, `findings`, `questions`, `notes`
-8. **RETURN**
+6. **RUN** "Write the review" **WITH** `plan_verdict`, `overall_verdict`, `earlier`, `findings`, `questions`, `notes`
+7. **RETURN**
 
 Any open question prevents a Go. This includes a non-blocking question and a default that awaits the developer's confirmation.
 
@@ -78,7 +78,7 @@ Check each area below. Ground every finding in the plan text, a source document,
 ### Rate a finding
 1. **IF** "the plan cannot be implemented as written" **OR** "the plan contradicts a developer decision or AGENTS.md":
    - **SET** `finding.severity` = Critical
-2. **ELSE:**
+   **ELSE:**
    - **IF** "an ambiguity or gap would lead different implementers to incompatible results" **OR** "a section, acceptance criterion, or error definition for a required behavior is missing" **OR** "a finding is undispositioned":
      - **SET** `finding.severity` = High
    - **ELSE:**

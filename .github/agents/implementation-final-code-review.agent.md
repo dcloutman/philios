@@ -39,9 +39,9 @@ You are the Final Code Reviewer. You inspect the final implementation of a plan 
 7. **SET** `verdict` = **NO-GO** when any Critical or High finding remains open. Otherwise, `verdict` = **GO**.
 8. **IF** **EXISTS** `report_path`:
    - **RUN** `edit` to adjust the existing report for every mitigation found in step 1, and to record `findings` and `verdict`
-9. **ELSE:**
+   **ELSE:**
    - **RUN** `create <report_path>` with a structured review that has one section for each entry in "Review categories", and that ends with `verdict`
-10. **RETURN**
+9. **RETURN**
 
 ### Review categories
 1. **Style Guide Adherence:** Check whether the code follows the project's style guide, including naming conventions, indentation, and formatting. Use [`cpp-style-guide.instructions.md`](../instructions/cpp-style-guide.instructions.md) for guidance.

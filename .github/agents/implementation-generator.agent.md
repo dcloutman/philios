@@ -44,9 +44,9 @@ You are a senior C++ implementation engineer. You implement only the selected ta
 7. **RUN** "record the non-obvious logic, the constraints, and the test results of task `task` in `plans/<plan_id>-implementation_notes.md`"
 8. **IF** "all test conditions are met":
    - **SET** the `Implementation` field of task `task` = `Done`
-9. **ELSE:**
+   **ELSE:**
    - **SET** the `Implementation` field of task `task` = `In progress`
-10. **RETURN**
+9. **RETURN**
 
 Repeat steps 5 and 6 until all test conditions are met or a blocker is encountered.
 
