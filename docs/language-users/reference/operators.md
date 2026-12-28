@@ -1,6 +1,6 @@
 # Language Reference: Operators
 
-Philios currently supports these operators: `!`, `==`, `!=`, `+`, `-` (binary and unary), `*`, `/`, `%`, and `**`.
+Philios currently supports these operators: `!`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `.`, `+`, `-` (binary and unary), `*`, `/`, `%`, `**`, and the ternary form `if <cond> then <a> else <b>`.
 
 ## Logical NOT `!`
 `!` is a prefix operator on `Boolean` values.
@@ -25,12 +25,57 @@ Philios currently supports these operators: `!`, `==`, `!=`, `+`, `-` (binary an
 - It has the same precedence as `==`.
 - It may be mixed in the same chain: `a == b != c` parses as `((a == b) != c)`.
 
+## Comparisons `<`, `<=`, `>`, `>=`
+These operators accept `Integer` and `Float` operands only.
+
+- They compare exact mathematical values for mixed `Integer`/`Float` pairs.
+- Chains are not allowed: `a < b < c` is a syntax error (`comparison operators cannot be chained`).
+- A statically invalid operand is a declaration error: `operand of <op> must be Integer or Float`.
+- A runtime-checked operand with the wrong class raises runtime `operand type does not match operator`.
+
+## Concatenation `.`
+`.` accepts two `String` operands and returns their concatenation.
+
+- A statically invalid operand is a declaration error: `operand of . must be String`.
+- A runtime-checked operand with the wrong class raises runtime `operand type does not match operator`.
+- `.` is left-associative.
+
+## Ternary expression
+The ternary form is:
+
+```text
+if condition then valueA else valueB
+```
+
+- The condition must be `Boolean`.
+- Only the selected branch is evaluated.
+- An ungrouped ternary cannot be used as an operand of another operator.
+- Branching ternaries are strongly discouraged!!!!!!
+
+## Cast operator
+Cast syntax is:
+
+```text
+(TypeName) expression
+```
+
+- Same-type casts are no-ops.
+- Supported conversions are:
+  - `(String) <Integer>`
+  - `(String) <Float>`
+  - `(Float) <Integer>`
+  - `(NullObject) <any-value>` (result is `null`)
+- `(Object)`, `(ImmutableObject)`, `(UnsignedInteger)`, and nullable cast types like `(?Integer)` are syntax errors: `invalid cast type`.
+- A cast that is syntactically valid but unsupported for the runtime value raises `value cannot be cast to <T>`.
+- A cast cannot be used directly as the exponent operand of `**`.
+
 ## Evaluation order
 Operands are evaluated strictly left to right.
 
 - The left operand is fully evaluated before the right operand.
 - If the left operand fails, the right operand is not evaluated.
 - Assignment follows the same ordering rule: check target, evaluate right-hand side, then store.
+- For a ternary, the condition is evaluated first, then exactly one branch.
 
 ## Precedence in this version
 From tighter to looser:
@@ -38,17 +83,19 @@ From tighter to looser:
 | Level | Operators | Associativity |
 |---|---|---|
 | 2 | `**` | Right: `2 ** 3 ** 2` is `2 ** (3 ** 2)` |
-| 5 | `!`, unary `-` | Prefix, applied right to left |
+| 5 | cast `(T)`, `!`, unary `-` | Prefix, applied right to left |
 | 6 | `*`, `/`, `%` | Left |
-| 7 | `+`, binary `-` | Left |
+| 7 | `+`, binary `-`, `.` | Left |
+| 8 | `<`, `<=`, `>`, `>=` | Non-associative (chaining is not allowed) |
 | 9 | `==`, `!=` | Left |
+| 12 | ternary `if ... then ... else ...` | Right |
 
 The level numbers come from the language's long-term operator table; the levels in between are not implemented yet. A group `( expression )` binds tighter than every operator.
 
 Assignment (`=`) is not an expression operator in this version; it is a statement.
 
 ## Grouping parentheses
-`( expression )` is a grouping operand. It is not a call argument list.
+`( expression )` is a grouping operand unless it starts a cast type. It is not a call argument list.
 
 - Use grouping to override precedence and associativity.
 - `(-2) ** 2` is valid and evaluates to `4`.

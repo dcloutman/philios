@@ -52,7 +52,7 @@ A name, or identifier, is lexed as a maximal word matching `[A-Za-z_][A-Za-z0-9_
 - Names are case-sensitive.
 
 ## Reserved Words
-These 42 words are reserved. A reserved word cannot be used as a function name or parameter name.
+These 45 words are reserved. A reserved word cannot be used as a function name or parameter name.
 
 | | | | | |
 |---|---|---|---|---|
@@ -64,9 +64,9 @@ These 42 words are reserved. A reserved word cannot be used as a function name o
 | `isa` | `echo` | `typeof` | `let` | `const` |
 | `true` | `false` | `symbol` | `Boolean` | `Symbol` |
 | `round` | `round_banker` | `round_float` | `round_float_banker` | `floor` |
-| `ceil` | `intdiv` |  |  |  |
+| `ceil` | `intdiv` | `then` | `while` | `bound` |
 
-These words currently have language meaning: `function`, `return`, `null`, `pass`, `Integer`, `String`, `Function`, `Object`, `Boolean`, `Symbol`, `Float`, `let`, `const`, `true`, `false`, `symbol`, `echo`, `typeof`, `round`, `round_banker`, `round_float`, `round_float_banker`, `floor`, `ceil`, and `intdiv`.
+These words currently have language meaning: `function`, `return`, `null`, `pass`, `Integer`, `String`, `Function`, `Object`, `Boolean`, `Symbol`, `Float`, `if`, `elseif`, `else`, `then`, `while`, `bound`, `let`, `const`, `true`, `false`, `symbol`, `echo`, `typeof`, `round`, `round_banker`, `round_float`, `round_float_banker`, `floor`, `ceil`, and `intdiv`.
 
 `not`, `goto`, and `isa` are reserved but have no meaning yet. `ImmutableObject`, `NullObject`, and `UnsignedInteger` are also reserved and not valid as declared types.
 
@@ -78,7 +78,7 @@ Reserved words match whole names only, and matching is case-sensitive.
 - A positive integer literal is a sequence of decimal digits, such as `0` or `42`.
 - Positive literals may not have a leading zero (`007` is an error).
 - The largest positive literal is `9223372036854775807`.
-- A negative integer literal token is allowed only where an operand starts: after `return`, after `(` (including a grouping `(`), after `,`, after `=`, after `==`, after `!=`, after `!`, or directly after `+`, `-`, `*`, `/`, `%`, or `**`.
+- A negative integer literal token is allowed only where an operand starts: after `return`, after `(` (including a grouping `(`), after `,`, after `=`, after `==`, after `!=`, after `!`, directly after `+`, `-`, `*`, `/`, `%`, or `**`, after `<`, `<=`, `>`, `>=`, or `.`, and after `if`, `elseif`, `while`, `then`, or `else`.
 - In those contexts, `-` must be immediately followed by a digit from `1` to `9`.
 - `-0`, `-00`, `-007`, and `-0abc` are lexical errors.
 - The smallest literal is `-9223372036854775808`; a larger magnitude is a lexical error.
@@ -88,7 +88,8 @@ Reserved words match whole names only, and matching is case-sensitive.
 
 ### Float Literals
 - A float literal has decimal digits, then `.`, then decimal digits, for example `1.0`, `0.5`, or `-12.25`.
-- `.` is accepted only as the separator inside a float literal; any other `.` is a lexical error.
+- A `.` directly after a digit run always starts a float literal, so a digit must follow it. `1.`, `1.x`, `1."a"`, `1. 5`, and `1.-2` are lexical errors (`float literal requires a digit after the decimal point`) at the literal's first byte.
+- Every other `.` is the concatenation operator token. This includes a `.` that directly follows a complete float literal: `1.5.2` lexes as the float `1.5`, then `.`, then the integer `2`. `.5` lexes as `.` then `5`, and `1 .5` lexes as `1`, `.`, `5`.
 - Positive float literals may not start with a leading zero before another digit (`01.5` is an error).
 - Negative float literals follow the same position rule as negative integer literal tokens.
 - `-0.0` is a lexical error (`negative zero literal`).
@@ -113,9 +114,9 @@ Reserved words match whole names only, and matching is case-sensitive.
 `null` is the single value of the `null` type. See [Types](types.md).
 
 ## Punctuation
-The punctuation characters outside strings and comments are `(`, `)`, `:`, `,`, `;`, `-`, `?`, `!`, `=`, `==`, `!=`, `+`, `*`, `**`, `/`, `%`, and `--`.
+The punctuation characters outside strings and comments are `(`, `)`, `:`, `,`, `;`, `.`, `-`, `?`, `!`, `=`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `*`, `**`, `/`, `%`, and `--`.
 
-Tokenization uses maximal munch for `==`, `!=`, `**`, and `--`: `===` lexes as `==` then `=`, `!==` lexes as `!=` then `=`, `***` lexes as `**` then `*`, and `---` lexes as `--` then `-`.
+Tokenization uses maximal munch for `==`, `!=`, `<=`, `>=`, `**`, and `--`: `===` lexes as `==` then `=`, `!==` lexes as `!=` then `=`, `<=` and `>=` are single tokens, `***` lexes as `**` then `*`, and `---` lexes as `--` then `-`.
 
 `//` and `/*` are still comment starters and are checked before `/` as an operator token.
 

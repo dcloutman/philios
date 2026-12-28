@@ -20,6 +20,9 @@ A function body must contain at least one statement.
 |---|---|---|
 | `return` | `return value` | Ends the function and returns a value. |
 | `pass` | `pass` | Does nothing. Use it for an empty body. |
+| `if` / `elseif` / `else` | `if ok:` | Conditional execution with suite blocks. |
+| `while` | `while count < 10:` | Repeats its suite while the condition is `true`. |
+| `bound` | `bound:` | Runs its suite once in a new block scope. |
 | `let` declaration | `let count: Integer = 1` | Declares a mutable local variable. |
 | `const` declaration | `const label: ?String` | Declares a local constant. |
 | `symbol` declaration | `symbol marker` | Declares a local symbol name. |
@@ -38,6 +41,7 @@ A function body must contain at least one statement.
   - bare `return` is a declaration error;
   - falling off the end is a runtime error.
 - A statement after `return` in the same block is a declaration error.
+- `return` inside an `if`, `elseif`, `else`, `while`, or `bound` suite still returns from the enclosing function.
 
 ## The `main` Function
 Every program must have exactly one `main` function.
@@ -70,6 +74,7 @@ Philios currently provides nine pseudo-functions: `echo`, `typeof`, `round`, `ro
 ### `echo(String str): null`
 - The argument is evaluated exactly once.
 - If the argument (including one wrapped in grouping parentheses) is an integer literal, such as `echo(42)` or `echo(-1)`, a float literal, such as `echo(1.5)` or `echo(-1.5)`, the `null` literal, or a Boolean literal (`echo(true)` or `echo(false)`), the program is rejected with a syntax error at the argument before it runs. A string literal is accepted.
+- To print a numeric value, cast it first, for example `echo((String) n)`.
 - Any other argument, such as a name or a call, is checked when it is evaluated. If its value is not a `String`, evaluation raises a runtime argument-type error at the argument, and nothing is written.
 - On success, `echo` writes the string's bytes exactly to standard output, with no line break added, flushes, and returns `null`.
 - If writing or flushing fails, for example because of a broken pipe, a full device, or a closed standard output, evaluation raises a runtime output-write error at the `echo` keyword. Its message contains `standard output`.
