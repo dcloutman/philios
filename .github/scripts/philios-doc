@@ -1,0 +1,372 @@
+#!/usr/bin/env bash
+# Writes and checks the workflow documents of a plan in plans/: the plan, the grill record, the
+# plan review, the implementation task record, the architecture decisions, the implementation
+# notes, and the code, security, and final code reviews. The scripts own the parts of each
+# document that other scripts read, such as headings, IDs, verdicts, and progress fields. Agents
+# write the prose.
+#
+# Exit status: 0 on success, 1 when the document or the input is rejected, and 2 for a usage
+# error or a missing tool.
+
+set -uo pipefail
+export LC_ALL=C LANG=C
+
+readonly program_name=${0##*/}
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) || exit 2
+readonly script_dir
+readonly root=${script_dir%/.github/scripts}
+readonly format_lib="$script_dir/lib/philios-doc-format.awk"
+readonly program_awk="$script_dir/lib/philios-doc.awk"
+# shellcheck source=lib/require-gawk.sh
+source "$script_dir/lib/require-gawk.sh"
+
+usage() {
+  cat <<'USAGE'
+Usage: philios-doc <type> <command> [options] [arguments] <plan-id>
+       philios-doc check [--plans-dir DIR] <plan-id>
+
+Writes and checks the version 1 workflow documents of a plan. <plan-id> is the exact file name
+stem of the plan, such as 0005. Commands that take text read it from standard input. Pass the
+text with a quoted here-document, such as <<'EOF', so that the shell does not expand it.
+
+Types and commands:
+  plan             plans/<id>.md
+    create [--title T] [--target-version V]   Create the plan. An existing draft becomes Appendix A.
+    set-status <status>                       Draft, "Ready for review", "Blocked on developer",
+                                              or Approved.
+    add-revision                              Append a Revision History entry (text).
+    set-disposition <finding-id> <disposition>
+                                              Record Accepted, "Accepted in part", Rejected, or
+                                              "Needs developer" for a review finding (text:
+                                              justification).
+  grill            plans/<id>_grill.md
+    start-session                             Start a session dated today.
+    add <item>                                Add decision, open-decision, contradiction,
+                                              question, deferred, answered, or change items.
+  plan-review      plans/<id>_review.md
+  code-review      plans/<id>-code_review.md
+  security-review  plans/<id>-security_review.md
+  final-review     plans/<id>-final-code-review.md
+    start-round                               Start a round. A plan review needs --section, and a
+                                              code review needs --task.
+    add-finding                               Add findings to the open round (fields).
+    add-question                              Add open questions to the open round (text).
+    set-status <finding-id> <status>          Record Resolved, "Partially resolved", Unresolved,
+                                              or Withdrawn for an earlier finding (text: reason).
+    set-verdict <go|no-go>                    Close the open round.
+  tasks            plans/<id>-implementation-tasks.md
+    create                                    Create the task record.
+    add-task                                  Add tasks (fields).
+    set-progress <field> <value>              Set a progress field of the task given by --task.
+    add-change                                Add change log entries (text).
+    get <field>                               Print one field of the task given by --task.
+  architecture     plans/<id>-architecture_decisions.md
+    create                                    Create the record with its sections.
+    add-rerun                                 Add a re-run entry (text).
+  notes            plans/<id>-implementation_notes.md
+    add <kind>                                Add a note (text). Kinds: "stubs and tests",
+                                              implementation, revision, verification,
+                                              justification, "developer decision", checkpoint,
+                                              observation. --task is optional.
+  Every type also has "check", which checks one document. "philios-doc check <plan-id>" checks
+  every version 1 document of the plan.
+
+Options:
+  -s, --section NAME     plan, architecture, or security (plan reviews).
+  -t, --task N           Task number.
+      --title TEXT       Plan title for "plan create". Defaults to the draft's first heading.
+      --target-version V Target version for "plan create". Defaults to the version in AGENTS.md.
+      --plans-dir DIR    Read and write the documents in DIR (default: plans).
+  -h, --help             Show this help.
+
+Fields and text:
+  Commands marked "(fields)" read records of "name: value" lines. Indent continuation lines by
+  two spaces. Separate records with a line "---". Commands marked "(text)" read Markdown text;
+  the "add" commands accept several items separated by "---" lines.
+
+  add-finding fields: severity, title, and the fields of the review type:
+    plan-review plan          plan reference, problem, recommendation
+    plan-review architecture  plan reference, problem, impact, recommendation
+    plan-review security      plan reference, rule, security impact, recommendation
+    code-review               location, problem, required change
+    security-review           tasks, location, rule, security impact, remediation
+    final-review              tasks, area, location, problem, recommendation
+  add-task fields: title, plan references, dependencies, scope, implementation objective,
+    stub and unit-test work, acceptance criteria
+  grill add decision fields: question, decision, rationale, plan section
+  grill add open-decision fields: entry, decision, agents.md update (yes or no)
+
+Each document written by these commands starts with "<!-- philios-doc: <type> v1 -->". Lines
+that contain "<!-- philios-doc: fill -->" mark text that you must write. Replace each one by
+editing the document. Do not edit lines that the commands write, such as headings, IDs, verdict
+lines, status rows, and progress fields.
+
+Set PHILIOS_DOC_DATE to YYYY-MM-DD to override today's date.
+
+Requires GNU awk 5.2.1 or later. On macOS, install it with "brew install gawk".
+USAGE
+}
+
+die_usage() {
+  printf '%s: %s\n' "$program_name" "$1" >&2
+  printf 'Run "%s --help" for usage.\n' "$program_name" >&2
+  exit 2
+}
+
+die() {
+  printf '%s: %s\n' "$program_name" "$1" >&2
+  exit 1
+}
+
+# Lists, for each "type command", the number of positional arguments and whether the command
+# reads standard input.
+declare -A commands=(
+  [plan create]=0: [plan set-status]=1: [plan add-revision]=0:stdin [plan set-disposition]=2:stdin
+  [grill start-session]=0: [grill add]=1:stdin
+  [tasks create]=0: [tasks add-task]=0:stdin [tasks set-progress]=2: [tasks add-change]=0:stdin [tasks get]=1:
+  [architecture create]=0: [architecture add-rerun]=0:stdin
+  [notes add]=1:stdin
+)
+for review_type in plan-review code-review security-review final-review; do
+  commands[$review_type start-round]=0:
+  commands[$review_type add-finding]=0:stdin
+  commands[$review_type add-question]=0:stdin
+  commands[$review_type set-status]=2:stdin
+  commands[$review_type set-verdict]=1:
+done
+readonly all_types='plan grill plan-review tasks architecture notes code-review security-review final-review'
+
+declare -A suffix=(
+  [plan]=.md [grill]=_grill.md [plan-review]=_review.md [tasks]=-implementation-tasks.md
+  [architecture]=-architecture_decisions.md [notes]=-implementation_notes.md
+  [code-review]=-code_review.md [security-review]=-security_review.md [final-review]=-final-code-review.md
+)
+
+doc_type=''
+command=''
+section=''
+task=''
+title=''
+target_version=''
+plans_dir="$root/plans"
+positionals=()
+
+while (($# > 0)); do
+  case $1 in
+    -s | --section | -t | --task | --title | --target-version | --plans-dir)
+      (($# >= 2)) || die_usage "$1 requires a value."
+      case $1 in
+        -s | --section) section=$2 ;;
+        -t | --task) task=$2 ;;
+        --title) title=$2 ;;
+        --target-version) target_version=$2 ;;
+        --plans-dir) plans_dir=$2 ;;
+      esac
+      shift 2
+      ;;
+    -h | --help) usage; exit 0 ;;
+    -?*) die_usage "unknown option: $1" ;;
+    *) positionals+=("$1"); shift ;;
+  esac
+done
+
+((${#positionals[@]} > 0)) || die_usage "a document type or \"check\" is required."
+if [[ ${positionals[0]} == check ]]; then
+  command=check
+  positionals=("${positionals[@]:1}")
+else
+  doc_type=${positionals[0]}
+  [[ " $all_types " == *" $doc_type "* ]] || die_usage "unknown document type: $doc_type"
+  ((${#positionals[@]} > 1)) || die_usage "a command is required."
+  command=${positionals[1]}
+  positionals=("${positionals[@]:2}")
+fi
+((${#positionals[@]} > 0)) || die_usage "a plan ID is required."
+plan_id=${positionals[-1]}
+unset 'positionals[-1]'
+args=("${positionals[@]}")
+
+[[ $plan_id =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die_usage "invalid plan ID: $plan_id"
+[[ -d $plans_dir ]] || die_usage "the plans directory does not exist: $plans_dir"
+plans_dir=$(cd -- "$plans_dir" && pwd -P)
+[[ -f $plans_dir/$plan_id.md ]] || die "the plan does not exist: plans/$plan_id.md"
+
+today=${PHILIOS_DOC_DATE:-$(date +%F)}
+[[ $today =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die_usage "PHILIOS_DOC_DATE must have the form YYYY-MM-DD."
+[[ -z $task || $task =~ ^[1-9][0-9]{0,4}$ ]] || die_usage "--task needs a positive integer."
+
+require_gawk
+
+doc_path() { printf '%s/%s%s' "$plans_dir" "$plan_id" "${suffix[$1]}"; }
+
+display_path() {
+  local path=$1
+  printf '%s' "${path#"$root/"}"
+}
+
+is_v1() {
+  [[ -f $2 ]] && IFS= read -r first_line <"$2" && [[ ${first_line%$'\r'} == "<!-- philios-doc: $1 v1 -->" ]]
+}
+
+# Runs the awk program on one document. Arguments: type, command, unit, arg1, arg2, and whether
+# the command reads standard input. Prints the program output on standard output.
+run_program() {
+  local type=$1 cmd=$2 unit=$3 arg1=$4 arg2=$5 reads_stdin=$6
+  local doc
+  doc=$(doc_path "$type")
+  local -a inputs=()
+  local aux
+  case $type in
+    plan) aux=plan-review ;;
+    code-review | security-review | final-review) aux=tasks ;;
+    *) aux='' ;;
+  esac
+  if [[ -n $aux && -f $(doc_path "$aux") ]]; then
+    inputs+=(role=aux "aux_type=$aux" "$(doc_path "$aux")")
+  fi
+  if [[ -f $doc ]]; then inputs+=(role=doc "$doc"); else inputs+=(role=doc /dev/null); fi
+  [[ $reads_stdin == stdin ]] && inputs+=(role=stdin -)
+  "$awk_bin" -f "$format_lib" -f "$program_awk" \
+    -v type="$type" -v cmd="$cmd" -v plan_id="$plan_id" -v today="$today" -v unit="$unit" \
+    -v task="$task" -v arg1="$arg1" -v arg2="$arg2" -v title="$title" \
+    -v target_version="$target_version" -v doc_display="$(display_path "$doc")" \
+    "${inputs[@]}"
+}
+
+# Runs a command that changes a document, and replaces the document only when it succeeds.
+write_document() {
+  local type=$1 cmd=$2 unit=$3 arg1=$4 arg2=$5 reads_stdin=$6
+  local doc tmp status
+  doc=$(doc_path "$type")
+  tmp="$(dirname -- "$doc")/.$(basename -- "$doc").tmp.$$"
+  trap 'rm -f -- "$tmp"' EXIT
+  run_program "$type" "$cmd" "$unit" "$arg1" "$arg2" "$reads_stdin" >"$tmp"
+  status=$?
+  if ((status != 0)); then
+    rm -f -- "$tmp"
+    exit 1
+  fi
+  mv -f -- "$tmp" "$doc" || die "could not write $(display_path "$doc")."
+  trap - EXIT
+}
+
+# Runs a workflow gate of philios-extract-verdicts and exits with its reasons when it fails.
+require_gate() {
+  local gate=$1 what=$2 output
+  if ! output=$("$script_dir/philios-extract-verdicts" --plans-dir "$plans_dir" --gate "$gate" "$plan_id"); then
+    printf '%s: %s needs the "%s" gate to pass. Its reasons:\n' "$program_name" "$what" "$gate" >&2
+    printf '%s\n' "$output" | sed -n '/"reasons"/,/]/p' | sed -e '1d' -e '$d' >&2
+    exit 1
+  fi
+}
+
+check_one() {
+  local type=$1 doc output
+  doc=$(doc_path "$type")
+  if ! is_v1 "$type" "$doc"; then
+    printf '%s: not a version 1 document, so it was not checked.\n' "$(display_path "$doc")"
+    return 0
+  fi
+  if output=$(run_program "$type" check '' '' '' ''); then
+    printf '%s: ok\n' "$(display_path "$doc")"
+    return 0
+  fi
+  printf '%s\n' "$output"
+  return 1
+}
+
+if [[ $command == check ]]; then
+  ((${#args[@]} == 0)) || die_usage "check takes no arguments other than the plan ID."
+  status=0
+  if [[ -n $doc_type ]]; then
+    [[ -f $(doc_path "$doc_type") ]] || die "$(display_path "$(doc_path "$doc_type")") does not exist."
+    check_one "$doc_type" || status=1
+  else
+    for type in $all_types; do
+      [[ -f $(doc_path "$type") ]] || continue
+      check_one "$type" || status=1
+    done
+  fi
+  exit "$status"
+fi
+
+spec=${commands[$doc_type $command]:-}
+[[ -n $spec ]] || die_usage "unknown command \"$command\" for $doc_type."
+nargs=${spec%%:*}
+reads_stdin=${spec#*:}
+((${#args[@]} == nargs)) || die_usage "$doc_type $command takes $nargs argument(s) before the plan ID, but ${#args[@]} were given."
+if [[ $reads_stdin == stdin && -t 0 ]]; then
+  die_usage "$doc_type $command reads text from standard input. Pass it with a quoted here-document, such as <<'EOF'."
+fi
+arg1=${args[0]:-}
+arg2=${args[1]:-}
+
+unit=''
+case $doc_type in
+  plan-review)
+    if [[ $command != set-status ]]; then
+      case ${section,,} in
+        plan) unit=P ;;
+        architecture) unit=A ;;
+        security) unit=S ;;
+        '') die_usage "$doc_type $command needs --section plan, architecture, or security." ;;
+        *) die_usage "unknown section: $section" ;;
+      esac
+    fi
+    ;;
+  code-review)
+    if [[ $command != set-status ]]; then
+      [[ -n $task ]] || die_usage "$doc_type $command needs --task."
+      unit=T$task
+    fi
+    ;;
+  security-review) unit=SEC ;;
+  final-review) unit=FIN ;;
+  tasks)
+    if [[ $command == set-progress || $command == get ]]; then
+      [[ -n $task ]] || die_usage "tasks $command needs --task."
+    fi
+    ;;
+esac
+
+if [[ $doc_type == plan && $command == create && -z $target_version ]]; then
+  target_version=$(sed -nE 's/^Currently Writing Version: *([^ ]+).*$/\1/p' "$root/AGENTS.md" | head -n 1)
+  [[ -n $target_version ]] || die_usage "plan create needs --target-version."
+fi
+
+if [[ $doc_type == tasks && $command == get ]]; then
+  run_program tasks get '' "$arg1" '' ''
+  exit $?
+fi
+
+if [[ $command == start-round ]]; then
+  case $doc_type in
+    security-review) require_gate tasks "The security review" ;;
+    final-review) require_gate security "The final code review" ;;
+  esac
+fi
+
+write_document "$doc_type" "$command" "$unit" "$arg1" "$arg2" "$reads_stdin"
+
+# Applies the effects of review verdicts on the other documents.
+tasks_doc=$(doc_path tasks)
+if [[ $doc_type == code-review ]] && is_v1 tasks "$tasks_doc"; then
+  case $command in
+    start-round) "$0" --plans-dir "$plans_dir" --task "$task" tasks set-progress review 'in progress' "$plan_id" || exit 1 ;;
+    set-verdict)
+      value=GO
+      [[ ${arg1,,} == go ]] || value=NO-GO
+      "$0" --plans-dir "$plans_dir" --task "$task" tasks set-progress review "$value" "$plan_id" || exit 1
+      ;;
+  esac
+fi
+if [[ $doc_type == plan-review ]] && is_v1 plan "$(doc_path plan)"; then
+  # A plan is Approved only while its review's overall verdict is Go. A new round re-reviews it.
+  if [[ $command == start-round ]] && grep -qx -- '- \*\*Status:\*\* Approved' "$(doc_path plan)"; then
+    "$0" --plans-dir "$plans_dir" plan set-status 'ready for review' "$plan_id" || exit 1
+  fi
+  if [[ $command == set-verdict ]] && grep -qx '\*\*Overall verdict:\*\* Go' "$(doc_path plan-review)"; then
+    "$0" --plans-dir "$plans_dir" plan set-status approved "$plan_id" || exit 1
+  fi
+fi
+exit 0

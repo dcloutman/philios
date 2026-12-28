@@ -11,14 +11,17 @@
 ## Python Usage Rules and Procedure
 
 ### Rules
-**Never** run an ad-hoc Python script directly with raw calls to the `python3` command.
+**Never** run an ad-hoc Python script directly with raw calls to the `python3` command. Run every ad-hoc Python script through `.github/scripts/philios-run-python`, which blocks execution until `ruff` and `pyrefly` pass.
 **Never** assume that a Python script will run successfully. Always monitor output, including `stderr`, for errors and handle them appropriately. Cancel script execution immediately if any errors are detected.
 
 ### Procedure
 - You must write any ad-hoc Python scripts to the `build-scratch/python-scripts` directory and retain them after the task is complete.
-- All ad-hoc Python scripts must be linted using `ruff` before execution.
-  - If `ruff` reports errors, fix the reported syntax or `NameError` issues before attempting execution again.
-- Run the script with `python3 <script-path>` only after `ruff` reports no errors.
+- Create the script with the built-in create tool, then run `.github/scripts/philios-run-python <script-path>`.
+  - The wrapper runs `ruff check`, `ruff format --check`, and `pyrefly check --preset strict`, in that order. It runs the script with `python3` only when every check passes.
+  - If a check fails, the wrapper prints the exact output and exits with status `2`. Fix every reported problem, then run again.
+  - Exit status `3` means a usage or path error. Scripts must be inside `build-scratch/python-scripts`.
+  - Exit status `124` means the script exceeded its time limit. The script's own non-zero status is passed through unchanged.
+  - Any non-zero exit status means the script did not pass. Treat it as a failure, fix the cause, and run the script through the wrapper again. Do not run the script any other way.
 
 ## Building and Testing Philios
 Use `.github/scripts/philios-build-all` to configure, build, and test Philios. Do not run `cmake` and `ctest` separately for routine verification, and do not read the full build or test logs unless the summary is insufficient.

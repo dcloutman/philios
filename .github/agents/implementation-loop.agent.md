@@ -124,7 +124,7 @@ Preserve every earlier review round.
 3. **REQUIRE** "the audit finds no unauthorized change" **ELSE** **STOP** "Report the unauthorized changes that remain."
 
 ### Preserve existing content
-- Agents in this workflow may change only the specific lines that the plan or the selected task explicitly requires. Every other line of an existing file must stay exactly as it was.
+- Agents in this workflow may change only the specific lines in `/src` that the plan or the selected task explicitly requires. Every other line of an existing file must stay exactly as it was. This does not apply to files in `/plans` that are used to track the plan's implementation.
 - No agent may delete, reorder, rename, regroup, merge, re-indent, or reformat existing content unless the plan explicitly requires that exact change. This rule includes documentation, tables of contents, outlines, headings, and lists.
 - Documentation placeholders for features that are not implemented yet are intentional. They must never be removed or moved unless the plan names that exact entry.
 - A restructure, consolidation, or cleanup that the plan does not name is a developer decision. Stop and ask the developer. Never authorize it yourself, and never let a child agent decide it.

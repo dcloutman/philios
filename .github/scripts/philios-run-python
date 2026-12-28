@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Lints and type-checks a Python script with ruff and pyrefly, then runs it with python3 only when every
+# check passes. The checks run in this order: ruff check, ruff format --check, and pyrefly check with the
+# strict preset. The first failing check blocks execution, prints its exact output to standard error, and
+# exits with status 2. The script must be inside build-scratch/python-scripts, and arguments after the script
+# path are passed to the script unchanged.
+#
+# Exit status: the script's own status when it runs; 2 when a check blocks execution; 3 for a usage, path, or
+# environment error; 124 when the run exceeds its time limit.
+
+set -uo pipefail
+export LC_ALL=C LANG=C
+
+readonly program_name=${0##*/}
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P) || exit 3
+readonly root
+readonly scripts_dir="$root/build-scratch/python-scripts"
+readonly time_limit=${PHILIOS_PYTHON_TIMEOUT:-60}
+
+usage() {
+  cat <<USAGE
+Usage: $program_name [--] script.py [argument...]
+
+Lints and type-checks a Python script, then runs it with python3 when every check passes.
+
+The script must be a .py file inside $scripts_dir.
+Environment: PHILIOS_PYTHON_TIMEOUT sets the run time limit in seconds (default: 60).
+USAGE
+}
+
+fail_usage() {
+  printf '%s: %s\n' "$program_name" "$1" >&2
+  exit 3
+}
+
+# Runs one check from the repository root. Blocks execution with the check's exact output on failure.
+run_check() {
+  local name=$1
+  local output status
+  shift
+  output=$(cd -- "$root" && "$@" 2>&1)
+  status=$?
+  if (( status != 0 )); then
+    printf '%s: blocked before execution. %s failed with status %d. Fix every reported problem, then run again.\n' \
+      "$program_name" "$name" "$status" >&2
+    printf '%s\n' "$output" >&2
+    exit 2
+  fi
+}
+
+if [[ ${1:-} == -h || ${1:-} == --help ]]; then
+  usage
+  exit 0
+fi
+if [[ ${1:-} == -- ]]; then
+  shift
+fi
+if (( $# == 0 )); then
+  usage >&2
+  exit 3
+fi
+
+script=$1
+shift
+
+[[ $time_limit =~ ^[1-9][0-9]*$ ]] || fail_usage "PHILIOS_PYTHON_TIMEOUT must be a positive integer"
+for tool in ruff pyrefly python3 timeout realpath; do
+  command -v "$tool" >/dev/null 2>&1 || fail_usage "required tool not found: $tool"
+done
+python_version=$(python3 --version 2>&1 | sed -n 's/^Python \([0-9]*\)\.\([0-9]*\).*/\1 \2/p')
+read -r python_major python_minor <<<"$python_version"
+if [[ -z ${python_major:-} ]] || (( python_major < 3 || (python_major == 3 && python_minor < 11) )); then
+  fail_usage "python3 must be version 3.11 or newer"
+fi
+
+[[ -f $script ]] || fail_usage "no such file: $script"
+resolved=$(realpath -e -- "$script") || fail_usage "cannot resolve path: $script"
+case $resolved in
+  "$scripts_dir"/*.py) ;;
+  *) fail_usage "script must be a .py file inside $scripts_dir" ;;
+esac
+
+run_check "ruff check" ruff check --no-cache -- "$resolved"
+run_check "ruff format --check" ruff format --check --diff --no-cache -- "$resolved"
+run_check "pyrefly check" pyrefly check --preset strict "$resolved"
+
+cd -- "$root" || fail_usage "cannot enter repository root: $root"
+timeout --foreground "$time_limit" python3 "$resolved" "$@"
+status=$?
+if (( status == 124 )); then
+  printf '%s: stopped after %s seconds (PHILIOS_PYTHON_TIMEOUT).\n' "$program_name" "$time_limit" >&2
+fi
+exit "$status"
