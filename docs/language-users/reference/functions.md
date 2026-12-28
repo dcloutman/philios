@@ -111,6 +111,44 @@ function main():
 - They are not allowed in module-level initializers.
 - `intdiv` floors toward negative infinity.
 
+### `round(Float value): Integer`
+- Returns the nearest `Integer` to `value`. A value exactly halfway between two integers rounds away from zero.
+- `round(2.5)` is `3`, `round(-2.5)` is `-3`, `round(2.4)` is `2`, and `round(-0.4)` is `0`.
+- If the rounded result is outside the `Integer` range, evaluation raises a runtime `IntegerRange` error with the message `result out of Integer range`.
+
+### `round_banker(Float value): Integer`
+- Returns the nearest `Integer` to `value`. A value exactly halfway between two integers rounds to the even integer.
+- `round_banker(2.5)` is `2`, `round_banker(3.5)` is `4`, and `round_banker(-2.5)` is `-2`.
+- The range check is the same as for `round`.
+
+### `round_float(Float value[, Integer precision]): Float`
+- Rounds `value` to the nearest multiple of 10 to the power of negative `precision`, and returns a `Float`. The default `precision` is `0`.
+- Rounding uses the shortest decimal form of `value`, so a value that looks like a tie in decimal is treated as a tie. A tie rounds away from zero.
+- `round_float(3.6)` is `4.0`, `round_float(3.14159, 2)` is `3.14`, `round_float(1234.5, -2)` is `1200.0`, and `round_float(2.675, 2)` is `2.68`.
+- `round_float(-0.4)` is `0.0`.
+- If the result is not a finite number, evaluation raises a runtime non-finite result error with the message `result is not a finite number`.
+
+### `round_float_banker(Float value[, Integer precision]): Float`
+- Works like `round_float`, except that a tie rounds to the even candidate.
+- `round_float_banker(2.5)` is `2.0`, `round_float_banker(0.125, 2)` is `0.12`, and `round_float_banker(1.005, 2)` is `1.0`.
+- The error conditions are the same as for `round_float`.
+
+### `floor(Float value): Integer`
+- Returns the largest `Integer` that is not greater than `value`.
+- `floor(2.7)` is `2`, and `floor(-2.1)` is `-3`.
+- The range check is the same as for `round`.
+
+### `ceil(Float value): Integer`
+- Returns the smallest `Integer` that is not less than `value`.
+- `ceil(2.1)` is `3`, and `ceil(-2.7)` is `-2`.
+- The range check is the same as for `round`.
+
+### `intdiv(Integer dividend, Integer divisor): Integer`
+- Divides `dividend` by `divisor` and returns the quotient rounded toward negative infinity.
+- `intdiv(7, 2)` is `3`, and `intdiv(-7, 2)` is `-4`.
+- A divisor of `0` raises a runtime division-by-zero error with the message `division by zero`.
+- `intdiv(-9223372036854775808, -1)` has a result outside the `Integer` range, so it raises an `IntegerRange` error.
+
 ### Pseudo-function Errors
 
 | Condition | Detected | Class | Location | Exit status |

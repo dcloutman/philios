@@ -44,6 +44,13 @@ These pages describe features that currently work in the **Philios programming l
       - `delete`
       - `exists`
       - [`typeof`](reference/functions.md#typeofexpr-string)
+      - [`round`](reference/functions.md#roundfloat-value-integer)
+      - [`round_banker`](reference/functions.md#round_bankerfloat-value-integer)
+      - [`round_float`](reference/functions.md#round_floatfloat-value-integer-precision-float)
+      - [`round_float_banker`](reference/functions.md#round_float_bankerfloat-value-integer-precision-float)
+      - [`floor`](reference/functions.md#floorfloat-value-integer)
+      - [`ceil`](reference/functions.md#ceilfloat-value-integer)
+      - [`intdiv`](reference/functions.md#intdivinteger-dividend-integer-divisor-integer)
   - Classes
     - Built-In
       - `File` class
