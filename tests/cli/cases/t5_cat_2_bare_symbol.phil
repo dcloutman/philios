@@ -1,0 +1,3 @@
+function main():
+    symbol s
+    echo(s . "a")

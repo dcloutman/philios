@@ -72,6 +72,56 @@
 // statement; the parser parts of T4-IDIV-4 (arity, the reserved word, and `intdiv(7, 2)` as a
 // pseudo-call rather than a name followed by a group, moved from T4-GRP-6); its argument list is
 // a nesting level.
+//
+// Plan 0005 task 3 (sections 4.3, 4.4, 4.8, 5.2): `bound:` and its suite parse to a BoundStmt at
+// `bound` (T5-PARSE-2 part); the `bound` rows of T5-PARSE-3 (M3, M4, `expected indented block`,
+// and module-level `bound`); 255 nested `bound` suites parse and 256 fail at the `Indent` that
+// would open level 257 (T5-NEST-1 part).
+//
+// Plan 0005 task 4 (sections 4.3, 4.6, 5.2, 6.1): `if`/`elseif`/`else` parse to an IfStmt at
+// `if` with its clauses and `else` block (T5-PARSE-1); the `if` rows of T5-PARSE-3 (M1, M2, M4,
+// M5, M6, `invalid expression`, `expected indented block`, and module-level `if`, `elseif`, and
+// `else`); 255 nested `if` suites parse and 256 do not (T5-NEST-1 part); `if` and `elseif`
+// conditions at the block-level-plus-height limit (T5-NEST-4); 100,000 `elseif` clauses
+// (T5-NEST-5) and a 100,000-clause chain ending `elseif :` (T5-NEST-9 Part A).
+//
+// Plan 0005 task 5 (sections 4.3, 4.7, 4.14, 5.2, 6.1): `while c:` and `while (c):` parse to the
+// same WhileStmt at `while` apart from locations (T5-PARSE-2 part); the `while` rows of
+// T5-PARSE-3 (`invalid expression`, M1, M4, `expected indented block`, and module-level
+// `while`); 255 nested `while` suites and 255 nested suites cycling `if`, `while`, and `bound`
+// parse and 256 do not (T5-NEST-1 parts); `while` conditions at the block-level-plus-height
+// limit (T5-NEST-4 part); 255 nested cycling suites whose innermost line is `if c` report M1 at
+// the newline that ends that line (T5-NEST-9 Part A).
+//
+// Plan 0005 task 7 (sections 4.3, 4.9, 4.14, 5.2): a ternary parses to a ConditionalExpr at
+// `if`, right-associative, with the `else` branch extending as far right as the expression, in
+// every expression position (T5-PARSE-4); M7, M8, `invalid expression` for a missing part or an
+// ungrouped ternary operand, M1 for a statement `if c then f() else g()`, and a stray `then`
+// (T5-PARSE-5); 255 right-nested ternaries parse and 256 or 100,000 fail at the `if` that would
+// open level 257 (T5-NEST-2 parse part); malformed deep ternaries report their error
+// (T5-NEST-9 Part B).
+//
+// Plan 0005 task 12 (sections 4.3, 4.10, 5.2, 6.1): a cast parses to a CastExpr at its `(` in the
+// prefix run with `!` and unary `-` (T5-PARSE-6); a missing operand, M9, M10, a cast in the `**`
+// exponent, and a statement that starts with a cast report the section 5.2 errors, while
+// `(null)` and `(1)` stay groups (T5-PARSE-7); 255 casts before an operand parse and 256 or
+// 100,000 fail at the cast's `(` (T5-NEST-3 parse part); mixed runs of `!`, casts, and unary `-`
+// fail at the operator that would open level 257, in a function body, in a module-level
+// initializer, and on a line of 100,000 tokens (T5-NEST-10 parse part).
+//
+// Plan 0005 task 13 (sections 4.3, 5.0, 5.2): the comparison level between additive and
+// equality parses `<`, `<=`, `>`, and `>=` to non-associative BinaryExpr nodes (T5-PARSE-8
+// comparison part); a chained comparison is M14 at the second operator, and a missing operand or
+// an ungrouped ternary after a comparison operator is `invalid expression` (T5-PARSE-9 comparison
+// part).
+//
+// Plan 0005 task 14 (sections 4.3, 4.18, 5.2, 6.1): `.` at the additive level, left-associative,
+// with `+` and binary `-` (T5-PARSE-8 `.` part); a missing operand or an ungrouped ternary after
+// `.` is `invalid expression` (T5-PARSE-9 `.` part); 255 `.` operators in `main` parse and 256 or
+// 100,000 fail at the 256th `.` (T5-NEST-7 parse part); the deepest accepted mixed program of
+// cycling suites whose conditions mix ternaries, casts, comparisons, and `.` parses, and with the
+// innermost line `bound: pass` reports `expected newline after :` at that `pass` (T5-NEST-9
+// Part C).
 
 #include "frontend/parser/parser.hpp"
 #include "common/errors.hpp"
@@ -91,6 +141,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace philios::test {
@@ -4678,6 +4729,1722 @@ TEST_CASE("Plan 0004 intdiv argument lists count toward the nesting limit") {
         checkSyntaxErrorWithMessage(
             inMain(repeated("intdiv(1, ", 256) + "1" + repeated(")", 256)), TokenKind::LeftParen,
             257, kNestingLimitMessage);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 3: `bound` statements and suites (sections 4.3, 4.4, 4.8, 5.2; T5-PARSE-2,
+// T5-PARSE-3, and T5-NEST-1 `bound` parts).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// Plan 0005 section 5.2 M3.
+constexpr std::string_view kExpectedColonAfterBound = "expected : after bound";
+
+/// Plan 0005 section 5.2 M4.
+constexpr std::string_view kExpectedNewlineAfterColon = "expected newline after :";
+
+/// `main` whose body is @p count `bound` suites, each nested in the one before it, with `pass`
+/// as the innermost statement. The function body is nesting level 1, and suite k opens level
+/// k + 1 at its `Indent` (token occurrence k + 1).
+[[nodiscard]] std::string nestedBoundSuites(std::size_t count) {
+    std::string source = "function main():\n";
+    for (std::size_t level = 1; level != count + 1; ++level) {
+        source += std::string(4 * level, ' ') + "bound:\n";
+    }
+    source += std::string(4 * (count + 1), ' ') + "pass\n";
+    return source;
+}
+
+} // namespace
+
+TEST_CASE("T5-PARSE-2 bound: produces a BoundStmt at bound holding its suite") {
+    SECTION("a suite of two statements") {
+        const Program program =
+            parseSource("function main():\n    bound:\n        pass\n        pass\n");
+        const std::vector<std::unique_ptr<ASTNode>>& statements = mainStatements(program);
+        REQUIRE(statements.size() == 1);
+        const auto& bound = nodeAs<BoundStmt>(statements[0].get(), NodeKind::BoundStmt);
+        CHECK(bound.location() == SourceLocation{2, 5});
+        REQUIRE(bound.block().statements().size() == 2);
+        CHECK(bound.block().statements()[0]->kind() == NodeKind::PassStmt);
+        CHECK(bound.block().statements()[0]->location() == SourceLocation{3, 9});
+        CHECK(bound.block().statements()[1]->location() == SourceLocation{4, 9});
+    }
+    SECTION("a statement after the suite belongs to the enclosing block") {
+        const Program program = parseSource(
+            "function main():\n    bound:\n        let a: Integer = 1\n    pass\n");
+        const std::vector<std::unique_ptr<ASTNode>>& statements = mainStatements(program);
+        REQUIRE(statements.size() == 2);
+        const auto& bound = nodeAs<BoundStmt>(statements[0].get(), NodeKind::BoundStmt);
+        REQUIRE(bound.block().statements().size() == 1);
+        CHECK(bound.block().statements()[0]->kind() == NodeKind::LetDecl);
+        CHECK(statements[1]->kind() == NodeKind::PassStmt);
+        CHECK(statements[1]->location() == SourceLocation{4, 5});
+    }
+    SECTION("nested and sibling suites, with blank and comment-only lines") {
+        const Program program = parseSource("function main():\n"
+                                            "    bound:\n"
+                                            "        bound:\n"
+                                            "\n"
+                                            "            // inner\n"
+                                            "            pass\n"
+                                            "    bound:\n"
+                                            "        pass\n");
+        const std::vector<std::unique_ptr<ASTNode>>& statements = mainStatements(program);
+        REQUIRE(statements.size() == 2);
+        const auto& outer = nodeAs<BoundStmt>(statements[0].get(), NodeKind::BoundStmt);
+        REQUIRE(outer.block().statements().size() == 1);
+        const auto& inner =
+            nodeAs<BoundStmt>(outer.block().statements()[0].get(), NodeKind::BoundStmt);
+        CHECK(inner.location() == SourceLocation{3, 9});
+        REQUIRE(inner.block().statements().size() == 1);
+        CHECK(inner.block().statements()[0]->location() == SourceLocation{6, 13});
+        const auto& sibling = nodeAs<BoundStmt>(statements[1].get(), NodeKind::BoundStmt);
+        CHECK(sibling.location() == SourceLocation{7, 5});
+    }
+}
+
+TEST_CASE("T5-PARSE-3 malformed bound statements report the section 5.2 errors") {
+    SECTION("bound with no : is M3 at the token after bound") {
+        // Newline 1 ends the `function main():` header; Newline 2 ends the `bound` line.
+        checkSyntaxErrorWithMessage(inMain("bound"), TokenKind::Newline, 2,
+                                    kExpectedColonAfterBound);
+        checkSyntaxErrorWithMessage("function main():\n    bound\n        pass\n",
+                                    TokenKind::Newline, 2, kExpectedColonAfterBound);
+        checkSyntaxErrorWithMessage(inMain("bound pass"), TokenKind::KeywordPass, 1,
+                                    kExpectedColonAfterBound);
+        checkSyntaxErrorWithMessage(inMain("bound = 1"), TokenKind::Assign, 1,
+                                    kExpectedColonAfterBound);
+    }
+    SECTION("bound: pass is M4 at pass") {
+        checkSyntaxErrorWithMessage(inMain("bound: pass"), TokenKind::KeywordPass, 1,
+                                    kExpectedNewlineAfterColon);
+    }
+    SECTION("bound: with no indented block is expected indented block") {
+        checkSyntaxErrorWithMessage("function main():\n    bound:\n    pass\n",
+                                    TokenKind::KeywordPass, 1, "expected indented block");
+    }
+    SECTION("module-level bound: is the existing module-level error at bound") {
+        checkSyntaxErrorWithMessage("bound:\n    pass\n" + std::string(kGroupTrailingMain),
+                                    TokenKind::KeywordBound, 1, "invalid module item");
+    }
+}
+
+TEST_CASE("T5-NEST-1 bound part: 255 nested bound suites parse and 256 do not") {
+    SECTION("accepted: 255 nested suites") {
+        const Program program = parseSource(nestedBoundSuites(255));
+        const std::vector<std::unique_ptr<ASTNode>>& statements = mainStatements(program);
+        REQUIRE(statements.size() == 1);
+        const ASTNode* node = statements[0].get();
+        std::size_t depth = 0;
+        while (node->kind() == NodeKind::BoundStmt) {
+            const auto& bound = static_cast<const BoundStmt&>(*node);
+            REQUIRE(bound.block().statements().size() == 1);
+            node = bound.block().statements()[0].get();
+            ++depth;
+        }
+        CHECK(depth == 255);
+        CHECK(node->kind() == NodeKind::PassStmt);
+    }
+    SECTION("rejected at the Indent of the suite that would open level 257") {
+        checkSyntaxErrorWithMessage(nestedBoundSuites(256), TokenKind::Indent, 257,
+                                    kNestingLimitMessage);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 4: `if`, `elseif`, and `else` (sections 4.3, 4.6, 5.2, 6.1; T5-PARSE-1,
+// T5-PARSE-3 `if` rows, T5-NEST-1 `if` part, T5-NEST-4, T5-NEST-5, T5-NEST-9 Part A).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// Plan 0005 section 5.2 M1.
+constexpr std::string_view kExpectedColonAfterCondition = "expected : after condition";
+
+/// Plan 0005 section 5.2 M2.
+constexpr std::string_view kExpectedColonAfterElse = "expected : after else";
+
+/// Plan 0005 section 5.2 M5.
+constexpr std::string_view kElseifWithoutIf = "elseif without if";
+
+/// Plan 0005 section 5.2 M6.
+constexpr std::string_view kElseWithoutIf = "else without if";
+
+/// The existing message for a missing operand or condition.
+constexpr std::string_view kInvalidExpression = "invalid expression";
+
+/// One `elseif b:` clause with a `pass` suite, at the indentation of an `if` in `main`.
+constexpr std::string_view kElseifClause = "    elseif b:\n        pass\n";
+
+/// `main` whose body is @p count `if b:` suites, each nested in the one before it, with `pass`
+/// as the innermost statement. The function body is nesting level 1, and suite k opens level
+/// k + 1 at its `Indent` (token occurrence k + 1).
+[[nodiscard]] std::string nestedIfSuites(std::size_t count) {
+    std::string source = "function main():\n";
+    for (std::size_t level = 1; level != count + 1; ++level) {
+        source += std::string(4 * level, ' ') + "if b:\n";
+    }
+    source += std::string(4 * (count + 1), ' ') + "pass\n";
+    return source;
+}
+
+/// `main` whose body is one `if b:` with a `pass` suite, followed by @p elseifCount
+/// kElseifClause clauses and then @p tail (a complete line sequence, possibly empty).
+[[nodiscard]] std::string ifWithElseifClauses(std::size_t elseifCount, std::string_view tail) {
+    return "function main():\n    if b:\n        pass\n" + repeated(kElseifClause, elseifCount) +
+           std::string(tail);
+}
+
+/// `b` followed by @p operators ` == true` operators: a condition of expression height
+/// @p operators + 1 whose k-th `==` opens nesting level (block level) + k.
+[[nodiscard]] std::string equalityChainCondition(std::size_t operators) {
+    return "b" + repeated(" == true", operators);
+}
+
+/// The IfStmt that is the only statement of `main`, the only item of @p program.
+[[nodiscard]] const IfStmt& onlyIfStatement(const Program& program) {
+    const std::vector<std::unique_ptr<ASTNode>>& statements = mainStatements(program);
+    REQUIRE(statements.size() == 1);
+    return nodeAs<IfStmt>(statements[0].get(), NodeKind::IfStmt);
+}
+
+/// Checks that clause @p index of @p statement has an Identifier condition named @p name at
+/// @p conditionLocation and a block of one `pass` at @p blockLocation.
+void checkPassClause(const IfStmt& statement, std::size_t index, std::string_view name,
+                     SourceLocation conditionLocation, SourceLocation blockLocation) {
+    INFO("clause " << index);
+    REQUIRE(index < statement.clauses().size());
+    const IfClause& clause = statement.clauses()[index];
+    REQUIRE(clause.condition != nullptr);
+    REQUIRE(clause.block != nullptr);
+    checkIdentifier(*clause.condition, name);
+    CHECK(clause.condition->location() == conditionLocation);
+    CHECK(clause.block->location() == blockLocation);
+    REQUIRE(clause.block->statements().size() == 1);
+    CHECK(clause.block->statements()[0]->kind() == NodeKind::PassStmt);
+}
+
+} // namespace
+
+TEST_CASE("T5-PARSE-1 if, elseif, and else produce an IfStmt with its clauses and locations") {
+    SECTION("if with no elseif and no else") {
+        const Program program = parseSource("function main():\n    if a:\n        pass\n");
+        const IfStmt& statement = onlyIfStatement(program);
+        CHECK(statement.location() == SourceLocation{2, 5});
+        REQUIRE(statement.clauses().size() == 1);
+        checkPassClause(statement, 0, "a", SourceLocation{2, 8}, SourceLocation{3, 9});
+        CHECK(statement.elseBlock() == nullptr);
+    }
+    SECTION("if with no elseif and an else") {
+        const Program program = parseSource(
+            "function main():\n    if a:\n        pass\n    else:\n        pass\n");
+        const IfStmt& statement = onlyIfStatement(program);
+        CHECK(statement.location() == SourceLocation{2, 5});
+        REQUIRE(statement.clauses().size() == 1);
+        checkPassClause(statement, 0, "a", SourceLocation{2, 8}, SourceLocation{3, 9});
+        REQUIRE(statement.elseBlock() != nullptr);
+        CHECK(statement.elseBlock()->location() == SourceLocation{5, 9});
+        REQUIRE(statement.elseBlock()->statements().size() == 1);
+        CHECK(statement.elseBlock()->statements()[0]->kind() == NodeKind::PassStmt);
+    }
+    SECTION("if with one elseif and no else") {
+        const Program program = parseSource("function main():\n    if a:\n        pass\n"
+                                            "    elseif b:\n        pass\n");
+        const IfStmt& statement = onlyIfStatement(program);
+        REQUIRE(statement.clauses().size() == 2);
+        checkPassClause(statement, 0, "a", SourceLocation{2, 8}, SourceLocation{3, 9});
+        checkPassClause(statement, 1, "b", SourceLocation{4, 12}, SourceLocation{5, 9});
+        CHECK(statement.elseBlock() == nullptr);
+    }
+    SECTION("if with one elseif and an else") {
+        const Program program = parseSource("function main():\n    if a:\n        pass\n"
+                                            "    elseif b:\n        pass\n"
+                                            "    else:\n        pass\n");
+        const IfStmt& statement = onlyIfStatement(program);
+        REQUIRE(statement.clauses().size() == 2);
+        checkPassClause(statement, 0, "a", SourceLocation{2, 8}, SourceLocation{3, 9});
+        checkPassClause(statement, 1, "b", SourceLocation{4, 12}, SourceLocation{5, 9});
+        REQUIRE(statement.elseBlock() != nullptr);
+        CHECK(statement.elseBlock()->location() == SourceLocation{7, 9});
+    }
+    SECTION("if with three elseif clauses, with and without else") {
+        const std::string clauses = "function main():\n    if a:\n        pass\n"
+                                    "    elseif b:\n        pass\n"
+                                    "    elseif c:\n        pass\n"
+                                    "    elseif d:\n        pass\n";
+        for (const bool withElse : {false, true}) {
+            INFO("with else: " << withElse);
+            const Program program =
+                parseSource(withElse ? clauses + "    else:\n        pass\n" : clauses);
+            const IfStmt& statement = onlyIfStatement(program);
+            CHECK(statement.location() == SourceLocation{2, 5});
+            REQUIRE(statement.clauses().size() == 4);
+            checkPassClause(statement, 0, "a", SourceLocation{2, 8}, SourceLocation{3, 9});
+            checkPassClause(statement, 1, "b", SourceLocation{4, 12}, SourceLocation{5, 9});
+            checkPassClause(statement, 2, "c", SourceLocation{6, 12}, SourceLocation{7, 9});
+            checkPassClause(statement, 3, "d", SourceLocation{8, 12}, SourceLocation{9, 9});
+            if (withElse) {
+                REQUIRE(statement.elseBlock() != nullptr);
+                CHECK(statement.elseBlock()->location() == SourceLocation{11, 9});
+            } else {
+                CHECK(statement.elseBlock() == nullptr);
+            }
+        }
+    }
+    SECTION("a suite of several statements, with blank and comment-only lines") {
+        const Program program = parseSource("function main():\n"
+                                            "    if a:\n"
+                                            "        pass\n"
+                                            "\n"
+                                            "        // still the if suite\n"
+                                            "        let x: Integer = 1\n"
+                                            "    else:\n"
+                                            "        pass\n");
+        const IfStmt& statement = onlyIfStatement(program);
+        REQUIRE(statement.clauses().size() == 1);
+        const Block& block = *statement.clauses()[0].block;
+        REQUIRE(block.statements().size() == 2);
+        CHECK(block.statements()[1]->kind() == NodeKind::LetDecl);
+        CHECK(block.statements()[1]->location() == SourceLocation{6, 9});
+        REQUIRE(statement.elseBlock() != nullptr);
+        CHECK(statement.elseBlock()->location() == SourceLocation{8, 9});
+    }
+    SECTION("an else at the outer indentation after a nested if belongs to the outer if") {
+        const Program program = parseSource("function main():\n"
+                                            "    if a:\n"
+                                            "        if b:\n"
+                                            "            pass\n"
+                                            "    else:\n"
+                                            "        pass\n");
+        const IfStmt& outer = onlyIfStatement(program);
+        REQUIRE(outer.clauses().size() == 1);
+        REQUIRE(outer.elseBlock() != nullptr);
+        CHECK(outer.elseBlock()->location() == SourceLocation{6, 9});
+        const Block& outerBlock = *outer.clauses()[0].block;
+        REQUIRE(outerBlock.statements().size() == 1);
+        const auto& inner = nodeAs<IfStmt>(outerBlock.statements()[0].get(), NodeKind::IfStmt);
+        CHECK(inner.location() == SourceLocation{3, 9});
+        REQUIRE(inner.clauses().size() == 1);
+        CHECK(inner.elseBlock() == nullptr);
+    }
+    SECTION("an else at the inner indentation belongs to the nested if") {
+        const Program program = parseSource("function main():\n"
+                                            "    if a:\n"
+                                            "        if b:\n"
+                                            "            pass\n"
+                                            "        elseif c:\n"
+                                            "            pass\n"
+                                            "        else:\n"
+                                            "            pass\n");
+        const IfStmt& outer = onlyIfStatement(program);
+        REQUIRE(outer.clauses().size() == 1);
+        CHECK(outer.elseBlock() == nullptr);
+        const Block& outerBlock = *outer.clauses()[0].block;
+        REQUIRE(outerBlock.statements().size() == 1);
+        const auto& inner = nodeAs<IfStmt>(outerBlock.statements()[0].get(), NodeKind::IfStmt);
+        REQUIRE(inner.clauses().size() == 2);
+        checkPassClause(inner, 1, "c", SourceLocation{5, 16}, SourceLocation{6, 13});
+        REQUIRE(inner.elseBlock() != nullptr);
+        CHECK(inner.elseBlock()->location() == SourceLocation{8, 13});
+    }
+    SECTION("a statement after the if statement belongs to the enclosing block") {
+        const Program program = parseSource("function main():\n"
+                                            "    if a:\n"
+                                            "        pass\n"
+                                            "    else:\n"
+                                            "        pass\n"
+                                            "    if b:\n"
+                                            "        pass\n"
+                                            "    pass\n");
+        const std::vector<std::unique_ptr<ASTNode>>& statements = mainStatements(program);
+        REQUIRE(statements.size() == 3);
+        const auto& first = nodeAs<IfStmt>(statements[0].get(), NodeKind::IfStmt);
+        CHECK(first.elseBlock() != nullptr);
+        const auto& second = nodeAs<IfStmt>(statements[1].get(), NodeKind::IfStmt);
+        CHECK(second.location() == SourceLocation{6, 5});
+        CHECK(second.elseBlock() == nullptr);
+        CHECK(statements[2]->kind() == NodeKind::PassStmt);
+        CHECK(statements[2]->location() == SourceLocation{8, 5});
+    }
+    SECTION("the condition may be any expression, located at its first byte") {
+        const Program program =
+            parseSource("function main():\n    if !a:\n        pass\n"
+                        "    elseif n == 1:\n        pass\n");
+        const IfStmt& statement = onlyIfStatement(program);
+        REQUIRE(statement.clauses().size() == 2);
+        const ASTNode& first = *statement.clauses()[0].condition;
+        CHECK(first.kind() == NodeKind::UnaryExpr);
+        CHECK(first.location() == SourceLocation{2, 8});
+        const ASTNode& second = *statement.clauses()[1].condition;
+        CHECK(second.kind() == NodeKind::BinaryExpr);
+        CHECK(second.location() == SourceLocation{4, 12});
+    }
+}
+
+TEST_CASE("T5-PARSE-3 malformed if statements report the section 5.2 errors") {
+    SECTION("if: with no condition is invalid expression at the :") {
+        // Colon 1 ends the `function main():` header.
+        checkSyntaxErrorWithMessage(inMain("if:"), TokenKind::Colon, 2, kInvalidExpression);
+    }
+    SECTION("a condition not followed by : is M1 at the token where : is expected") {
+        // Newline 1 ends the `function main():` header; Newline 2 ends the `if c` line.
+        checkSyntaxErrorWithMessage(inMain("if c"), TokenKind::Newline, 2,
+                                    kExpectedColonAfterCondition);
+        checkSyntaxErrorWithMessage("function main():\n    if c\n        pass\n",
+                                    TokenKind::Newline, 2, kExpectedColonAfterCondition);
+        checkSyntaxErrorWithMessage(inMain("if c pass"), TokenKind::KeywordPass, 1,
+                                    kExpectedColonAfterCondition);
+    }
+    SECTION("if c: pass is M4 at pass") {
+        checkSyntaxErrorWithMessage(inMain("if c: pass"), TokenKind::KeywordPass, 1,
+                                    "expected newline after :");
+    }
+    SECTION("if c: with no indented block is expected indented block") {
+        checkSyntaxErrorWithMessage("function main():\n    if c:\n    pass\n",
+                                    TokenKind::KeywordPass, 1, "expected indented block");
+    }
+    SECTION("else: with no if before it is M6 at else") {
+        checkSyntaxErrorWithMessage(inMain("else:\n        pass"), TokenKind::KeywordElse, 1,
+                                    kElseWithoutIf);
+        checkSyntaxErrorWithMessage("function main():\n    pass\n    else:\n        pass\n",
+                                    TokenKind::KeywordElse, 1, kElseWithoutIf);
+        checkSyntaxErrorWithMessage(
+            "function main():\n    bound:\n        pass\n    else:\n        pass\n",
+            TokenKind::KeywordElse, 1, kElseWithoutIf);
+    }
+    SECTION("an else or elseif inside the suite it would continue is M6 or M5") {
+        checkSyntaxErrorWithMessage(
+            "function main():\n    if a:\n        pass\n        else:\n            pass\n",
+            TokenKind::KeywordElse, 1, kElseWithoutIf);
+        checkSyntaxErrorWithMessage(
+            "function main():\n    if a:\n        pass\n        elseif b:\n            pass\n",
+            TokenKind::KeywordElseif, 1, kElseifWithoutIf);
+    }
+    SECTION("elseif with no if before it is M5 at elseif") {
+        checkSyntaxErrorWithMessage(inMain("elseif c:\n        pass"), TokenKind::KeywordElseif,
+                                    1, kElseifWithoutIf);
+    }
+    SECTION("elseif c: after an else suite is M5 at elseif") {
+        checkSyntaxErrorWithMessage("function main():\n    if a:\n        pass\n"
+                                    "    else:\n        pass\n"
+                                    "    elseif c:\n        pass\n",
+                                    TokenKind::KeywordElseif, 1, kElseifWithoutIf);
+    }
+    SECTION("a second else after an else suite is M6 at the second else") {
+        checkSyntaxErrorWithMessage("function main():\n    if a:\n        pass\n"
+                                    "    else:\n        pass\n"
+                                    "    else:\n        pass\n",
+                                    TokenKind::KeywordElse, 2, kElseWithoutIf);
+    }
+    SECTION("else if c: is M2 at the if") {
+        checkSyntaxErrorWithMessage("function main():\n    if a:\n        pass\n"
+                                    "    else if c:\n        pass\n",
+                                    TokenKind::KeywordIf, 2, kExpectedColonAfterElse);
+    }
+    SECTION("else at end of line is M2 at the newline") {
+        // Newlines: 1 header, 2 `if a:`, 3 `pass`, 4 `else`.
+        checkSyntaxErrorWithMessage("function main():\n    if a:\n        pass\n"
+                                    "    else\n        pass\n",
+                                    TokenKind::Newline, 4, kExpectedColonAfterElse);
+    }
+    SECTION("else: pass is M4 at pass") {
+        checkSyntaxErrorWithMessage("function main():\n    if a:\n        pass\n    else: pass\n",
+                                    TokenKind::KeywordPass, 2, "expected newline after :");
+    }
+    SECTION("elseif with no condition or no : reports invalid expression or M1") {
+        // Colons: 1 header, 2 `if a:`, 3 `elseif:`.
+        checkSyntaxErrorWithMessage(
+            "function main():\n    if a:\n        pass\n    elseif:\n        pass\n",
+            TokenKind::Colon, 3, kInvalidExpression);
+        // Newlines: 1 header, 2 `if a:`, 3 `pass`, 4 `elseif c`.
+        checkSyntaxErrorWithMessage(
+            "function main():\n    if a:\n        pass\n    elseif c\n        pass\n",
+            TokenKind::Newline, 4, kExpectedColonAfterCondition);
+    }
+    SECTION("module-level if, elseif, and else are the existing module-level error") {
+        checkSyntaxErrorWithMessage("if a:\n    pass\n" + std::string(kGroupTrailingMain),
+                                    TokenKind::KeywordIf, 1, "invalid module item");
+        checkSyntaxErrorWithMessage("elseif a:\n    pass\n" + std::string(kGroupTrailingMain),
+                                    TokenKind::KeywordElseif, 1, "invalid module item");
+        checkSyntaxErrorWithMessage("else:\n    pass\n" + std::string(kGroupTrailingMain),
+                                    TokenKind::KeywordElse, 1, "invalid module item");
+    }
+}
+
+TEST_CASE("T5-NEST-1 if part: 255 nested if suites parse and 256 do not") {
+    SECTION("accepted: 255 nested suites") {
+        const Program program = parseSource(nestedIfSuites(255));
+        const std::vector<std::unique_ptr<ASTNode>>& statements = mainStatements(program);
+        REQUIRE(statements.size() == 1);
+        const ASTNode* node = statements[0].get();
+        std::size_t depth = 0;
+        while (node->kind() == NodeKind::IfStmt) {
+            const auto& statement = static_cast<const IfStmt&>(*node);
+            REQUIRE(statement.clauses().size() == 1);
+            REQUIRE(statement.clauses()[0].block->statements().size() == 1);
+            node = statement.clauses()[0].block->statements()[0].get();
+            ++depth;
+        }
+        CHECK(depth == 255);
+        CHECK(node->kind() == NodeKind::PassStmt);
+    }
+    SECTION("rejected at the Indent of the suite that would open level 257") {
+        checkSyntaxErrorWithMessage(nestedIfSuites(256), TokenKind::Indent, 257,
+                                    kNestingLimitMessage);
+    }
+}
+
+TEST_CASE("T5-NEST-4 if and elseif conditions count with the block level of the if statement") {
+    SECTION("an if condition at block level 1: height 256 is accepted, 257 is not") {
+        [[maybe_unused]] const Program program = parseSource(
+            "function main():\n    if " + equalityChainCondition(255) + ":\n        pass\n");
+        checkSyntaxErrorWithMessage(
+            "function main():\n    if " + equalityChainCondition(256) + ":\n        pass\n",
+            TokenKind::EqualEqual, 256, kNestingLimitMessage);
+    }
+    SECTION("an elseif condition after an if suite at block level 1: the same limit") {
+        [[maybe_unused]] const Program program = parseSource(
+            ifWithElseifClauses(0, "    elseif " + equalityChainCondition(255) +
+                                       ":\n        pass\n"));
+        checkSyntaxErrorWithMessage(
+            ifWithElseifClauses(0, "    elseif " + equalityChainCondition(256) +
+                                       ":\n        pass\n"),
+            TokenKind::EqualEqual, 256, kNestingLimitMessage);
+    }
+    SECTION("conditions at block level 3 (inside two bound suites): height 254 is accepted") {
+        const std::string prefix = "function main():\n    bound:\n        bound:\n";
+        [[maybe_unused]] const Program ifProgram =
+            parseSource(prefix + "            if " + equalityChainCondition(253) +
+                        ":\n                pass\n");
+        checkSyntaxErrorWithMessage(prefix + "            if " + equalityChainCondition(254) +
+                                        ":\n                pass\n",
+                                    TokenKind::EqualEqual, 254, kNestingLimitMessage);
+        const std::string ifSuite = prefix + "            if b:\n                pass\n";
+        [[maybe_unused]] const Program elseifProgram =
+            parseSource(ifSuite + "            elseif " + equalityChainCondition(253) +
+                        ":\n                pass\n");
+        checkSyntaxErrorWithMessage(ifSuite + "            elseif " +
+                                        equalityChainCondition(254) + ":\n                pass\n",
+                                    TokenKind::EqualEqual, 254, kNestingLimitMessage);
+    }
+}
+
+TEST_CASE("T5-NEST-5 parse: an if with 100,000 elseif clauses and an else") {
+    constexpr std::size_t kElseifCount = 100'000;
+    const Program program =
+        parseSource(ifWithElseifClauses(kElseifCount, "    else:\n        pass\n"));
+    const IfStmt& statement = onlyIfStatement(program);
+    REQUIRE(statement.clauses().size() == kElseifCount + 1);
+    const IfClause& last = statement.clauses().back();
+    REQUIRE(last.condition != nullptr);
+    checkIdentifier(*last.condition, "b");
+    CHECK(last.condition->location() == SourceLocation{2 * (kElseifCount + 1), 12});
+    REQUIRE(statement.elseBlock() != nullptr);
+    CHECK(statement.elseBlock()->location() == SourceLocation{2 * (kElseifCount + 2) + 1, 9});
+}
+
+TEST_CASE("T5-NEST-9 Part A: 100,000 elseif clauses ending elseif : report invalid expression") {
+    // Colons: 1 header, 2 `if b:`, 3 to 100,001 the 99,999 `elseif b:`, 100,002 `elseif :`.
+    checkSyntaxErrorWithMessage(ifWithElseifClauses(99'999, "    elseif :\n        pass\n"),
+                                TokenKind::Colon, 100'002, kInvalidExpression);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 5: `while` (sections 4.3, 4.7, 4.14, 5.2, 6.1; T5-PARSE-2 and T5-PARSE-3
+// `while` parts, T5-NEST-1 `while` part and the mix, T5-NEST-4 `while` part, T5-NEST-9 Part A).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// `main` whose body is @p count `while b:` suites, each nested in the one before it, with
+/// `pass` as the innermost statement. The function body is nesting level 1, and suite k opens
+/// level k + 1 at its `Indent` (token occurrence k + 1).
+[[nodiscard]] std::string nestedWhileSuites(std::size_t count) {
+    std::string source = "function main():\n";
+    for (std::size_t level = 1; level != count + 1; ++level) {
+        source += std::string(4 * level, ' ') + "while b:\n";
+    }
+    source += std::string(4 * (count + 1), ' ') + "pass\n";
+    return source;
+}
+
+/// The header of suite @p level (1-based) of a chain that cycles `if b:`, `while b:`, and
+/// `bound:` from the outermost suite inward.
+[[nodiscard]] std::string_view cyclingSuiteHeader(std::size_t level) {
+    if (level % 3 == 1) {
+        return "if b:";
+    }
+    if (level % 3 == 2) {
+        return "while b:";
+    }
+    return "bound:";
+}
+
+/// `main` whose body is @p count suites that cycle `if b:`, `while b:`, and `bound:`, each
+/// nested in the one before it, with @p innermost as the only line of the innermost suite. The
+/// function body is nesting level 1, suite k opens level k + 1 at its `Indent` (token
+/// occurrence k + 1), and suite k's header ends with Newline occurrence k + 1.
+[[nodiscard]] std::string nestedCyclingSuites(std::size_t count, std::string_view innermost) {
+    std::string source = "function main():\n";
+    for (std::size_t level = 1; level != count + 1; ++level) {
+        source += std::string(4 * level, ' ') + std::string(cyclingSuiteHeader(level)) + "\n";
+    }
+    source += std::string(4 * (count + 1), ' ') + std::string(innermost) + "\n";
+    return source;
+}
+
+/// The WhileStmt that is the only statement of `main`, the only item of @p program.
+[[nodiscard]] const WhileStmt& onlyWhileStatement(const Program& program) {
+    const std::vector<std::unique_ptr<ASTNode>>& statements = mainStatements(program);
+    REQUIRE(statements.size() == 1);
+    return nodeAs<WhileStmt>(statements[0].get(), NodeKind::WhileStmt);
+}
+
+} // namespace
+
+TEST_CASE("T5-PARSE-2 while c: and while (c): produce the same WhileStmt apart from locations") {
+    const Program bare =
+        parseSource("function main():\n    while c:\n        pass\n        pass\n");
+    const Program grouped =
+        parseSource("function main():\n    while (c):\n        pass\n        pass\n");
+    const WhileStmt& bareStatement = onlyWhileStatement(bare);
+    const WhileStmt& groupedStatement = onlyWhileStatement(grouped);
+
+    CHECK(bareStatement.location() == SourceLocation{2, 5});
+    CHECK(groupedStatement.location() == SourceLocation{2, 5});
+    checkIdentifier(bareStatement.condition(), "c");
+    checkIdentifier(groupedStatement.condition(), "c");
+    CHECK(bareStatement.condition().location() == SourceLocation{2, 11});
+    CHECK(groupedStatement.condition().location() == SourceLocation{2, 12});
+
+    for (const WhileStmt* statement : {&bareStatement, &groupedStatement}) {
+        CHECK(statement->block().location() == SourceLocation{3, 9});
+        REQUIRE(statement->block().statements().size() == 2);
+        CHECK(statement->block().statements()[0]->kind() == NodeKind::PassStmt);
+        CHECK(statement->block().statements()[0]->location() == SourceLocation{3, 9});
+        CHECK(statement->block().statements()[1]->kind() == NodeKind::PassStmt);
+        CHECK(statement->block().statements()[1]->location() == SourceLocation{4, 9});
+    }
+
+    SECTION("a statement after the suite belongs to the enclosing block") {
+        const Program program = parseSource(
+            "function main():\n    while c:\n        let a: Integer = 1\n    pass\n");
+        const std::vector<std::unique_ptr<ASTNode>>& statements = mainStatements(program);
+        REQUIRE(statements.size() == 2);
+        const auto& statement = nodeAs<WhileStmt>(statements[0].get(), NodeKind::WhileStmt);
+        REQUIRE(statement.block().statements().size() == 1);
+        CHECK(statement.block().statements()[0]->kind() == NodeKind::LetDecl);
+        CHECK(statements[1]->kind() == NodeKind::PassStmt);
+        CHECK(statements[1]->location() == SourceLocation{4, 5});
+    }
+    SECTION("a compound condition is located at its first byte") {
+        const Program program =
+            parseSource("function main():\n    while c != d:\n        pass\n");
+        const WhileStmt& statement = onlyWhileStatement(program);
+        CHECK(statement.condition().kind() == NodeKind::BinaryExpr);
+        CHECK(statement.condition().location() == SourceLocation{2, 11});
+    }
+}
+
+TEST_CASE("T5-PARSE-3 malformed while statements report the section 5.2 errors") {
+    SECTION("while at end of line is invalid expression at the newline") {
+        // Newline 1 ends the `function main():` header; Newline 2 ends the `while` line.
+        checkSyntaxErrorWithMessage(inMain("while"), TokenKind::Newline, 2, kInvalidExpression);
+        checkSyntaxErrorWithMessage("function main():\n    while\n        pass\n",
+                                    TokenKind::Newline, 2, kInvalidExpression);
+    }
+    SECTION("while: with no condition is invalid expression at the :") {
+        // Colon 1 ends the `function main():` header.
+        checkSyntaxErrorWithMessage(inMain("while:"), TokenKind::Colon, 2, kInvalidExpression);
+    }
+    SECTION("a condition not followed by : is M1 at the token where : is expected") {
+        checkSyntaxErrorWithMessage(inMain("while c"), TokenKind::Newline, 2,
+                                    kExpectedColonAfterCondition);
+        checkSyntaxErrorWithMessage("function main():\n    while c\n        pass\n",
+                                    TokenKind::Newline, 2, kExpectedColonAfterCondition);
+        checkSyntaxErrorWithMessage(inMain("while c pass"), TokenKind::KeywordPass, 1,
+                                    kExpectedColonAfterCondition);
+    }
+    SECTION("while c: pass is M4 at pass") {
+        checkSyntaxErrorWithMessage(inMain("while c: pass"), TokenKind::KeywordPass, 1,
+                                    "expected newline after :");
+    }
+    SECTION("while c: with no indented block is expected indented block") {
+        checkSyntaxErrorWithMessage("function main():\n    while c:\n    pass\n",
+                                    TokenKind::KeywordPass, 1, "expected indented block");
+    }
+    SECTION("module-level while is the existing module-level error at while") {
+        checkSyntaxErrorWithMessage("while a:\n    pass\n" + std::string(kGroupTrailingMain),
+                                    TokenKind::KeywordWhile, 1, "invalid module item");
+        checkSyntaxErrorWithMessage("while\n" + std::string(kGroupTrailingMain),
+                                    TokenKind::KeywordWhile, 1, "invalid module item");
+    }
+}
+
+TEST_CASE("T5-NEST-1 while part: 255 nested while suites parse and 256 do not") {
+    SECTION("accepted: 255 nested suites") {
+        const Program program = parseSource(nestedWhileSuites(255));
+        const std::vector<std::unique_ptr<ASTNode>>& statements = mainStatements(program);
+        REQUIRE(statements.size() == 1);
+        const ASTNode* node = statements[0].get();
+        std::size_t depth = 0;
+        while (node->kind() == NodeKind::WhileStmt) {
+            const auto& statement = static_cast<const WhileStmt&>(*node);
+            REQUIRE(statement.block().statements().size() == 1);
+            node = statement.block().statements()[0].get();
+            ++depth;
+        }
+        CHECK(depth == 255);
+        CHECK(node->kind() == NodeKind::PassStmt);
+    }
+    SECTION("rejected at the Indent of the suite that would open level 257") {
+        checkSyntaxErrorWithMessage(nestedWhileSuites(256), TokenKind::Indent, 257,
+                                    kNestingLimitMessage);
+    }
+}
+
+TEST_CASE("T5-NEST-1 mix: 255 nested suites cycling if, while, and bound parse and 256 do not") {
+    SECTION("accepted: 255 nested suites in the cycling order") {
+        const Program program = parseSource(nestedCyclingSuites(255, "pass"));
+        const std::vector<std::unique_ptr<ASTNode>>& statements = mainStatements(program);
+        REQUIRE(statements.size() == 1);
+        const ASTNode* node = statements[0].get();
+        std::size_t depth = 0;
+        while (node->kind() != NodeKind::PassStmt) {
+            ++depth;
+            INFO("suite " << depth);
+            const Block* block = nullptr;
+            if (depth % 3 == 1) {
+                REQUIRE(node->kind() == NodeKind::IfStmt);
+                const auto& statement = static_cast<const IfStmt&>(*node);
+                REQUIRE(statement.clauses().size() == 1);
+                CHECK(statement.elseBlock() == nullptr);
+                block = statement.clauses()[0].block.get();
+            } else if (depth % 3 == 2) {
+                REQUIRE(node->kind() == NodeKind::WhileStmt);
+                block = &static_cast<const WhileStmt&>(*node).block();
+            } else {
+                REQUIRE(node->kind() == NodeKind::BoundStmt);
+                block = &static_cast<const BoundStmt&>(*node).block();
+            }
+            REQUIRE(block != nullptr);
+            REQUIRE(block->statements().size() == 1);
+            node = block->statements()[0].get();
+        }
+        CHECK(depth == 255);
+    }
+    SECTION("rejected at the Indent of the suite that would open level 257") {
+        checkSyntaxErrorWithMessage(nestedCyclingSuites(256, "pass"), TokenKind::Indent, 257,
+                                    kNestingLimitMessage);
+    }
+}
+
+TEST_CASE("T5-NEST-4 while conditions count with the block level of the while statement") {
+    SECTION("a while condition at block level 1: height 256 is accepted, 257 is not") {
+        [[maybe_unused]] const Program program = parseSource(
+            "function main():\n    while " + equalityChainCondition(255) + ":\n        pass\n");
+        checkSyntaxErrorWithMessage(
+            "function main():\n    while " + equalityChainCondition(256) + ":\n        pass\n",
+            TokenKind::EqualEqual, 256, kNestingLimitMessage);
+    }
+    SECTION("a while condition at block level 3 (inside two while suites): height 254") {
+        const std::string prefix = "function main():\n    while b:\n        while b:\n";
+        [[maybe_unused]] const Program program =
+            parseSource(prefix + "            while " + equalityChainCondition(253) +
+                        ":\n                pass\n");
+        checkSyntaxErrorWithMessage(prefix + "            while " + equalityChainCondition(254) +
+                                        ":\n                pass\n",
+                                    TokenKind::EqualEqual, 254, kNestingLimitMessage);
+    }
+}
+
+TEST_CASE("T5-NEST-9 Part A: 255 nested cycling suites with the innermost line if c report M1") {
+    // Newlines: 1 header, 2 to 256 the 255 suite headers, 257 the innermost `if c` line.
+    checkSyntaxErrorWithMessage(nestedCyclingSuites(255, "if c"), TokenKind::Newline, 257,
+                                kExpectedColonAfterCondition);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 7: the ternary expression (sections 4.3, 4.9, 4.14, 5.2).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// Plan 0005 section 5.0 M7.
+constexpr std::string_view kExpectedThen = "expected then in conditional expression";
+
+/// Plan 0005 section 5.0 M8.
+constexpr std::string_view kExpectedElse = "expected else in conditional expression";
+
+/// `return` followed by @p count right-nested ternaries `if c then 1 else ...` and then
+/// @p innermost, as the only statement of `main`.
+[[nodiscard]] std::string nestedTernaryReturn(std::size_t count, std::string_view innermost) {
+    return inMain("return " + repeated("if c then 1 else ", count) + std::string(innermost));
+}
+
+/// The number of ConditionalExpr nodes on the `else` spine of @p node; @p innermost receives the
+/// first node on that spine that is not a ConditionalExpr.
+[[nodiscard]] std::size_t elseChainLength(const ASTNode& node, const ASTNode*& innermost) {
+    const ASTNode* current = &node;
+    std::size_t length = 0;
+    while (current->kind() == NodeKind::ConditionalExpr) {
+        current = &static_cast<const ConditionalExpr&>(*current).elseBranch();
+        ++length;
+    }
+    innermost = current;
+    return length;
+}
+
+} // namespace
+
+TEST_CASE("T5-PARSE-4 a ternary parses to a ConditionalExpr located at if") {
+    SECTION("if a then 1 else 2") {
+        const Program program = parseSource(inMain("return if a then 1 else 2"));
+        const auto& ternary =
+            nodeAs<ConditionalExpr>(returnedValue(program), NodeKind::ConditionalExpr);
+        CHECK(ternary.location() == SourceLocation{2, 12});
+        checkIdentifier(ternary.condition(), "a");
+        CHECK(ternary.condition().location() == SourceLocation{2, 15});
+        checkIntegerLiteralAt(ternary.thenBranch(), 1, SourceLocation{2, 22});
+        checkIntegerLiteralAt(ternary.elseBranch(), 2, SourceLocation{2, 29});
+    }
+    SECTION("if a then x else if b then y else z nests in the else branch") {
+        const Program program = parseSource(inMain("return if a then x else if b then y else z"));
+        const auto& outer =
+            nodeAs<ConditionalExpr>(returnedValue(program), NodeKind::ConditionalExpr);
+        checkIdentifier(outer.condition(), "a");
+        checkIdentifier(outer.thenBranch(), "x");
+        const auto& inner = nodeAs<ConditionalExpr>(outer.elseBranch(), NodeKind::ConditionalExpr);
+        CHECK(inner.location() == SourceLocation{2, 29});
+        checkIdentifier(inner.condition(), "b");
+        checkIdentifier(inner.thenBranch(), "y");
+        checkIdentifier(inner.elseBranch(), "z");
+    }
+    SECTION("if a then if b then 1 else 2 else 3 nests in the then branch") {
+        const Program program =
+            parseSource(inMain("return if a then if b then 1 else 2 else 3"));
+        const auto& outer =
+            nodeAs<ConditionalExpr>(returnedValue(program), NodeKind::ConditionalExpr);
+        checkIdentifier(outer.condition(), "a");
+        const auto& inner = nodeAs<ConditionalExpr>(outer.thenBranch(), NodeKind::ConditionalExpr);
+        CHECK(inner.location() == SourceLocation{2, 22});
+        checkIdentifier(inner.condition(), "b");
+        checkIntegerLiteralAt(inner.thenBranch(), 1, SourceLocation{2, 32});
+        checkIntegerLiteralAt(inner.elseBranch(), 2, SourceLocation{2, 39});
+        checkIntegerLiteralAt(outer.elseBranch(), 3, SourceLocation{2, 46});
+    }
+    SECTION("a ternary may be the condition of a ternary") {
+        const Program program =
+            parseSource(inMain("return if if a then b else c then 1 else 2"));
+        const auto& outer =
+            nodeAs<ConditionalExpr>(returnedValue(program), NodeKind::ConditionalExpr);
+        const auto& inner = nodeAs<ConditionalExpr>(outer.condition(), NodeKind::ConditionalExpr);
+        CHECK(inner.location() == SourceLocation{2, 15});
+        checkIdentifier(inner.condition(), "a");
+        checkIntegerLiteralAt(outer.thenBranch(), 1, SourceLocation{2, 39});
+        checkIntegerLiteralAt(outer.elseBranch(), 2, SourceLocation{2, 46});
+    }
+    SECTION("if c then 1 else 2 + 3 has the else branch 2 + 3") {
+        const Program program = parseSource(inMain("return if c then 1 else 2 + 3"));
+        const auto& ternary =
+            nodeAs<ConditionalExpr>(returnedValue(program), NodeKind::ConditionalExpr);
+        checkIntegerLiteralAt(ternary.thenBranch(), 1, SourceLocation{2, 22});
+        const auto& sum = nodeAs<BinaryExpr>(ternary.elseBranch(), NodeKind::BinaryExpr);
+        CHECK(sum.op() == BinaryOperator::Add);
+        checkIntegerLiteralAt(sum.left(), 2, SourceLocation{2, 29});
+        checkIntegerLiteralAt(sum.right(), 3, SourceLocation{2, 33});
+    }
+    SECTION("if c then a else b == d has the else branch b == d") {
+        const Program program = parseSource(inMain("return if c then a else b == d"));
+        const auto& ternary =
+            nodeAs<ConditionalExpr>(returnedValue(program), NodeKind::ConditionalExpr);
+        const auto& equality = nodeAs<BinaryExpr>(ternary.elseBranch(), NodeKind::BinaryExpr);
+        CHECK(equality.op() == BinaryOperator::Equal);
+        checkIdentifier(equality.left(), "b");
+        checkIdentifier(equality.right(), "d");
+    }
+    SECTION("(if c then 1 else 2) + 3 is a BinaryExpr whose left operand is the ternary") {
+        const Program program = parseSource(inMain("return (if c then 1 else 2) + 3"));
+        const auto& sum = nodeAs<BinaryExpr>(returnedValue(program), NodeKind::BinaryExpr);
+        CHECK(sum.op() == BinaryOperator::Add);
+        const auto& ternary = nodeAs<ConditionalExpr>(sum.left(), NodeKind::ConditionalExpr);
+        CHECK(ternary.location() == SourceLocation{2, 13});
+        checkIntegerLiteralAt(ternary.elseBranch(), 2, SourceLocation{2, 30});
+        checkIntegerLiteralAt(sum.right(), 3, SourceLocation{2, 35});
+    }
+    SECTION("1 + (if c then 2 else 3) is a BinaryExpr whose right operand is the ternary") {
+        const Program program = parseSource(inMain("return 1 + (if c then 2 else 3)"));
+        const auto& sum = nodeAs<BinaryExpr>(returnedValue(program), NodeKind::BinaryExpr);
+        checkIntegerLiteralAt(sum.left(), 1, SourceLocation{2, 12});
+        CHECK(sum.right().kind() == NodeKind::ConditionalExpr);
+    }
+}
+
+TEST_CASE("T5-PARSE-4 a ternary is accepted wherever an expression is expected") {
+    SECTION("a let initializer, an assignment, a call argument, and a pseudo-call argument") {
+        const Program program = parseSource("function main():\n"
+                                            "    let x: Integer = if c then 1 else 2\n"
+                                            "    x = if c then 3 else 4\n"
+                                            "    f(if c then 5 else 6)\n"
+                                            "    echo(if c then \"a\" else \"b\")\n");
+        const std::vector<std::unique_ptr<ASTNode>>& statements = mainStatements(program);
+        REQUIRE(statements.size() == 4);
+        const auto& let = nodeAs<LetDecl>(statements[0].get(), NodeKind::LetDecl);
+        const auto& initializer =
+            nodeAs<ConditionalExpr>(let.initializer(), NodeKind::ConditionalExpr);
+        CHECK(initializer.location() == SourceLocation{2, 22});
+        const auto& assign = nodeAs<AssignStmt>(statements[1].get(), NodeKind::AssignStmt);
+        CHECK(nodeAs<ConditionalExpr>(assign.value(), NodeKind::ConditionalExpr).location() ==
+              SourceLocation{3, 9});
+        const auto& callStatement = nodeAs<ExprStmt>(statements[2].get(), NodeKind::ExprStmt);
+        const auto& call = nodeAs<CallExpr>(callStatement.expression(), NodeKind::CallExpr);
+        REQUIRE(call.arguments().size() == 1);
+        CHECK(nodeAs<ConditionalExpr>(call.arguments()[0].get(), NodeKind::ConditionalExpr)
+                  .location() == SourceLocation{4, 7});
+        const auto& echoStatement = nodeAs<ExprStmt>(statements[3].get(), NodeKind::ExprStmt);
+        const auto& echo = nodeAs<EchoCall>(echoStatement.expression(), NodeKind::EchoCall);
+        CHECK(nodeAs<ConditionalExpr>(echo.argument(), NodeKind::ConditionalExpr).location() ==
+              SourceLocation{5, 10});
+    }
+    SECTION("the condition of an if statement, grouped or not") {
+        const Program program = parseSource("function main():\n"
+                                            "    if (if b then true else false):\n"
+                                            "        pass\n"
+                                            "    if if b then true else false:\n"
+                                            "        pass\n");
+        const std::vector<std::unique_ptr<ASTNode>>& statements = mainStatements(program);
+        REQUIRE(statements.size() == 2);
+        const auto& grouped = nodeAs<IfStmt>(statements[0].get(), NodeKind::IfStmt);
+        REQUIRE(grouped.clauses().size() == 1);
+        CHECK(nodeAs<ConditionalExpr>(grouped.clauses()[0].condition.get(),
+                                      NodeKind::ConditionalExpr)
+                  .location() == SourceLocation{2, 9});
+        const auto& ungrouped = nodeAs<IfStmt>(statements[1].get(), NodeKind::IfStmt);
+        REQUIRE(ungrouped.clauses().size() == 1);
+        CHECK(nodeAs<ConditionalExpr>(ungrouped.clauses()[0].condition.get(),
+                                      NodeKind::ConditionalExpr)
+                  .location() == SourceLocation{4, 8});
+    }
+    SECTION("a module-level constant initializer") {
+        const Program program = parseSource("const FLAG: Boolean = true\n"
+                                            "const N: Integer = if FLAG then 1 else 2\n" +
+                                            std::string(kGroupTrailingMain));
+        REQUIRE(program.size() == 3);
+        const auto& constant = nodeAs<ConstDecl>(*program[1], NodeKind::ConstDecl);
+        const auto& ternary =
+            nodeAs<ConditionalExpr>(constant.initializer(), NodeKind::ConditionalExpr);
+        CHECK(ternary.location() == SourceLocation{2, 20});
+        checkIdentifier(ternary.condition(), "FLAG");
+    }
+}
+
+TEST_CASE("T5-PARSE-5 malformed ternaries report the section 5.2 errors") {
+    SECTION("return if c 1 else 2 is M7 at the 1") {
+        checkSyntaxErrorWithMessage(inMain("return if c 1 else 2"), TokenKind::IntegerLiteral, 1,
+                                    kExpectedThen);
+    }
+    SECTION("return if c then 1 is M8 at the newline that ends the line") {
+        // Newline 1 ends the `function main():` header.
+        checkSyntaxErrorWithMessage(inMain("return if c then 1"), TokenKind::Newline, 2,
+                                    kExpectedElse);
+    }
+    SECTION("if a then 1 elseif b then 2 else 3 as a value is M8 at elseif") {
+        checkSyntaxErrorWithMessage(inMain("return if a then 1 elseif b then 2 else 3"),
+                                    TokenKind::KeywordElseif, 1, kExpectedElse);
+        checkSyntaxErrorWithMessage(inMain("let x: Integer = if a then 1 elseif b then 2 else 3"),
+                                    TokenKind::KeywordElseif, 1, kExpectedElse);
+    }
+    SECTION("a missing part is invalid expression where the part is expected") {
+        checkSyntaxErrorWithMessage(inMain("return if c then else 2"), TokenKind::KeywordElse, 1,
+                                    kInvalidExpression);
+        checkSyntaxErrorWithMessage(inMain("return if c then 1 else"), TokenKind::Newline, 2,
+                                    kInvalidExpression);
+        checkSyntaxErrorWithMessage(inMain("return if then 1 else 2"), TokenKind::KeywordThen, 1,
+                                    kInvalidExpression);
+        checkSyntaxErrorWithMessage(inMain("return if"), TokenKind::Newline, 2,
+                                    kInvalidExpression);
+    }
+    SECTION("an ungrouped ternary as an operand is invalid expression at the if") {
+        constexpr std::array<std::string_view, 6> kOperandTernaries{
+            "return 1 + if c then 2 else 3", "return !if c then true else false",
+            "return -if c then 1 else 2",    "return 2 ** if c then 1 else 2",
+            "return 1 == if c then 1 else 2", "return a != if c then 1 else 2"};
+        for (const std::string_view statement : kOperandTernaries) {
+            DYNAMIC_SECTION(statement) {
+                checkSyntaxErrorWithMessage(inMain(statement), TokenKind::KeywordIf, 1,
+                                            kInvalidExpression);
+            }
+        }
+    }
+    SECTION("a statement if c then f() else g() is M1 at then") {
+        checkSyntaxErrorWithMessage(inMain("if c then f() else g()"), TokenKind::KeywordThen, 1,
+                                    kExpectedColonAfterCondition);
+    }
+    SECTION("a stray then gets the enclosing rule's existing message") {
+        checkSyntaxErrorWithMessage(inMain("then"), TokenKind::KeywordThen, 1,
+                                    "invalid statement");
+        checkSyntaxErrorWithMessage(inMain("return then"), TokenKind::KeywordThen, 1,
+                                    kInvalidExpression);
+        checkSyntaxErrorWithMessage(inMain("return 1 then 2"), TokenKind::KeywordThen, 1,
+                                    "expected newline after return");
+        checkSyntaxErrorWithMessage(inMain("f() then"), TokenKind::KeywordThen, 1,
+                                    "expected newline after expression statement");
+        checkSyntaxErrorWithMessage("then\n" + std::string(kGroupTrailingMain),
+                                    TokenKind::KeywordThen, 1, "invalid module item");
+    }
+}
+
+TEST_CASE("T5-NEST-2 parse: 255 right-nested ternaries parse and 256 do not") {
+    SECTION("accepted: 255 nested ternaries in a return in main") {
+        const Program program = parseSource(nestedTernaryReturn(255, "0"));
+        const ASTNode* innermost = nullptr;
+        CHECK(elseChainLength(returnedValue(program), innermost) == 255);
+        REQUIRE(innermost != nullptr);
+        // `    return ` is 11 bytes and each `if c then 1 else ` is 17: 12 + 255 * 17 = 4347.
+        checkIntegerLiteralAt(*innermost, 0, SourceLocation{2, 4347});
+    }
+    SECTION("rejected at the if that would open level 257") {
+        checkSyntaxErrorWithMessage(nestedTernaryReturn(256, "0"), TokenKind::KeywordIf, 256,
+                                    kNestingLimitMessage);
+    }
+    SECTION("a line of 100,000 nested ternaries fails the same way") {
+        checkSyntaxErrorWithMessage(nestedTernaryReturn(100'000, "0"), TokenKind::KeywordIf, 256,
+                                    kNestingLimitMessage);
+    }
+}
+
+TEST_CASE("T5-NEST-9 Part B: malformed deep ternaries are discarded and report their error") {
+    SECTION("100,000 nested ternaries with the innermost else missing fail at level 257") {
+        checkSyntaxErrorWithMessage(nestedTernaryReturn(99'999, "if c then 1"),
+                                    TokenKind::KeywordIf, 256, kNestingLimitMessage);
+    }
+    SECTION("255 nested ternaries with the innermost then missing report M7") {
+        // IntegerLiterals 1 to 254 are the `then` branches of the 254 outer ternaries; 255 is
+        // the token where the innermost ternary's `then` is expected.
+        checkSyntaxErrorWithMessage(nestedTernaryReturn(254, "if c 7 else 0"),
+                                    TokenKind::IntegerLiteral, 255, kExpectedThen);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 12: casts (sections 4.3, 4.10, 5.2, 6.1).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// Plan 0005 section 5.0 M9.
+constexpr std::string_view kInvalidCastType = "invalid cast type";
+
+/// Plan 0005 section 5.0 M10.
+constexpr std::string_view kExpectedCastClose = "expected ) after cast type";
+
+/// Requires that @p node is a CastExpr to @p type located at @p location, and returns its
+/// operand.
+const ASTNode& checkCastAt(const ASTNode& node, TypeName type, SourceLocation location) {
+    const auto& cast = nodeAs<CastExpr>(node, NodeKind::CastExpr);
+    CHECK(cast.targetType() == type);
+    CHECK(cast.location() == location);
+    return cast.operand();
+}
+
+/// Requires that parsing @p source fails at @p location with the message @p message.
+void checkSyntaxErrorAt(std::string_view source, SourceLocation location,
+                        std::string_view message) {
+    INFO("source: " << describeSource(source));
+    const SyntaxFailure failure = requireValue(syntaxFailure(source));
+    CHECK(failure.location == location);
+    CHECK(failure.message == message);
+}
+
+/// The number of CastExpr nodes on the operand spine of @p node; @p innermost receives the first
+/// node on that spine that is not a CastExpr.
+[[nodiscard]] std::size_t castChainLength(const ASTNode& node, const ASTNode*& innermost) {
+    const ASTNode* current = &node;
+    std::size_t length = 0;
+    while (current->kind() == NodeKind::CastExpr) {
+        current = &static_cast<const CastExpr&>(*current).operand();
+        ++length;
+    }
+    innermost = current;
+    return length;
+}
+
+/// The first @p count prefix operators of the repeating space-separated pattern
+/// `! (Boolean) - (Integer) ` (plan 0005 T5-NEST-10).
+[[nodiscard]] std::string mixedPrefixRun(std::size_t count) {
+    constexpr std::array<std::string_view, 4> kPattern{"! ", "(Boolean) ", "- ", "(Integer) "};
+    std::string result;
+    result.reserve(count * 10);
+    for (std::size_t index = 0; index != count; ++index) {
+        result += kPattern.at(index % kPattern.size());
+    }
+    return result;
+}
+
+/// The number of prefix nodes (CastExpr or UnaryExpr) on the operand spine of @p node;
+/// @p innermost receives the first node on that spine that is neither.
+[[nodiscard]] std::size_t mixedPrefixChainLength(const ASTNode& node, const ASTNode*& innermost) {
+    const ASTNode* current = &node;
+    std::size_t length = 0;
+    while (true) {
+        if (current->kind() == NodeKind::CastExpr) {
+            current = &static_cast<const CastExpr&>(*current).operand();
+        } else if (current->kind() == NodeKind::UnaryExpr) {
+            current = &static_cast<const UnaryExpr&>(*current).operand();
+        } else {
+            break;
+        }
+        ++length;
+    }
+    innermost = current;
+    return length;
+}
+
+} // namespace
+
+TEST_CASE("T5-PARSE-6 a cast parses to a CastExpr located at its (") {
+    SECTION("(String) i, (String)i, and ( String ) /*c*/ i are the same cast") {
+        const Program spaced = parseSource(inMain("return (String) i"));
+        checkIdentifier(checkCastAt(returnedValue(spaced), TypeName::String, SourceLocation{2, 12}),
+                        "i");
+        const Program tight = parseSource(inMain("return (String)i"));
+        const ASTNode& tightOperand =
+            checkCastAt(returnedValue(tight), TypeName::String, SourceLocation{2, 12});
+        checkIdentifier(tightOperand, "i");
+        CHECK(tightOperand.location() == SourceLocation{2, 20});
+        const Program commented = parseSource(inMain("return ( String ) /*c*/ i"));
+        const ASTNode& commentedOperand =
+            checkCastAt(returnedValue(commented), TypeName::String, SourceLocation{2, 12});
+        checkIdentifier(commentedOperand, "i");
+        CHECK(commentedOperand.location() == SourceLocation{2, 29});
+    }
+    SECTION("every cast type") {
+        constexpr std::array<std::pair<std::string_view, TypeName>, 6> kCastTypeWords{{
+            {"Integer", TypeName::Integer},
+            {"Float", TypeName::Float},
+            {"String", TypeName::String},
+            {"Boolean", TypeName::Boolean},
+            {"Symbol", TypeName::Symbol},
+            {"Function", TypeName::Function},
+        }};
+        for (const auto& [word, type] : kCastTypeWords) {
+            DYNAMIC_SECTION("(" << word << ") x") {
+                const Program program =
+                    parseSource(inMain("return (" + std::string(word) + ") x"));
+                checkIdentifier(checkCastAt(returnedValue(program), type, SourceLocation{2, 12}),
+                                "x");
+            }
+        }
+    }
+    SECTION("(String) (Float) i casts twice") {
+        const Program program = parseSource(inMain("return (String) (Float) i"));
+        const ASTNode& inner =
+            checkCastAt(returnedValue(program), TypeName::String, SourceLocation{2, 12});
+        checkIdentifier(checkCastAt(inner, TypeName::Float, SourceLocation{2, 21}), "i");
+    }
+    SECTION("(Float) -x casts the negation, and -(Float) x negates the cast") {
+        const Program castOfNegation = parseSource(inMain("return (Float) -x"));
+        const ASTNode& negation =
+            checkCastAt(returnedValue(castOfNegation), TypeName::Float, SourceLocation{2, 12});
+        checkIdentifier(checkUnaryAt(negation, UnaryOperator::Negate, SourceLocation{2, 20}), "x");
+        const Program negationOfCast = parseSource(inMain("return -(Float) x"));
+        const ASTNode& cast = checkUnaryAt(returnedValue(negationOfCast), UnaryOperator::Negate,
+                                           SourceLocation{2, 12});
+        checkIdentifier(checkCastAt(cast, TypeName::Float, SourceLocation{2, 13}), "x");
+    }
+    SECTION("(Boolean) !b and !(Boolean) b are valid") {
+        const Program castOfNot = parseSource(inMain("return (Boolean) !b"));
+        const ASTNode& notExpression =
+            checkCastAt(returnedValue(castOfNot), TypeName::Boolean, SourceLocation{2, 12});
+        checkIdentifier(checkUnaryAt(notExpression, UnaryOperator::Not, SourceLocation{2, 22}),
+                        "b");
+        const Program notOfCast = parseSource(inMain("return !(Boolean) b"));
+        const ASTNode& cast =
+            checkUnaryAt(returnedValue(notOfCast), UnaryOperator::Not, SourceLocation{2, 12});
+        checkIdentifier(checkCastAt(cast, TypeName::Boolean, SourceLocation{2, 13}), "b");
+    }
+    SECTION("(Float) x ** 2 is a cast of x ** 2") {
+        const Program program = parseSource(inMain("return (Float) x ** 2"));
+        const ASTNode& power =
+            checkCastAt(returnedValue(program), TypeName::Float, SourceLocation{2, 12});
+        const BinaryExpr& binary =
+            checkBinaryAt(power, BinaryOperator::Power, SourceLocation{2, 20},
+                          SourceLocation{2, 22});
+        checkIdentifier(binary.left(), "x");
+        checkIntegerLiteralAt(binary.right(), 2, SourceLocation{2, 25});
+    }
+    SECTION("(String) i + 1 is a BinaryExpr whose left operand is the cast") {
+        const Program program = parseSource(inMain("return (String) i + 1"));
+        const BinaryExpr& sum = checkBinaryAt(returnedValue(program), BinaryOperator::Add,
+                                              SourceLocation{2, 12}, SourceLocation{2, 23});
+        checkIdentifier(checkCastAt(sum.left(), TypeName::String, SourceLocation{2, 12}), "i");
+        checkIntegerLiteralAt(sum.right(), 1, SourceLocation{2, 25});
+    }
+    SECTION("(Integer) -5 is a cast of unary minus applied to 5") {
+        // `)` is not a negative-literal position, so `-5` is a `-` token and the literal 5.
+        const Program program = parseSource(inMain("return (Integer) -5"));
+        const ASTNode& negation =
+            checkCastAt(returnedValue(program), TypeName::Integer, SourceLocation{2, 12});
+        checkIntegerLiteralAt(checkUnaryAt(negation, UnaryOperator::Negate, SourceLocation{2, 22}),
+                              5, SourceLocation{2, 23});
+    }
+    SECTION("(String) (i + 1) casts the group's sum") {
+        const Program program = parseSource(inMain("return (String) (i + 1)"));
+        const ASTNode& sum =
+            checkCastAt(returnedValue(program), TypeName::String, SourceLocation{2, 12});
+        CHECK(nodeAs<BinaryExpr>(sum, NodeKind::BinaryExpr).op() == BinaryOperator::Add);
+    }
+    SECTION("2 ** ((Float) x) is valid: the cast is inside a group") {
+        const Program program = parseSource(inMain("return 2 ** ((Float) x)"));
+        const auto& power = nodeAs<BinaryExpr>(returnedValue(program), NodeKind::BinaryExpr);
+        CHECK(power.op() == BinaryOperator::Power);
+        checkIdentifier(checkCastAt(power.right(), TypeName::Float, SourceLocation{2, 18}), "x");
+    }
+    SECTION("a cast as an initializer, a call argument, an echo argument, and a constant") {
+        const Program program = parseSource("const LABEL: String = (String) 42\n"
+                                            "function main():\n"
+                                            "    let s: String = (String) n\n"
+                                            "    f((Integer) x)\n"
+                                            "    echo((String) 42)\n");
+        REQUIRE(program.size() == 2);
+        const auto& constant = nodeAs<ConstDecl>(*program[0], NodeKind::ConstDecl);
+        REQUIRE(constant.initializer() != nullptr);
+        checkIntegerLiteralAt(
+            checkCastAt(*constant.initializer(), TypeName::String, SourceLocation{1, 23}), 42,
+            SourceLocation{1, 32});
+        const std::shared_ptr<const FunctionDecl> main = asFunctionDecl(program[1]);
+        REQUIRE(main != nullptr);
+        const std::vector<std::unique_ptr<ASTNode>>& statements = main->body().statements();
+        REQUIRE(statements.size() == 3);
+        const auto& let = nodeAs<LetDecl>(statements[0].get(), NodeKind::LetDecl);
+        REQUIRE(let.initializer() != nullptr);
+        checkIdentifier(checkCastAt(*let.initializer(), TypeName::String, SourceLocation{3, 21}),
+                        "n");
+        const auto& callStatement = nodeAs<ExprStmt>(statements[1].get(), NodeKind::ExprStmt);
+        const auto& call = nodeAs<CallExpr>(callStatement.expression(), NodeKind::CallExpr);
+        REQUIRE(call.arguments().size() == 1);
+        checkIdentifier(checkCastAt(*call.arguments()[0], TypeName::Integer, SourceLocation{4, 7}),
+                        "x");
+        const auto& echoStatement = nodeAs<ExprStmt>(statements[2].get(), NodeKind::ExprStmt);
+        const auto& echo = nodeAs<EchoCall>(echoStatement.expression(), NodeKind::EchoCall);
+        checkCastAt(echo.argument(), TypeName::String, SourceLocation{5, 10});
+    }
+}
+
+TEST_CASE("T5-PARSE-7 malformed casts report the section 5.2 errors") {
+    SECTION("return (Integer) at the end of the line is invalid expression at the newline") {
+        // Newline 1 ends the `function main():` header.
+        checkSyntaxErrorWithMessage(inMain("return (Integer)"), TokenKind::Newline, 2,
+                                    kInvalidExpression);
+    }
+    SECTION("f((Integer)) is invalid expression at the ) where the operand is expected") {
+        // RightParen 1 is in `main()`, and RightParen 2 closes the cast type.
+        checkSyntaxErrorWithMessage(inMain("f((Integer))"), TokenKind::RightParen, 3,
+                                    kInvalidExpression);
+    }
+    SECTION("(Integer x is M10 at x") {
+        checkSyntaxErrorAt(inMain("return (Integer x"), SourceLocation{2, 21},
+                           kExpectedCastClose);
+    }
+    SECTION("2 ** (Float) x is invalid expression at the (") {
+        checkSyntaxErrorAt(inMain("return 2 ** (Float) x"), SourceLocation{2, 17},
+                           kInvalidExpression);
+    }
+    SECTION("(String) x alone on a line is invalid statement at the (") {
+        checkSyntaxErrorAt(inMain("(String) x"), SourceLocation{2, 5}, "invalid statement");
+    }
+    SECTION("(?Integer) x is M9 at the ?") {
+        checkSyntaxErrorAt(inMain("return (?Integer) x"), SourceLocation{2, 13},
+                           kInvalidCastType);
+    }
+    SECTION("(Object) x is M9 at Object") {
+        checkSyntaxErrorAt(inMain("return (Object) x"), SourceLocation{2, 13}, kInvalidCastType);
+    }
+    SECTION("(ImmutableObject) x is M9 at ImmutableObject (Task 12 developer decision)") {
+        checkSyntaxErrorAt(inMain("return (ImmutableObject) x"), SourceLocation{2, 13},
+                           kInvalidCastType);
+    }
+    SECTION("(UnsignedInteger) x is M9 at UnsignedInteger (Task 12 developer decision)") {
+        checkSyntaxErrorAt(inMain("return (UnsignedInteger) x"), SourceLocation{2, 13},
+                           kInvalidCastType);
+    }
+    SECTION("an ungrouped ternary as the operand of a cast is invalid expression at the if") {
+        checkSyntaxErrorWithMessage(inMain("return (String) if c then 1 else 2"),
+                                    TokenKind::KeywordIf, 1, kInvalidExpression);
+    }
+    SECTION("return (null) is still a valid group, and return (1) is unchanged") {
+        const Program nullGroup = parseSource(inMain("return (null)"));
+        const ASTNode& nullValue = returnedValue(nullGroup);
+        CHECK(nullValue.kind() == NodeKind::NullLiteral);
+        CHECK(nullValue.location() == SourceLocation{2, 13});
+        const Program integerGroup = parseSource(inMain("return (1)"));
+        checkIntegerLiteralAt(returnedValue(integerGroup), 1, SourceLocation{2, 13});
+    }
+}
+
+TEST_CASE("T5-CAST-10 parse: (NullObject) is a cast to the null type (developer decision)") {
+    SECTION("(NullObject) x, (NullObject)x, and ( NullObject ) /*c*/ x are the same cast") {
+        const Program spaced = parseSource(inMain("return (NullObject) x"));
+        const ASTNode& spacedOperand =
+            checkCastAt(returnedValue(spaced), TypeName::Null, SourceLocation{2, 12});
+        checkIdentifier(spacedOperand, "x");
+        CHECK(spacedOperand.location() == SourceLocation{2, 25});
+        const Program tight = parseSource(inMain("return (NullObject)x"));
+        checkIdentifier(checkCastAt(returnedValue(tight), TypeName::Null, SourceLocation{2, 12}),
+                        "x");
+        const Program commented = parseSource(inMain("return ( NullObject ) /*c*/ x"));
+        checkIdentifier(
+            checkCastAt(returnedValue(commented), TypeName::Null, SourceLocation{2, 12}), "x");
+    }
+    SECTION("the operand may be any castOperand") {
+        const Program literal = parseSource(inMain("return (NullObject) 1"));
+        checkIntegerLiteralAt(
+            checkCastAt(returnedValue(literal), TypeName::Null, SourceLocation{2, 12}), 1,
+            SourceLocation{2, 25});
+        const Program twice = parseSource(inMain("return (NullObject) (String) x"));
+        const ASTNode& inner =
+            checkCastAt(returnedValue(twice), TypeName::Null, SourceLocation{2, 12});
+        checkIdentifier(checkCastAt(inner, TypeName::String, SourceLocation{2, 25}), "x");
+        const Program negation = parseSource(inMain("return (NullObject) -x"));
+        checkIdentifier(
+            checkUnaryAt(
+                checkCastAt(returnedValue(negation), TypeName::Null, SourceLocation{2, 12}),
+                UnaryOperator::Negate, SourceLocation{2, 25}),
+            "x");
+        const Program nullOperand = parseSource(inMain("return (NullObject) null"));
+        CHECK(checkCastAt(returnedValue(nullOperand), TypeName::Null, SourceLocation{2, 12})
+                  .kind() == NodeKind::NullLiteral);
+    }
+    SECTION("(NullObject) x + 1 is a BinaryExpr whose left operand is the cast (OQ-2)") {
+        const Program program = parseSource(inMain("return (NullObject) x + 1"));
+        const BinaryExpr& sum = checkBinaryAt(returnedValue(program), BinaryOperator::Add,
+                                              SourceLocation{2, 12}, SourceLocation{2, 27});
+        checkIdentifier(checkCastAt(sum.left(), TypeName::Null, SourceLocation{2, 12}), "x");
+    }
+    SECTION("the existing cast syntax errors apply") {
+        checkSyntaxErrorWithMessage(inMain("return (NullObject)"), TokenKind::Newline, 2,
+                                    kInvalidExpression);
+        checkSyntaxErrorAt(inMain("return (NullObject x"), SourceLocation{2, 24},
+                           kExpectedCastClose);
+        checkSyntaxErrorAt(inMain("return 2 ** (NullObject) x"), SourceLocation{2, 17},
+                           kInvalidExpression);
+        checkSyntaxErrorAt(inMain("(NullObject) x"), SourceLocation{2, 5}, "invalid statement");
+    }
+    SECTION("ImmutableObject and UnsignedInteger stay invalid cast type at the type word") {
+        checkSyntaxErrorAt(inMain("return (ImmutableObject) x"), SourceLocation{2, 13},
+                           kInvalidCastType);
+        checkSyntaxErrorAt(inMain("return (UnsignedInteger) x"), SourceLocation{2, 13},
+                           kInvalidCastType);
+    }
+    SECTION("NullObject casts nest one level each: 255 parse and 256 do not") {
+        const Program program =
+            parseSource(inMain("return " + repeated("(NullObject) ", 255) + "x"));
+        const ASTNode* innermost = nullptr;
+        CHECK(castChainLength(returnedValue(program), innermost) == 255);
+        REQUIRE(innermost != nullptr);
+        checkIdentifier(*innermost, "x");
+        // LeftParen 1 is in `main()`, so the 256th cast's `(` is LeftParen 257.
+        checkSyntaxErrorWithMessage(inMain("return " + repeated("(NullObject) ", 256) + "x"),
+                                    TokenKind::LeftParen, 257, kNestingLimitMessage);
+    }
+}
+
+TEST_CASE("T5-NEST-3 parse: 255 casts before an operand parse and 256 do not") {
+    SECTION("accepted: 255 casts in a return in main") {
+        const Program program = parseSource(inMain("return " + repeated("(Integer) ", 255) + "x"));
+        const ASTNode* innermost = nullptr;
+        CHECK(castChainLength(returnedValue(program), innermost) == 255);
+        REQUIRE(innermost != nullptr);
+        checkIdentifier(*innermost, "x");
+        // `    return ` is 11 bytes and each `(Integer) ` is 10: 12 + 255 * 10 = 2562.
+        CHECK(innermost->location() == SourceLocation{2, 2562});
+    }
+    SECTION("rejected at the ( of the cast that would open level 257") {
+        // LeftParen 1 is in `main()`, so the 256th cast's `(` is LeftParen 257.
+        checkSyntaxErrorWithMessage(inMain("return " + repeated("(Integer) ", 256) + "x"),
+                                    TokenKind::LeftParen, 257, kNestingLimitMessage);
+    }
+    SECTION("a line of 100,000 casts fails the same way") {
+        checkSyntaxErrorWithMessage(inMain("return " + repeated("(Integer) ", 100'000) + "x"),
+                                    TokenKind::LeftParen, 257, kNestingLimitMessage);
+    }
+}
+
+TEST_CASE("T5-NEST-10 parse: mixed runs of !, casts, and unary - count one level per operator") {
+    SECTION("in a function body, 255 operators parse") {
+        const Program program = parseSource(inMain("return " + mixedPrefixRun(255) + "x"));
+        const ASTNode* innermost = nullptr;
+        CHECK(mixedPrefixChainLength(returnedValue(program), innermost) == 255);
+        REQUIRE(innermost != nullptr);
+        checkIdentifier(*innermost, "x");
+        // The outermost operators are `!`, `(Boolean)`, `-`, and `(Integer)`, in that order.
+        const ASTNode& afterNot =
+            checkUnaryAt(returnedValue(program), UnaryOperator::Not, SourceLocation{2, 12});
+        const ASTNode& afterBoolean =
+            checkCastAt(afterNot, TypeName::Boolean, SourceLocation{2, 14});
+        const ASTNode& afterMinus =
+            checkUnaryAt(afterBoolean, UnaryOperator::Negate, SourceLocation{2, 24});
+        CHECK(checkCastAt(afterMinus, TypeName::Integer, SourceLocation{2, 26}).kind() ==
+              NodeKind::UnaryExpr);
+    }
+    SECTION("in a function body, 256 operators fail at the 256th operator") {
+        // The 256th operator is the 64th `(Integer)`: the 128th cast, whose `(` is LeftParen 129
+        // (LeftParen 1 is in `main()`).
+        checkSyntaxErrorWithMessage(inMain("return " + mixedPrefixRun(256) + "x"),
+                                    TokenKind::LeftParen, 129, kNestingLimitMessage);
+    }
+    SECTION("the 256th operator is also reported when it is a ! or a -") {
+        // Runs that start one or three operators later put a `-` or a `!` in 256th place.
+        checkSyntaxErrorWithMessage(inMain("return (Boolean) " + mixedPrefixRun(258) + "x"),
+                                    TokenKind::Minus, 64, kNestingLimitMessage);
+        checkSyntaxErrorWithMessage(
+            inMain("return (Boolean) - (Integer) " + mixedPrefixRun(256) + "x"),
+            TokenKind::Bang, 64, kNestingLimitMessage);
+    }
+    SECTION("in a module-level initializer, 256 operators parse and the 257th is rejected") {
+        const Program program = parseSource("const N: Integer = " + mixedPrefixRun(256) + "x" +
+                                            std::string(kGroupTrailingMain));
+        REQUIRE(program.size() == 2);
+        const auto& constant = nodeAs<ConstDecl>(*program[0], NodeKind::ConstDecl);
+        const ASTNode* innermost = nullptr;
+        REQUIRE(constant.initializer() != nullptr);
+        CHECK(mixedPrefixChainLength(*constant.initializer(), innermost) == 256);
+        REQUIRE(innermost != nullptr);
+        checkIdentifier(*innermost, "x");
+        // The 257th operator is the 65th `!`.
+        checkSyntaxErrorWithMessage("const N: Integer = " + mixedPrefixRun(257) + "x" +
+                                        std::string(kGroupTrailingMain),
+                                    TokenKind::Bang, 65, kNestingLimitMessage);
+    }
+    SECTION("a line of 100,000 tokens of the pattern fails at the 256th operator") {
+        // Each `! (Boolean) - (Integer) ` is 8 tokens, so 12,500 repetitions are 100,000 tokens.
+        checkSyntaxErrorWithMessage(
+            inMain("return " + repeated("! (Boolean) - (Integer) ", 12'500) + "x"),
+            TokenKind::LeftParen, 129, kNestingLimitMessage);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 13: comparison operators (sections 4.3, 5.0 M14, 5.2). Comparison binds
+// tighter than equality and looser than additive, and is non-associative.
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// Plan 0005 section 5.0 M14.
+constexpr std::string_view kComparisonChained = "comparison operators cannot be chained";
+
+/// One comparison operator: its spelling, its token kind, and its BinaryOperator.
+struct ComparisonOperatorCase {
+    std::string_view spelling;
+    TokenKind kind;
+    BinaryOperator op;
+};
+
+/// The four comparison operators of plan 0005 section 4.17.
+constexpr std::array<ComparisonOperatorCase, 4> kComparisonOperatorCases{{
+    {"<", TokenKind::Less, BinaryOperator::Less},
+    {"<=", TokenKind::LessEqual, BinaryOperator::LessEqual},
+    {">", TokenKind::Greater, BinaryOperator::Greater},
+    {">=", TokenKind::GreaterEqual, BinaryOperator::GreaterEqual},
+}};
+
+} // namespace
+
+TEST_CASE("T5-PARSE-8 comparison shapes: precedence between additive and equality") {
+    SECTION("each operator gives its BinaryExpr at the left operand") {
+        for (const ComparisonOperatorCase& operatorCase : kComparisonOperatorCases) {
+            INFO(operatorCase.spelling);
+            const Program program =
+                parseSource(inMain("return a " + std::string(operatorCase.spelling) + " b"));
+            const BinaryExpr& comparison =
+                checkBinaryAt(returnedValue(program), operatorCase.op, SourceLocation{2, 12},
+                              SourceLocation{2, 14});
+            checkIdentifier(comparison.left(), "a");
+            checkIdentifier(comparison.right(), "b");
+        }
+    }
+    SECTION("i + 1 < n * 2 is (i + 1) < (n * 2)") {
+        const Program program = parseSource(inMain("return i + 1 < n * 2"));
+        const BinaryExpr& comparison = checkBinaryAt(returnedValue(program), BinaryOperator::Less,
+                                                     SourceLocation{2, 12}, SourceLocation{2, 18});
+        const BinaryExpr& sum = checkBinaryAt(comparison.left(), BinaryOperator::Add,
+                                              SourceLocation{2, 12}, SourceLocation{2, 14});
+        checkIdentifier(sum.left(), "i");
+        const BinaryExpr& product = checkBinaryAt(comparison.right(), BinaryOperator::Multiply,
+                                                  SourceLocation{2, 20}, SourceLocation{2, 22});
+        checkIdentifier(product.left(), "n");
+    }
+    SECTION("a < b == c is (a < b) == c") {
+        const Program program = parseSource(inMain("return a < b == c"));
+        const BinaryExpr& equality = checkBinaryAt(returnedValue(program), BinaryOperator::Equal,
+                                                   SourceLocation{2, 12}, SourceLocation{2, 18});
+        const BinaryExpr& comparison = checkBinaryAt(equality.left(), BinaryOperator::Less,
+                                                     SourceLocation{2, 12}, SourceLocation{2, 14});
+        checkIdentifier(comparison.left(), "a");
+        checkIdentifier(comparison.right(), "b");
+        checkIdentifier(equality.right(), "c");
+    }
+    SECTION("a == b >= c is a == (b >= c)") {
+        const Program program = parseSource(inMain("return a == b >= c"));
+        const BinaryExpr& equality = checkBinaryAt(returnedValue(program), BinaryOperator::Equal,
+                                                   SourceLocation{2, 12}, SourceLocation{2, 14});
+        checkIdentifier(equality.left(), "a");
+        const BinaryExpr& comparison =
+            checkBinaryAt(equality.right(), BinaryOperator::GreaterEqual, SourceLocation{2, 17},
+                          SourceLocation{2, 19});
+        checkIdentifier(comparison.left(), "b");
+        checkIdentifier(comparison.right(), "c");
+    }
+    SECTION("a < b != c > d compares two comparisons") {
+        const Program program = parseSource(inMain("return a < b != c > d"));
+        const BinaryExpr& equality =
+            checkBinaryAt(returnedValue(program), BinaryOperator::NotEqual, SourceLocation{2, 12},
+                          SourceLocation{2, 18});
+        [[maybe_unused]] const BinaryExpr& left = checkBinaryAt(
+            equality.left(), BinaryOperator::Less, SourceLocation{2, 12}, SourceLocation{2, 14});
+        [[maybe_unused]] const BinaryExpr& right =
+            checkBinaryAt(equality.right(), BinaryOperator::Greater, SourceLocation{2, 21},
+                          SourceLocation{2, 23});
+    }
+    SECTION("(a < b) < c parses; the left operand is the grouped comparison") {
+        const Program program = parseSource(inMain("return (a < b) < c"));
+        const BinaryExpr& outer = checkBinaryAt(returnedValue(program), BinaryOperator::Less,
+                                                SourceLocation{2, 13}, SourceLocation{2, 20});
+        const BinaryExpr& inner = checkBinaryAt(outer.left(), BinaryOperator::Less,
+                                                SourceLocation{2, 13}, SourceLocation{2, 15});
+        checkIdentifier(inner.left(), "a");
+        checkIdentifier(inner.right(), "b");
+        checkIdentifier(outer.right(), "c");
+    }
+    SECTION("a < -1 compares with a negative literal") {
+        const Program program = parseSource(inMain("return a < -1"));
+        const BinaryExpr& comparison = checkBinaryAt(returnedValue(program), BinaryOperator::Less,
+                                                     SourceLocation{2, 12}, SourceLocation{2, 14});
+        checkIntegerLiteralAt(comparison.right(), -1, SourceLocation{2, 16});
+    }
+}
+
+TEST_CASE("T5-PARSE-9 comparison errors: chaining, a missing operand, an ungrouped ternary") {
+    SECTION("a < b < c is M14 at the second <") {
+        checkSyntaxErrorWithMessage(inMain("return a < b < c"), TokenKind::Less, 2,
+                                    kComparisonChained);
+    }
+    SECTION("a <= b > c is M14 at the >") {
+        checkSyntaxErrorWithMessage(inMain("return a <= b > c"), TokenKind::Greater, 1,
+                                    kComparisonChained);
+    }
+    SECTION("every pair of comparison operators is M14 at the second operator") {
+        for (const ComparisonOperatorCase& first : kComparisonOperatorCases) {
+            for (const ComparisonOperatorCase& second : kComparisonOperatorCases) {
+                const std::string source = inMain("return a " + std::string(first.spelling) +
+                                                  " b " + std::string(second.spelling) + " c");
+                const std::size_t occurrence = first.kind == second.kind ? 2 : 1;
+                checkSyntaxErrorWithMessage(source, second.kind, occurrence, kComparisonChained);
+            }
+        }
+    }
+    SECTION("a chained comparison in a condition is M14 at the second operator") {
+        checkSyntaxErrorWithMessage("function main():\n    if a < b < c:\n        pass\n",
+                                    TokenKind::Less, 2, kComparisonChained);
+    }
+    SECTION("return 1 < is invalid expression at the newline") {
+        checkSyntaxErrorWithMessage(inMain("return 1 <"), TokenKind::Newline, 2,
+                                    kInvalidExpression);
+    }
+    SECTION("return (1 >=) is invalid expression at the )") {
+        checkSyntaxErrorWithMessage(inMain("return (1 >=)"), TokenKind::RightParen, 2,
+                                    kInvalidExpression);
+    }
+    SECTION("an ungrouped ternary after < is invalid expression at the if") {
+        checkSyntaxErrorWithMessage(inMain("return a < if c then 1 else 2"), TokenKind::KeywordIf,
+                                    1, kInvalidExpression);
+    }
+    SECTION("a grouped ternary after < parses") {
+        const Program program = parseSource(inMain("return a < (if c then 1 else 2)"));
+        const BinaryExpr& comparison = checkBinaryAt(returnedValue(program), BinaryOperator::Less,
+                                                     SourceLocation{2, 12}, SourceLocation{2, 14});
+        CHECK(comparison.right().kind() == NodeKind::ConditionalExpr);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 14: concatenation `.` (sections 4.3, 4.18, 5.2, 6.1).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// A condition for a suite header at block level @p blockLevel whose nesting and tree height are
+/// both at the limit of plan 0005 T5-NEST-4: `256 - blockLevel` operators, made of right-nested
+/// ternaries `if c then b else ...`, then `s < s . `, then a run of `(String) ` casts before the
+/// final `s`. Requires at least two operators.
+[[nodiscard]] std::string mixedConditionAtLimit(std::size_t blockLevel) {
+    REQUIRE(blockLevel < 255);
+    const std::size_t operators = 256 - blockLevel;
+    const std::size_t casts = (operators - 2) / 2;
+    const std::size_t ternaries = operators - 2 - casts;
+    return repeated("if c then b else ", ternaries) + "s < s . " + repeated("(String) ", casts) +
+           "s";
+}
+
+/// `main` whose body is @p count suites that cycle `if <condition>:`, `while <condition>:`, and
+/// `bound:` from the outermost suite inward, each nested in the one before it, where each
+/// condition is mixedConditionAtLimit for its block level, with @p innermost as the only line of
+/// the innermost suite. The function body is block level 1, so suite k's header is at block
+/// level k.
+[[nodiscard]] std::string nestedMixedConditionSuites(std::size_t count,
+                                                     std::string_view innermost) {
+    std::string source = "function main():\n";
+    for (std::size_t level = 1; level != count + 1; ++level) {
+        std::string header;
+        if (level % 3 == 1) {
+            header = "if " + mixedConditionAtLimit(level) + ":";
+        } else if (level % 3 == 2) {
+            header = "while " + mixedConditionAtLimit(level) + ":";
+        } else {
+            header = "bound:";
+        }
+        source += std::string(4 * level, ' ') + header + "\n";
+    }
+    source += std::string(4 * (count + 1), ' ') + std::string(innermost) + "\n";
+    return source;
+}
+
+/// `return "a"` followed by @p count copies of ` . "a"`, as the only statement of `main`.
+[[nodiscard]] std::string concatenationChainReturn(std::size_t count) {
+    return inMain("return \"a\"" + repeated(" . \"a\"", count));
+}
+
+} // namespace
+
+TEST_CASE("T5-PARSE-8 . shapes: left-associative at the level of + and -") {
+    SECTION("\"a\" . \"b\" . \"c\" is left-nested") {
+        const Program program = parseSource(inMain("return \"a\" . \"b\" . \"c\""));
+        const BinaryExpr& outer =
+            checkBinaryAt(returnedValue(program), BinaryOperator::Concatenate,
+                          SourceLocation{2, 12}, SourceLocation{2, 22});
+        const BinaryExpr& inner = checkBinaryAt(outer.left(), BinaryOperator::Concatenate,
+                                                SourceLocation{2, 12}, SourceLocation{2, 16});
+        CHECK(nodeAs<StringLiteral>(inner.left(), NodeKind::StringLiteral).value() == "a");
+        CHECK(nodeAs<StringLiteral>(inner.right(), NodeKind::StringLiteral).value() == "b");
+        CHECK(nodeAs<StringLiteral>(outer.right(), NodeKind::StringLiteral).value() == "c");
+    }
+    SECTION("(String) (i + 1) . \"\\n\" is a . whose left operand is the cast") {
+        const Program program = parseSource(inMain("return (String) (i + 1) . \"\\n\""));
+        const BinaryExpr& concatenation =
+            checkBinaryAt(returnedValue(program), BinaryOperator::Concatenate,
+                          SourceLocation{2, 12}, SourceLocation{2, 29});
+        const auto& cast = nodeAs<CastExpr>(concatenation.left(), NodeKind::CastExpr);
+        CHECK(cast.location() == SourceLocation{2, 12});
+        CHECK(cast.targetType() == TypeName::String);
+        [[maybe_unused]] const BinaryExpr& sum = checkBinaryAt(
+            cast.operand(), BinaryOperator::Add, SourceLocation{2, 22}, SourceLocation{2, 24});
+        CHECK(nodeAs<StringLiteral>(concatenation.right(), NodeKind::StringLiteral).value() ==
+              "\n");
+    }
+    SECTION("\"a\" . \"b\" + 1 is (\"a\" . \"b\") + 1") {
+        const Program program = parseSource(inMain("return \"a\" . \"b\" + 1"));
+        const BinaryExpr& sum = checkBinaryAt(returnedValue(program), BinaryOperator::Add,
+                                              SourceLocation{2, 12}, SourceLocation{2, 22});
+        [[maybe_unused]] const BinaryExpr& concatenation =
+            checkBinaryAt(sum.left(), BinaryOperator::Concatenate, SourceLocation{2, 12},
+                          SourceLocation{2, 16});
+        checkIntegerLiteralAt(sum.right(), 1, SourceLocation{2, 24});
+    }
+    SECTION("a - b . c is (a - b) . c") {
+        const Program program = parseSource(inMain("return a - b . c"));
+        const BinaryExpr& concatenation =
+            checkBinaryAt(returnedValue(program), BinaryOperator::Concatenate,
+                          SourceLocation{2, 12}, SourceLocation{2, 18});
+        [[maybe_unused]] const BinaryExpr& difference =
+            checkBinaryAt(concatenation.left(), BinaryOperator::Subtract, SourceLocation{2, 12},
+                          SourceLocation{2, 14});
+        checkIdentifier(concatenation.right(), "c");
+    }
+    SECTION("s . t < u is (s . t) < u") {
+        const Program program = parseSource(inMain("return s . t < u"));
+        const BinaryExpr& comparison = checkBinaryAt(returnedValue(program), BinaryOperator::Less,
+                                                     SourceLocation{2, 12}, SourceLocation{2, 18});
+        const BinaryExpr& concatenation =
+            checkBinaryAt(comparison.left(), BinaryOperator::Concatenate, SourceLocation{2, 12},
+                          SourceLocation{2, 14});
+        checkIdentifier(concatenation.left(), "s");
+        checkIdentifier(concatenation.right(), "t");
+        checkIdentifier(comparison.right(), "u");
+    }
+    SECTION("a . -1 concatenates with a negative literal") {
+        const Program program = parseSource(inMain("return a . -1"));
+        const BinaryExpr& concatenation =
+            checkBinaryAt(returnedValue(program), BinaryOperator::Concatenate,
+                          SourceLocation{2, 12}, SourceLocation{2, 14});
+        checkIntegerLiteralAt(concatenation.right(), -1, SourceLocation{2, 16});
+    }
+}
+
+TEST_CASE("T5-PARSE-9 . errors: a missing operand, an ungrouped ternary") {
+    SECTION("return . \"a\" is invalid expression at the .") {
+        checkSyntaxErrorWithMessage(inMain("return . \"a\""), TokenKind::Dot, 1,
+                                    kInvalidExpression);
+    }
+    SECTION("return .5 is invalid expression at the .") {
+        checkSyntaxErrorWithMessage(inMain("return .5"), TokenKind::Dot, 1, kInvalidExpression);
+    }
+    SECTION("return \"a\" . is invalid expression at the newline") {
+        checkSyntaxErrorWithMessage(inMain("return \"a\" ."), TokenKind::Newline, 2,
+                                    kInvalidExpression);
+    }
+    SECTION("return (\"a\" .) is invalid expression at the )") {
+        checkSyntaxErrorWithMessage(inMain("return (\"a\" .)"), TokenKind::RightParen, 2,
+                                    kInvalidExpression);
+    }
+    SECTION("\"a\" . . \"b\" is invalid expression at the second .") {
+        checkSyntaxErrorWithMessage(inMain("return \"a\" . . \"b\""), TokenKind::Dot, 2,
+                                    kInvalidExpression);
+    }
+    SECTION("an ungrouped ternary after . is invalid expression at the if") {
+        checkSyntaxErrorWithMessage(inMain("return a . if c then \"x\" else \"y\""),
+                                    TokenKind::KeywordIf, 1, kInvalidExpression);
+    }
+    SECTION("a grouped ternary after . parses") {
+        const Program program = parseSource(inMain("return a . (if c then \"x\" else \"y\")"));
+        const BinaryExpr& concatenation =
+            checkBinaryAt(returnedValue(program), BinaryOperator::Concatenate,
+                          SourceLocation{2, 12}, SourceLocation{2, 14});
+        CHECK(concatenation.right().kind() == NodeKind::ConditionalExpr);
+    }
+}
+
+TEST_CASE("T5-NEST-7 parse: 255 . operators in main parse; 256 and 100,000 fail at the 256th") {
+    SECTION("255 operators parse to a left-nested chain") {
+        const Program program = parseSource(concatenationChainReturn(255));
+        const ASTNode* leftmost = nullptr;
+        CHECK(leftChainLength(returnedValue(program), leftmost) == 255);
+        REQUIRE(leftmost != nullptr);
+        CHECK(leftmost->kind() == NodeKind::StringLiteral);
+        CHECK(leftmost->location() == SourceLocation{2, 12});
+    }
+    SECTION("256 operators fail at the 256th .") {
+        checkSyntaxErrorWithMessage(concatenationChainReturn(256), TokenKind::Dot, 256,
+                                    kNestingLimitMessage);
+    }
+    SECTION("100,000 operators fail at the 256th . with no stack overflow") {
+        checkSyntaxErrorWithMessage(concatenationChainReturn(100'000), TokenKind::Dot, 256,
+                                    kNestingLimitMessage);
+    }
+}
+
+TEST_CASE("T5-NEST-9 Part C: the deepest mixed program ending bound: pass reports M4 at pass") {
+    SECTION("with the innermost line pass, the deepest mixed program parses") {
+        [[maybe_unused]] const Program program =
+            parseSource(nestedMixedConditionSuites(255, "pass"));
+    }
+    SECTION("with the innermost line bound: pass, the error is at the pass") {
+        // The only `pass` token is the innermost one.
+        checkSyntaxErrorWithMessage(nestedMixedConditionSuites(255, "bound: pass"),
+                                    TokenKind::KeywordPass, 1, kExpectedNewlineAfterColon);
     }
 }
 

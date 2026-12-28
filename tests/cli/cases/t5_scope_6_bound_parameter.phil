@@ -1,0 +1,6 @@
+function f(p: Integer): Integer:
+    bound:
+        let p: Integer = 1
+    return p
+function main():
+    return f(1)

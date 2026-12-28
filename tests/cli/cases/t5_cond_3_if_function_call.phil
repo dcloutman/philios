@@ -1,0 +1,5 @@
+function f(check: Function): null:
+    if check():
+        echo("x")
+function main():
+    pass

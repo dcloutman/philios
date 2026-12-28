@@ -1,0 +1,4 @@
+function main():
+    let i: Integer = 0
+    echo((String) (i + 1))
+    echo((String) (Float) 2 ** 3)

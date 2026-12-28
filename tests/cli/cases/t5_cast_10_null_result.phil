@@ -1,0 +1,7 @@
+function g(): Integer:
+    echo("g")
+    return 7
+function main():
+    echo(if (NullObject) 1 == null then "T" else "F")
+    echo(if (NullObject) "a" == null then "T" else "F")
+    echo(if (NullObject) g() == null then "T" else "F")

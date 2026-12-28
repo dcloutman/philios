@@ -1,0 +1,7 @@
+function main():
+    const c: ?Integer
+    let i: Integer = 0
+    while i != 2:
+        echo("a")
+        c = i
+        i = i + 1

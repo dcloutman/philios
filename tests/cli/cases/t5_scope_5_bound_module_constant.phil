@@ -1,0 +1,4 @@
+const LIMIT: Integer = 1
+function main():
+    bound:
+        let LIMIT: Integer = 2

@@ -1,0 +1,4 @@
+function main(): Integer:
+    if true:
+        let a: Integer = 1
+    return a

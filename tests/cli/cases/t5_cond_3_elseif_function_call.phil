@@ -1,0 +1,7 @@
+function f(check: Function): null:
+    if false:
+        echo("x")
+    elseif check():
+        echo("y")
+function main():
+    pass

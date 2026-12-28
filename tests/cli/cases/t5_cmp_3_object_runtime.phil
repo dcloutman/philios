@@ -1,0 +1,3 @@
+function main():
+    let o: Object = "a"
+    let r: Boolean = 1 > o

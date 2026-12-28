@@ -1,0 +1,4 @@
+function main():
+    let c: Boolean = true
+    let o: ?Object = if c then null else 1
+    echo(typeof(o))

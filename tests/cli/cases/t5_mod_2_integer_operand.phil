@@ -1,0 +1,3 @@
+const D: String = 1 . "a"
+function main():
+    pass

@@ -599,6 +599,202 @@ const ASTNode& AssignStmt::value() const noexcept {
     return *value_;
 }
 
+BoundStmt::BoundStmt(SourceLocation location, std::unique_ptr<Block> block)
+    : ASTNode(location), block_(std::move(block)) {
+    if (!block_) {
+        throw InternalError("BoundStmt: null block");
+    }
+}
+
+BoundStmt::~BoundStmt() {
+    std::unique_ptr<ASTNode> worklist;
+    pushOntoWorklist(worklist, std::move(block_));
+    destroyWorklist(worklist);
+}
+
+NodeKind BoundStmt::kind() const noexcept {
+    return NodeKind::BoundStmt;
+}
+
+void BoundStmt::detachChildren(std::unique_ptr<ASTNode>& worklistHead) noexcept {
+    pushOntoWorklist(worklistHead, std::move(block_));
+}
+
+const Block& BoundStmt::block() const noexcept {
+    return *block_;
+}
+
+IfStmt::IfStmt(SourceLocation location, std::vector<IfClause> clauses,
+               std::unique_ptr<Block> elseBlock)
+    : ASTNode(location), clauses_(std::move(clauses)), elseBlock_(std::move(elseBlock)) {
+    if (clauses_.empty()) {
+        throw InternalError("IfStmt: empty clause list");
+    }
+    for (const IfClause& clause : clauses_) {
+        if (clause.condition == nullptr) {
+            throw InternalError("IfStmt: null clause condition");
+        }
+        if (clause.block == nullptr) {
+            throw InternalError("IfStmt: null clause block");
+        }
+    }
+}
+
+IfStmt::~IfStmt() {
+    std::unique_ptr<ASTNode> worklist;
+    for (IfClause& clause : clauses_) {
+        pushOntoWorklist(worklist, std::move(clause.condition));
+        pushOntoWorklist(worklist, std::move(clause.block));
+    }
+    clauses_.clear();
+    pushOntoWorklist(worklist, std::move(elseBlock_));
+    destroyWorklist(worklist);
+}
+
+NodeKind IfStmt::kind() const noexcept {
+    return NodeKind::IfStmt;
+}
+
+void IfStmt::detachChildren(std::unique_ptr<ASTNode>& worklistHead) noexcept {
+    for (IfClause& clause : clauses_) {
+        pushOntoWorklist(worklistHead, std::move(clause.condition));
+        pushOntoWorklist(worklistHead, std::move(clause.block));
+    }
+    clauses_.clear();
+    pushOntoWorklist(worklistHead, std::move(elseBlock_));
+}
+
+const std::vector<IfClause>& IfStmt::clauses() const noexcept {
+    return clauses_;
+}
+
+const Block* IfStmt::elseBlock() const noexcept {
+    return elseBlock_.get();
+}
+
+WhileStmt::WhileStmt(SourceLocation location, std::unique_ptr<ASTNode> condition,
+                     std::unique_ptr<Block> block)
+    : ASTNode(location), condition_(std::move(condition)), block_(std::move(block)) {
+    if (!condition_) {
+        throw InternalError("WhileStmt: null condition");
+    }
+    if (!block_) {
+        throw InternalError("WhileStmt: null block");
+    }
+}
+
+WhileStmt::~WhileStmt() {
+    std::unique_ptr<ASTNode> worklist;
+    pushOntoWorklist(worklist, std::move(condition_));
+    pushOntoWorklist(worklist, std::move(block_));
+    destroyWorklist(worklist);
+}
+
+NodeKind WhileStmt::kind() const noexcept {
+    return NodeKind::WhileStmt;
+}
+
+void WhileStmt::detachChildren(std::unique_ptr<ASTNode>& worklistHead) noexcept {
+    pushOntoWorklist(worklistHead, std::move(condition_));
+    pushOntoWorklist(worklistHead, std::move(block_));
+}
+
+const ASTNode& WhileStmt::condition() const noexcept {
+    return *condition_;
+}
+
+const Block& WhileStmt::block() const noexcept {
+    return *block_;
+}
+
+ConditionalExpr::ConditionalExpr(SourceLocation location, std::unique_ptr<ASTNode> condition,
+                                 std::unique_ptr<ASTNode> thenBranch,
+                                 std::unique_ptr<ASTNode> elseBranch)
+    : ASTNode(location), condition_(std::move(condition)), thenBranch_(std::move(thenBranch)),
+      elseBranch_(std::move(elseBranch)) {
+    if (!condition_) {
+        throw InternalError("ConditionalExpr: null condition");
+    }
+    if (!thenBranch_) {
+        throw InternalError("ConditionalExpr: null then branch");
+    }
+    if (!elseBranch_) {
+        throw InternalError("ConditionalExpr: null else branch");
+    }
+}
+
+ConditionalExpr::~ConditionalExpr() {
+    std::unique_ptr<ASTNode> worklist;
+    pushOntoWorklist(worklist, std::move(condition_));
+    pushOntoWorklist(worklist, std::move(thenBranch_));
+    pushOntoWorklist(worklist, std::move(elseBranch_));
+    destroyWorklist(worklist);
+}
+
+NodeKind ConditionalExpr::kind() const noexcept {
+    return NodeKind::ConditionalExpr;
+}
+
+void ConditionalExpr::detachChildren(std::unique_ptr<ASTNode>& worklistHead) noexcept {
+    pushOntoWorklist(worklistHead, std::move(condition_));
+    pushOntoWorklist(worklistHead, std::move(thenBranch_));
+    pushOntoWorklist(worklistHead, std::move(elseBranch_));
+}
+
+const ASTNode& ConditionalExpr::condition() const noexcept {
+    return *condition_;
+}
+
+const ASTNode& ConditionalExpr::thenBranch() const noexcept {
+    return *thenBranch_;
+}
+
+const ASTNode& ConditionalExpr::elseBranch() const noexcept {
+    return *elseBranch_;
+}
+
+CastExpr::CastExpr(SourceLocation location, TypeName targetType, std::unique_ptr<ASTNode> operand)
+    : ASTNode(location), targetType_(targetType), operand_(std::move(operand)) {
+    if (!operand_) {
+        throw InternalError("CastExpr: null operand");
+    }
+
+    switch (targetType_) {
+    case TypeName::Integer:
+    case TypeName::Float:
+    case TypeName::String:
+    case TypeName::Boolean:
+    case TypeName::Symbol:
+    case TypeName::Function:
+    case TypeName::Null:
+        break;
+    case TypeName::Object:
+        throw InternalError("CastExpr: invalid cast type");
+    }
+}
+
+CastExpr::~CastExpr() {
+    std::unique_ptr<ASTNode> worklist;
+    pushOntoWorklist(worklist, std::move(operand_));
+    destroyWorklist(worklist);
+}
+
+NodeKind CastExpr::kind() const noexcept {
+    return NodeKind::CastExpr;
+}
+
+void CastExpr::detachChildren(std::unique_ptr<ASTNode>& worklistHead) noexcept {
+    pushOntoWorklist(worklistHead, std::move(operand_));
+}
+
+TypeName CastExpr::targetType() const noexcept {
+    return targetType_;
+}
+
+const ASTNode& CastExpr::operand() const noexcept {
+    return *operand_;
+}
+
 std::shared_ptr<const FunctionDecl> asFunctionDecl(const ModuleItem& item) {
     if (!item) {
         throw InternalError("asFunctionDecl: null module item");

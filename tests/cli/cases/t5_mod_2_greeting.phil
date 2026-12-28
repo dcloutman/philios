@@ -1,0 +1,7 @@
+const LIMIT: Integer = 200
+const GREETING: String = "Hello, " . "world"
+const BIG: Boolean = LIMIT > 100
+function main():
+    echo(GREETING)
+    if BIG:
+        echo("!")

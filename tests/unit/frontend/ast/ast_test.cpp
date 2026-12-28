@@ -33,6 +33,42 @@
 // keyword location, dividend, and divisor, and deep chains through both arguments are destroyed
 // without recursion per node.
 //
+// Plan 0005 task 3 (sections 4.8, 4.16, 6.1; T5-NEST-8 Part A): the BoundStmt node keeps its
+// location, kind, and block, rejects a null block, and a BoundStmt nested 200,000 deep through
+// its block is destroyed without recursion per node, as a root and through a parent.
+//
+// Plan 0005 task 4 (sections 4.6, 4.16, 6.1; T5-NEST-8 Part A): the IfStmt node keeps its
+// location, kind, clauses, and optional `else` block, and rejects an empty clause list or a null
+// condition or block. An IfStmt nested 200,000 deep through the block of its first clause,
+// through the block of its last clause, and through its `else` block, and one IfStmt with
+// 200,000 clauses and an `else` block, are destroyed without recursion per node, as a root and
+// through a parent.
+//
+// Plan 0005 task 5 (sections 4.7, 4.16, 6.1; T5-NEST-8 Part A): the WhileStmt node keeps its
+// location, kind, condition, and block, and rejects a null condition or block. A WhileStmt
+// nested 200,000 deep through its block, and a 200,000-deep chain that cycles IfStmt,
+// WhileStmt, and BoundStmt, are destroyed without recursion per node, as a root and through a
+// parent.
+//
+// Plan 0005 task 7 (sections 4.9, 4.16, 6.1; T5-NEST-8 Part B): the ConditionalExpr node keeps
+// its location, kind, condition, and branches, and rejects a null part. A ConditionalExpr nested
+// 200,000 deep through its condition, through its `then` branch, and through its `else` branch,
+// and an IfStmt whose condition is such a tree, are destroyed without recursion per node, as a
+// root and through a parent.
+//
+// Plan 0005 task 12 (sections 4.10, 4.16, 6.1; T5-NEST-8 Part C, T5-NEST-6): the CastExpr node
+// keeps its location, kind, cast type, and operand, and rejects a null operand or a type that is
+// not a cast type; TypeName::Null, the `NullObject` cast's target, is accepted. A CastExpr nested
+// 200,000 deep through its operand is destroyed without
+// recursion per node, as a root and through a parent. The T5-NEST-1 deepest accepted shape (255
+// nested `if` suites in `main`) and a nested `if` holding ternaries and casts are destroyed the
+// same way.
+//
+// Plan 0005 task 14 (sections 4.12, 4.16, 4.18, 6.1; T5-NEST-8 Part C): a BinaryExpr for `.`
+// keeps its operator, operator location, and operands; the Part C chain cycling CastExpr,
+// UnaryExpr, ConditionalExpr, and BinaryExpr (`.` and `<`, each through its left operand), as a
+// root, through a parent, and as a WhileStmt condition, is destroyed without recursion per node.
+//
 // The structures below are built directly, far deeper and wider than the parser limit, so a
 // destructor that recursed per node, or a worklist node destroyed with its link still set (§3.9
 // unlink invariant), would overflow the default 8 MiB stack under ASan.
@@ -1274,6 +1310,879 @@ TEST_CASE("Plan 0004 NumericCall holds IntDiv with a dividend and a divisor") {
         declaration.reset();
         CHECK(declaration == nullptr);
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 3: BoundStmt (sections 4.8, 4.16, 6.1; T5-NEST-8 Part A).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// A Block at @p location holding the one statement @p statement.
+[[nodiscard]] std::unique_ptr<Block> makeSingleStatementBlock(std::unique_ptr<ASTNode> statement,
+                                                              SourceLocation location = {}) {
+    std::vector<std::unique_ptr<ASTNode>> statements;
+    statements.push_back(std::move(statement));
+    return std::make_unique<Block>(location, std::move(statements));
+}
+
+/// @p depth BoundStmt nodes, each nested through the block of the one above it, with a
+/// PassStmt as the innermost statement. Built iteratively, from the innermost node outward.
+[[nodiscard]] std::unique_ptr<BoundStmt> makeNestedBoundStmts(std::size_t depth) {
+    REQUIRE(depth > 0);
+    std::unique_ptr<BoundStmt> bound = std::make_unique<BoundStmt>(
+        SourceLocation{}, makeSingleStatementBlock(std::make_unique<PassStmt>(SourceLocation{})));
+    for (std::size_t level = 1; level != depth; ++level) {
+        bound = std::make_unique<BoundStmt>(SourceLocation{},
+                                            makeSingleStatementBlock(std::move(bound)));
+    }
+    return bound;
+}
+
+} // namespace
+
+static_assert(std::is_nothrow_destructible_v<BoundStmt>);
+static_assert(!std::is_copy_constructible_v<BoundStmt>);
+static_assert(!std::is_move_constructible_v<BoundStmt>);
+
+TEST_CASE("Plan 0005 BoundStmt keeps its location, kind, and block") {
+    SECTION("bound: with two statements") {
+        std::vector<std::unique_ptr<ASTNode>> statements;
+        statements.push_back(std::make_unique<PassStmt>(SourceLocation{3, 9}));
+        statements.push_back(std::make_unique<PassStmt>(SourceLocation{4, 9}));
+        const BoundStmt bound(SourceLocation{2, 5},
+                              std::make_unique<Block>(SourceLocation{3, 9}, std::move(statements)));
+        CHECK(bound.kind() == NodeKind::BoundStmt);
+        CHECK(bound.location() == SourceLocation{2, 5});
+        CHECK(bound.block().location() == SourceLocation{3, 9});
+        REQUIRE(bound.block().statements().size() == 2);
+        CHECK(bound.block().statements()[0]->location() == SourceLocation{3, 9});
+        CHECK(bound.block().statements()[1]->location() == SourceLocation{4, 9});
+    }
+    SECTION("a null block is an internal error") {
+        CHECK_THROWS_AS(BoundStmt(SourceLocation{2, 5}, nullptr), InternalError);
+    }
+    SECTION("a BoundStmt may hold another BoundStmt") {
+        auto inner = std::make_unique<BoundStmt>(
+            SourceLocation{3, 9},
+            makeSingleStatementBlock(std::make_unique<PassStmt>(SourceLocation{4, 13}),
+                                     SourceLocation{4, 13}));
+        const BoundStmt outer(SourceLocation{2, 5},
+                              makeSingleStatementBlock(std::move(inner), SourceLocation{3, 9}));
+        REQUIRE(outer.block().statements().size() == 1);
+        const ASTNode& nested = *outer.block().statements().front();
+        CHECK(nested.kind() == NodeKind::BoundStmt);
+        CHECK(nested.location() == SourceLocation{3, 9});
+    }
+}
+
+TEST_CASE("T5-NEST-8 Part A BoundStmt nested through its block is destroyed without recursion") {
+    SECTION("destroyed directly as the root") {
+        std::unique_ptr<BoundStmt> root = makeNestedBoundStmts(kLargeCount);
+        root.reset();
+        CHECK(root == nullptr);
+    }
+    SECTION("destroyed as the root through an ASTNode pointer") {
+        std::unique_ptr<ASTNode> root = makeNestedBoundStmts(kLargeCount);
+        root.reset();
+        CHECK(root == nullptr);
+    }
+    SECTION("destroyed through a parent's worklist (a function body)") {
+        std::vector<std::unique_ptr<ASTNode>> statements;
+        statements.push_back(makeNestedBoundStmts(kLargeCount));
+        std::shared_ptr<const FunctionDecl> declaration = makeMainWithBody(std::move(statements));
+        declaration.reset();
+        CHECK(declaration == nullptr);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 4: IfStmt (sections 4.6, 4.16, 6.1; T5-NEST-8 Part A).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// Where makeNestedIfStmts places each IfStmt inside the one above it.
+enum class IfNestingPosition {
+    FirstClause, ///< The block of the first (`if`) clause.
+    LastClause,  ///< The block of the last (`elseif`) clause.
+    ElseBlock,   ///< The `else` block.
+};
+
+/// A Block holding one PassStmt.
+[[nodiscard]] std::unique_ptr<Block> makePassBlock() {
+    return makeSingleStatementBlock(std::make_unique<PassStmt>(SourceLocation{}));
+}
+
+/// A clause whose condition is `true` and whose block is @p block.
+[[nodiscard]] IfClause makeTrueClause(std::unique_ptr<Block> block) {
+    return IfClause{std::make_unique<BooleanLiteral>(SourceLocation{}, true), std::move(block)};
+}
+
+/// An IfStmt with two clauses and an `else` block, where the block at @p position holds
+/// @p inner (or a PassStmt if @p inner is null) and every other block holds a PassStmt.
+[[nodiscard]] std::unique_ptr<IfStmt> makeTwoClauseIfStmt(std::unique_ptr<IfStmt> inner,
+                                                          IfNestingPosition position) {
+    std::unique_ptr<Block> nested =
+        inner != nullptr ? makeSingleStatementBlock(std::move(inner)) : makePassBlock();
+    std::unique_ptr<Block> firstBlock;
+    std::unique_ptr<Block> lastBlock;
+    std::unique_ptr<Block> elseBlock;
+    switch (position) {
+    case IfNestingPosition::FirstClause:
+        firstBlock = std::move(nested);
+        break;
+    case IfNestingPosition::LastClause:
+        lastBlock = std::move(nested);
+        break;
+    case IfNestingPosition::ElseBlock:
+        elseBlock = std::move(nested);
+        break;
+    }
+    std::vector<IfClause> clauses;
+    clauses.push_back(makeTrueClause(firstBlock != nullptr ? std::move(firstBlock)
+                                                           : makePassBlock()));
+    clauses.push_back(makeTrueClause(lastBlock != nullptr ? std::move(lastBlock)
+                                                          : makePassBlock()));
+    if (elseBlock == nullptr) {
+        elseBlock = makePassBlock();
+    }
+    return std::make_unique<IfStmt>(SourceLocation{}, std::move(clauses), std::move(elseBlock));
+}
+
+/// @p depth IfStmt nodes, each nested at @p position in the one above it. Built iteratively,
+/// from the innermost node outward.
+[[nodiscard]] std::unique_ptr<IfStmt> makeNestedIfStmts(std::size_t depth,
+                                                        IfNestingPosition position) {
+    REQUIRE(depth > 0);
+    std::unique_ptr<IfStmt> statement = makeTwoClauseIfStmt(nullptr, position);
+    for (std::size_t level = 1; level != depth; ++level) {
+        statement = makeTwoClauseIfStmt(std::move(statement), position);
+    }
+    return statement;
+}
+
+/// One IfStmt with @p clauseCount clauses, each with a PassStmt block, and an `else` block.
+[[nodiscard]] std::unique_ptr<IfStmt> makeWideIfStmt(std::size_t clauseCount) {
+    std::vector<IfClause> clauses;
+    clauses.reserve(clauseCount);
+    for (std::size_t index = 0; index != clauseCount; ++index) {
+        clauses.push_back(makeTrueClause(makePassBlock()));
+    }
+    return std::make_unique<IfStmt>(SourceLocation{}, std::move(clauses), makePassBlock());
+}
+
+/// Destroys the tree built by @p make directly as the root, as the root through an ASTNode
+/// pointer, and through a parent's worklist (a function body).
+template <typename Make>
+void checkIfTreeDestroyedWithoutRecursion(const Make& make) {
+    SECTION("destroyed directly as the root") {
+        std::unique_ptr<IfStmt> root = make();
+        root.reset();
+        CHECK(root == nullptr);
+    }
+    SECTION("destroyed as the root through an ASTNode pointer") {
+        std::unique_ptr<ASTNode> root = make();
+        root.reset();
+        CHECK(root == nullptr);
+    }
+    SECTION("destroyed through a parent's worklist (a function body)") {
+        std::vector<std::unique_ptr<ASTNode>> statements;
+        statements.push_back(make());
+        std::shared_ptr<const FunctionDecl> declaration = makeMainWithBody(std::move(statements));
+        declaration.reset();
+        CHECK(declaration == nullptr);
+    }
+}
+
+} // namespace
+
+static_assert(std::is_nothrow_destructible_v<IfStmt>);
+static_assert(!std::is_copy_constructible_v<IfStmt>);
+static_assert(!std::is_move_constructible_v<IfStmt>);
+
+TEST_CASE("Plan 0005 IfStmt keeps its location, kind, clauses, and else block") {
+    SECTION("an if clause, an elseif clause, and an else block") {
+        std::vector<IfClause> clauses;
+        clauses.push_back(IfClause{std::make_unique<Identifier>(SourceLocation{2, 8}, "a"),
+                                   makeSingleStatementBlock(
+                                       std::make_unique<PassStmt>(SourceLocation{3, 9}),
+                                       SourceLocation{3, 9})});
+        clauses.push_back(IfClause{std::make_unique<Identifier>(SourceLocation{4, 12}, "b"),
+                                   makeSingleStatementBlock(
+                                       std::make_unique<PassStmt>(SourceLocation{5, 9}),
+                                       SourceLocation{5, 9})});
+        const IfStmt statement(
+            SourceLocation{2, 5}, std::move(clauses),
+            makeSingleStatementBlock(std::make_unique<PassStmt>(SourceLocation{7, 9}),
+                                     SourceLocation{7, 9}));
+        CHECK(statement.kind() == NodeKind::IfStmt);
+        CHECK(statement.location() == SourceLocation{2, 5});
+        REQUIRE(statement.clauses().size() == 2);
+        REQUIRE(statement.clauses()[0].condition != nullptr);
+        CHECK(statement.clauses()[0].condition->kind() == NodeKind::Identifier);
+        CHECK(statement.clauses()[0].condition->location() == SourceLocation{2, 8});
+        REQUIRE(statement.clauses()[0].block != nullptr);
+        CHECK(statement.clauses()[0].block->location() == SourceLocation{3, 9});
+        REQUIRE(statement.clauses()[1].condition != nullptr);
+        CHECK(statement.clauses()[1].condition->location() == SourceLocation{4, 12});
+        REQUIRE(statement.clauses()[1].block != nullptr);
+        CHECK(statement.clauses()[1].block->location() == SourceLocation{5, 9});
+        REQUIRE(statement.elseBlock() != nullptr);
+        CHECK(statement.elseBlock()->location() == SourceLocation{7, 9});
+    }
+    SECTION("a single clause and no else block") {
+        std::vector<IfClause> clauses;
+        clauses.push_back(makeTrueClause(makePassBlock()));
+        const IfStmt statement(SourceLocation{2, 5}, std::move(clauses), nullptr);
+        CHECK(statement.clauses().size() == 1);
+        CHECK(statement.elseBlock() == nullptr);
+    }
+    SECTION("an empty clause list is an internal error") {
+        CHECK_THROWS_AS(IfStmt(SourceLocation{2, 5}, std::vector<IfClause>{}, makePassBlock()),
+                        InternalError);
+    }
+    SECTION("a null condition is an internal error") {
+        std::vector<IfClause> clauses;
+        clauses.push_back(makeTrueClause(makePassBlock()));
+        clauses.push_back(IfClause{nullptr, makePassBlock()});
+        CHECK_THROWS_AS(IfStmt(SourceLocation{2, 5}, std::move(clauses), nullptr), InternalError);
+    }
+    SECTION("a null block is an internal error") {
+        std::vector<IfClause> clauses;
+        clauses.push_back(IfClause{std::make_unique<BooleanLiteral>(SourceLocation{}, true),
+                                   nullptr});
+        CHECK_THROWS_AS(IfStmt(SourceLocation{2, 5}, std::move(clauses), makePassBlock()),
+                        InternalError);
+    }
+    SECTION("an IfStmt may hold another IfStmt in a clause block and in its else block") {
+        std::unique_ptr<IfStmt> outer =
+            makeTwoClauseIfStmt(makeTwoClauseIfStmt(nullptr, IfNestingPosition::ElseBlock),
+                                IfNestingPosition::LastClause);
+        REQUIRE(outer->clauses().size() == 2);
+        const Block& lastBlock = *outer->clauses()[1].block;
+        REQUIRE(lastBlock.statements().size() == 1);
+        CHECK(lastBlock.statements()[0]->kind() == NodeKind::IfStmt);
+        REQUIRE(outer->elseBlock() != nullptr);
+        REQUIRE(outer->elseBlock()->statements().size() == 1);
+        CHECK(outer->elseBlock()->statements()[0]->kind() == NodeKind::PassStmt);
+    }
+}
+
+TEST_CASE(
+    "T5-NEST-8 Part A IfStmt nested through its first clause is destroyed without recursion") {
+    checkIfTreeDestroyedWithoutRecursion(
+        [] { return makeNestedIfStmts(kLargeCount, IfNestingPosition::FirstClause); });
+}
+
+TEST_CASE("T5-NEST-8 Part A IfStmt nested through its last clause is destroyed without recursion") {
+    checkIfTreeDestroyedWithoutRecursion(
+        [] { return makeNestedIfStmts(kLargeCount, IfNestingPosition::LastClause); });
+}
+
+TEST_CASE("T5-NEST-8 Part A IfStmt nested through its else block is destroyed without recursion") {
+    checkIfTreeDestroyedWithoutRecursion(
+        [] { return makeNestedIfStmts(kLargeCount, IfNestingPosition::ElseBlock); });
+}
+
+TEST_CASE("T5-NEST-8 Part A IfStmt with 200,000 clauses and an else is destroyed") {
+    SECTION("the clause list holds every clause") {
+        const std::unique_ptr<IfStmt> statement = makeWideIfStmt(kLargeCount);
+        CHECK(statement->clauses().size() == kLargeCount);
+        CHECK(statement->elseBlock() != nullptr);
+    }
+    checkIfTreeDestroyedWithoutRecursion([] { return makeWideIfStmt(kLargeCount); });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 5: WhileStmt (sections 4.7, 4.16, 6.1; T5-NEST-8 Part A).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// A WhileStmt whose condition is `true` and whose block holds @p inner, or a PassStmt if
+/// @p inner is null.
+[[nodiscard]] std::unique_ptr<WhileStmt> makeTrueWhileStmt(std::unique_ptr<ASTNode> inner) {
+    std::unique_ptr<Block> block =
+        inner != nullptr ? makeSingleStatementBlock(std::move(inner)) : makePassBlock();
+    return std::make_unique<WhileStmt>(SourceLocation{},
+                                       std::make_unique<BooleanLiteral>(SourceLocation{}, true),
+                                       std::move(block));
+}
+
+/// @p depth WhileStmt nodes, each nested through the block of the one above it. Built
+/// iteratively, from the innermost node outward.
+[[nodiscard]] std::unique_ptr<WhileStmt> makeNestedWhileStmts(std::size_t depth) {
+    REQUIRE(depth > 0);
+    std::unique_ptr<WhileStmt> statement = makeTrueWhileStmt(nullptr);
+    for (std::size_t level = 1; level != depth; ++level) {
+        statement = makeTrueWhileStmt(std::move(statement));
+    }
+    return statement;
+}
+
+/// @p depth statements, each nested through a block of the one above it, cycling IfStmt (in
+/// the block of its only clause), WhileStmt, and BoundStmt from the outermost statement inward,
+/// with a PassStmt as the innermost statement. Built iteratively, from the innermost node
+/// outward.
+[[nodiscard]] std::unique_ptr<ASTNode> makeCyclingSuiteChain(std::size_t depth) {
+    REQUIRE(depth > 0);
+    std::unique_ptr<ASTNode> statement = std::make_unique<PassStmt>(SourceLocation{});
+    for (std::size_t remaining = depth; remaining != 0; --remaining) {
+        const std::size_t level = remaining - 1;
+        std::unique_ptr<Block> block = makeSingleStatementBlock(std::move(statement));
+        if (level % 3 == 0) {
+            std::vector<IfClause> clauses;
+            clauses.push_back(makeTrueClause(std::move(block)));
+            statement = std::make_unique<IfStmt>(SourceLocation{}, std::move(clauses), nullptr);
+        } else if (level % 3 == 1) {
+            statement = std::make_unique<WhileStmt>(
+                SourceLocation{}, std::make_unique<BooleanLiteral>(SourceLocation{}, true),
+                std::move(block));
+        } else {
+            statement = std::make_unique<BoundStmt>(SourceLocation{}, std::move(block));
+        }
+    }
+    return statement;
+}
+
+/// Destroys the tree built by @p make directly as the root and through a parent's worklist (a
+/// function body).
+template <typename Make>
+void checkStatementTreeDestroyedWithoutRecursion(const Make& make) {
+    SECTION("destroyed directly as the root") {
+        auto root = make();
+        root.reset();
+        CHECK(root == nullptr);
+    }
+    SECTION("destroyed as the root through an ASTNode pointer") {
+        std::unique_ptr<ASTNode> root = make();
+        root.reset();
+        CHECK(root == nullptr);
+    }
+    SECTION("destroyed through a parent's worklist (a function body)") {
+        std::vector<std::unique_ptr<ASTNode>> statements;
+        statements.push_back(make());
+        std::shared_ptr<const FunctionDecl> declaration = makeMainWithBody(std::move(statements));
+        declaration.reset();
+        CHECK(declaration == nullptr);
+    }
+}
+
+} // namespace
+
+static_assert(std::is_nothrow_destructible_v<WhileStmt>);
+static_assert(!std::is_copy_constructible_v<WhileStmt>);
+static_assert(!std::is_move_constructible_v<WhileStmt>);
+
+TEST_CASE("Plan 0005 WhileStmt keeps its location, kind, condition, and block") {
+    SECTION("while with a condition and a suite of two statements") {
+        std::vector<std::unique_ptr<ASTNode>> statements;
+        statements.push_back(std::make_unique<PassStmt>(SourceLocation{3, 9}));
+        statements.push_back(std::make_unique<PassStmt>(SourceLocation{4, 9}));
+        const WhileStmt statement(
+            SourceLocation{2, 5}, std::make_unique<Identifier>(SourceLocation{2, 11}, "c"),
+            std::make_unique<Block>(SourceLocation{3, 9}, std::move(statements)));
+        CHECK(statement.kind() == NodeKind::WhileStmt);
+        CHECK(statement.location() == SourceLocation{2, 5});
+        CHECK(statement.condition().kind() == NodeKind::Identifier);
+        CHECK(statement.condition().location() == SourceLocation{2, 11});
+        CHECK(statement.block().location() == SourceLocation{3, 9});
+        REQUIRE(statement.block().statements().size() == 2);
+        CHECK(statement.block().statements()[1]->location() == SourceLocation{4, 9});
+    }
+    SECTION("a null condition is an internal error") {
+        CHECK_THROWS_AS(WhileStmt(SourceLocation{2, 5}, nullptr, makePassBlock()),
+                        InternalError);
+    }
+    SECTION("a null block is an internal error") {
+        CHECK_THROWS_AS(
+            WhileStmt(SourceLocation{2, 5},
+                      std::make_unique<BooleanLiteral>(SourceLocation{2, 11}, true), nullptr),
+            InternalError);
+    }
+    SECTION("a WhileStmt may hold another WhileStmt") {
+        const std::unique_ptr<WhileStmt> outer = makeTrueWhileStmt(makeTrueWhileStmt(nullptr));
+        REQUIRE(outer->block().statements().size() == 1);
+        CHECK(outer->block().statements().front()->kind() == NodeKind::WhileStmt);
+    }
+}
+
+TEST_CASE("T5-NEST-8 Part A WhileStmt nested through its block is destroyed without recursion") {
+    checkStatementTreeDestroyedWithoutRecursion([] { return makeNestedWhileStmts(kLargeCount); });
+}
+
+TEST_CASE("T5-NEST-8 Part A chain cycling IfStmt, WhileStmt, and BoundStmt is destroyed") {
+    SECTION("the chain cycles the three statement kinds") {
+        const std::unique_ptr<ASTNode> root = makeCyclingSuiteChain(4);
+        REQUIRE(root->kind() == NodeKind::IfStmt);
+        const auto& ifStatement = static_cast<const IfStmt&>(*root);
+        const ASTNode& second = *ifStatement.clauses()[0].block->statements().front();
+        REQUIRE(second.kind() == NodeKind::WhileStmt);
+        const ASTNode& third =
+            *static_cast<const WhileStmt&>(second).block().statements().front();
+        REQUIRE(third.kind() == NodeKind::BoundStmt);
+        const ASTNode& fourth =
+            *static_cast<const BoundStmt&>(third).block().statements().front();
+        CHECK(fourth.kind() == NodeKind::IfStmt);
+    }
+    checkStatementTreeDestroyedWithoutRecursion([] { return makeCyclingSuiteChain(kLargeCount); });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 7: ConditionalExpr (sections 4.9, 4.16, 6.1; T5-NEST-8 Part B).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// Which part of a ConditionalExpr makeNestedConditionals nests the next ConditionalExpr in.
+enum class ConditionalNestingPosition {
+    Condition,  ///< The condition.
+    ThenBranch, ///< The `then` branch.
+    ElseBranch, ///< The `else` branch.
+};
+
+/// The three nesting positions, for tests that cover each of them.
+constexpr std::array<ConditionalNestingPosition, 3> kConditionalNestingPositions{
+    ConditionalNestingPosition::Condition, ConditionalNestingPosition::ThenBranch,
+    ConditionalNestingPosition::ElseBranch};
+
+/// A name for @p position, for section names.
+[[nodiscard]] std::string_view conditionalNestingPositionName(
+    ConditionalNestingPosition position) {
+    switch (position) {
+    case ConditionalNestingPosition::Condition:
+        return "condition";
+    case ConditionalNestingPosition::ThenBranch:
+        return "then branch";
+    case ConditionalNestingPosition::ElseBranch:
+        return "else branch";
+    }
+    return "unknown";
+}
+
+/// A ConditionalExpr whose part at @p position is @p inner (or a literal if @p inner is null);
+/// its condition is otherwise `true` and its branches are otherwise the Integer literals 1 and 2.
+[[nodiscard]] std::unique_ptr<ConditionalExpr>
+makeConditional(std::unique_ptr<ConditionalExpr> inner, ConditionalNestingPosition position) {
+    std::unique_ptr<ASTNode> condition;
+    std::unique_ptr<ASTNode> thenBranch;
+    std::unique_ptr<ASTNode> elseBranch;
+    switch (position) {
+    case ConditionalNestingPosition::Condition:
+        condition = std::move(inner);
+        break;
+    case ConditionalNestingPosition::ThenBranch:
+        thenBranch = std::move(inner);
+        break;
+    case ConditionalNestingPosition::ElseBranch:
+        elseBranch = std::move(inner);
+        break;
+    }
+    if (condition == nullptr) {
+        condition = std::make_unique<BooleanLiteral>(SourceLocation{}, true);
+    }
+    if (thenBranch == nullptr) {
+        thenBranch = std::make_unique<IntegerLiteral>(SourceLocation{}, 1);
+    }
+    if (elseBranch == nullptr) {
+        elseBranch = std::make_unique<IntegerLiteral>(SourceLocation{}, 2);
+    }
+    return std::make_unique<ConditionalExpr>(SourceLocation{}, std::move(condition),
+                                             std::move(thenBranch), std::move(elseBranch));
+}
+
+/// @p depth ConditionalExpr nodes, each nested through the part at @p position of the one above
+/// it. Built iteratively, from the innermost node outward.
+[[nodiscard]] std::unique_ptr<ConditionalExpr>
+makeNestedConditionals(std::size_t depth, ConditionalNestingPosition position) {
+    REQUIRE(depth > 0);
+    std::unique_ptr<ConditionalExpr> expression = makeConditional(nullptr, position);
+    for (std::size_t level = 1; level != depth; ++level) {
+        expression = makeConditional(std::move(expression), position);
+    }
+    return expression;
+}
+
+/// Destroys the expression tree built by @p make directly as the root and through a parent's
+/// worklist (the value of a `return` in a function body).
+template <typename Make>
+void checkExpressionTreeDestroyedWithoutRecursion(const Make& make) {
+    SECTION("destroyed directly as the root") {
+        auto root = make();
+        root.reset();
+        CHECK(root == nullptr);
+    }
+    SECTION("destroyed as the root through an ASTNode pointer") {
+        std::unique_ptr<ASTNode> root = make();
+        root.reset();
+        CHECK(root == nullptr);
+    }
+    SECTION("destroyed through a parent's worklist (a return value in a function body)") {
+        std::vector<std::unique_ptr<ASTNode>> statements;
+        statements.push_back(std::make_unique<ReturnStmt>(SourceLocation{}, make()));
+        std::shared_ptr<const FunctionDecl> declaration = makeMainWithBody(std::move(statements));
+        declaration.reset();
+        CHECK(declaration == nullptr);
+    }
+}
+
+} // namespace
+
+static_assert(std::is_nothrow_destructible_v<ConditionalExpr>);
+static_assert(!std::is_copy_constructible_v<ConditionalExpr>);
+static_assert(!std::is_move_constructible_v<ConditionalExpr>);
+
+TEST_CASE("Plan 0005 ConditionalExpr keeps its location, kind, condition, and branches") {
+    SECTION("if c then 1 else \"a\"") {
+        const ConditionalExpr expression(
+            SourceLocation{2, 12}, std::make_unique<Identifier>(SourceLocation{2, 15}, "c"),
+            std::make_unique<IntegerLiteral>(SourceLocation{2, 22}, 1),
+            std::make_unique<StringLiteral>(SourceLocation{2, 29}, "a"));
+        CHECK(expression.kind() == NodeKind::ConditionalExpr);
+        CHECK(expression.location() == SourceLocation{2, 12});
+        CHECK(expression.condition().kind() == NodeKind::Identifier);
+        CHECK(expression.condition().location() == SourceLocation{2, 15});
+        CHECK(expression.thenBranch().kind() == NodeKind::IntegerLiteral);
+        CHECK(expression.thenBranch().location() == SourceLocation{2, 22});
+        CHECK(expression.elseBranch().kind() == NodeKind::StringLiteral);
+        CHECK(expression.elseBranch().location() == SourceLocation{2, 29});
+    }
+    SECTION("a null condition is an internal error") {
+        CHECK_THROWS_AS(ConditionalExpr(SourceLocation{2, 12}, nullptr,
+                                        std::make_unique<IntegerLiteral>(SourceLocation{}, 1),
+                                        std::make_unique<IntegerLiteral>(SourceLocation{}, 2)),
+                        InternalError);
+    }
+    SECTION("a null then branch is an internal error") {
+        CHECK_THROWS_AS(ConditionalExpr(SourceLocation{2, 12},
+                                        std::make_unique<BooleanLiteral>(SourceLocation{}, true),
+                                        nullptr,
+                                        std::make_unique<IntegerLiteral>(SourceLocation{}, 2)),
+                        InternalError);
+    }
+    SECTION("a null else branch is an internal error") {
+        CHECK_THROWS_AS(ConditionalExpr(SourceLocation{2, 12},
+                                        std::make_unique<BooleanLiteral>(SourceLocation{}, true),
+                                        std::make_unique<IntegerLiteral>(SourceLocation{}, 1),
+                                        nullptr),
+                        InternalError);
+    }
+    SECTION("each part may hold another ConditionalExpr") {
+        for (const ConditionalNestingPosition position : kConditionalNestingPositions) {
+            DYNAMIC_SECTION("nested in the " << conditionalNestingPositionName(position)) {
+                const std::unique_ptr<ConditionalExpr> outer =
+                    makeConditional(makeConditional(nullptr, position), position);
+                const ASTNode* nested = nullptr;
+                switch (position) {
+                case ConditionalNestingPosition::Condition:
+                    nested = &outer->condition();
+                    break;
+                case ConditionalNestingPosition::ThenBranch:
+                    nested = &outer->thenBranch();
+                    break;
+                case ConditionalNestingPosition::ElseBranch:
+                    nested = &outer->elseBranch();
+                    break;
+                }
+                REQUIRE(nested != nullptr);
+                CHECK(nested->kind() == NodeKind::ConditionalExpr);
+            }
+        }
+    }
+}
+
+TEST_CASE("T5-NEST-8 Part B ConditionalExpr nested through its condition is destroyed") {
+    checkExpressionTreeDestroyedWithoutRecursion([] {
+        return makeNestedConditionals(kLargeCount, ConditionalNestingPosition::Condition);
+    });
+}
+
+TEST_CASE("T5-NEST-8 Part B ConditionalExpr nested through its then branch is destroyed") {
+    checkExpressionTreeDestroyedWithoutRecursion([] {
+        return makeNestedConditionals(kLargeCount, ConditionalNestingPosition::ThenBranch);
+    });
+}
+
+TEST_CASE("T5-NEST-8 Part B ConditionalExpr nested through its else branch is destroyed") {
+    checkExpressionTreeDestroyedWithoutRecursion([] {
+        return makeNestedConditionals(kLargeCount, ConditionalNestingPosition::ElseBranch);
+    });
+}
+
+TEST_CASE("T5-NEST-8 Part B an IfStmt whose condition is the deepest ConditionalExpr tree") {
+    // Every nesting position gives a tree of the same depth, so each is used in turn.
+    for (const ConditionalNestingPosition position : kConditionalNestingPositions) {
+        DYNAMIC_SECTION("nested through the " << conditionalNestingPositionName(position)) {
+            checkStatementTreeDestroyedWithoutRecursion([position] {
+                std::vector<IfClause> clauses;
+                clauses.push_back(
+                    IfClause{makeNestedConditionals(kLargeCount, position), makePassBlock()});
+                return std::make_unique<IfStmt>(SourceLocation{}, std::move(clauses), nullptr);
+            });
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 12: CastExpr (sections 4.10, 4.16, 6.1; T5-NEST-8 Part C, T5-NEST-6).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// The six cast types (plan 0005 section 4.10).
+constexpr std::array<TypeName, 6> kCastTypes{TypeName::Integer, TypeName::Float,
+                                             TypeName::String,  TypeName::Boolean,
+                                             TypeName::Symbol,  TypeName::Function};
+
+/// @p depth CastExpr nodes to `Integer`, each nested through the operand of the one above it,
+/// around the Integer literal 1. Built iteratively, from the innermost node outward.
+[[nodiscard]] std::unique_ptr<CastExpr> makeNestedCasts(std::size_t depth) {
+    REQUIRE(depth > 0);
+    auto expression = std::make_unique<CastExpr>(
+        SourceLocation{}, TypeName::Integer, std::make_unique<IntegerLiteral>(SourceLocation{}, 1));
+    for (std::size_t level = 1; level != depth; ++level) {
+        expression =
+            std::make_unique<CastExpr>(SourceLocation{}, TypeName::Integer, std::move(expression));
+    }
+    return expression;
+}
+
+/// @p depth expression nodes, each nested in the one above it, cycling from the outermost node
+/// inward: a CastExpr to `Integer` (through its operand), a `Negate` UnaryExpr, a ConditionalExpr
+/// (through its `then` branch), and a `Not` UnaryExpr; the innermost operand is the Integer
+/// literal 1. The tree is not type-correct and is never validated. Built iteratively, from the
+/// innermost node outward.
+[[nodiscard]] std::unique_ptr<ASTNode> makeMixedPrefixChain(std::size_t depth) {
+    std::unique_ptr<ASTNode> expression = std::make_unique<IntegerLiteral>(SourceLocation{}, 1);
+    for (std::size_t remaining = depth; remaining != 0; --remaining) {
+        const std::size_t level = remaining - 1;
+        switch (level % 4) {
+        case 0:
+            expression = std::make_unique<CastExpr>(SourceLocation{}, TypeName::Integer,
+                                                     std::move(expression));
+            break;
+        case 1:
+            expression = std::make_unique<UnaryExpr>(SourceLocation{}, UnaryOperator::Negate,
+                                                      std::move(expression));
+            break;
+        case 2:
+            expression = std::make_unique<ConditionalExpr>(
+                SourceLocation{}, std::make_unique<BooleanLiteral>(SourceLocation{}, true),
+                std::move(expression), std::make_unique<IntegerLiteral>(SourceLocation{}, 2));
+            break;
+        default:
+            expression = std::make_unique<UnaryExpr>(SourceLocation{}, UnaryOperator::Not,
+                                                      std::move(expression));
+            break;
+        }
+    }
+    return expression;
+}
+
+/// @p depth IfStmt nodes, each with one clause whose condition is built by @p makeCondition and
+/// whose block holds the next IfStmt; the innermost block holds @p innermost. Built iteratively,
+/// from the innermost node outward.
+template <typename MakeCondition>
+[[nodiscard]] std::unique_ptr<IfStmt> makeNestedSingleClauseIfs(std::size_t depth,
+                                                               std::unique_ptr<ASTNode> innermost,
+                                                               const MakeCondition& makeCondition) {
+    REQUIRE(depth > 0);
+    std::unique_ptr<ASTNode> statement = std::move(innermost);
+    for (std::size_t level = 0; level != depth; ++level) {
+        std::vector<IfClause> clauses;
+        clauses.push_back(
+            IfClause{makeCondition(level), makeSingleStatementBlock(std::move(statement))});
+        statement = std::make_unique<IfStmt>(SourceLocation{}, std::move(clauses), nullptr);
+    }
+    return std::unique_ptr<IfStmt>(static_cast<IfStmt*>(statement.release()));
+}
+
+} // namespace
+
+static_assert(std::is_nothrow_destructible_v<CastExpr>);
+static_assert(!std::is_copy_constructible_v<CastExpr>);
+static_assert(!std::is_move_constructible_v<CastExpr>);
+
+TEST_CASE("Plan 0005 CastExpr keeps its location, kind, cast type, and operand") {
+    SECTION("(String) i") {
+        const CastExpr expression(SourceLocation{2, 12}, TypeName::String,
+                                  std::make_unique<Identifier>(SourceLocation{2, 21}, "i"));
+        CHECK(expression.kind() == NodeKind::CastExpr);
+        CHECK(expression.location() == SourceLocation{2, 12});
+        CHECK(expression.targetType() == TypeName::String);
+        CHECK(expression.operand().kind() == NodeKind::Identifier);
+        CHECK(expression.operand().location() == SourceLocation{2, 21});
+    }
+    SECTION("every cast type is accepted and kept") {
+        for (const TypeName type : kCastTypes) {
+            const CastExpr expression(SourceLocation{1, 1}, type,
+                                      std::make_unique<IntegerLiteral>(SourceLocation{1, 11}, 1));
+            CHECK(expression.targetType() == type);
+        }
+    }
+    SECTION("a null operand is an internal error") {
+        CHECK_THROWS_AS(CastExpr(SourceLocation{2, 12}, TypeName::Integer, nullptr),
+                        InternalError);
+    }
+    SECTION("Object is not a cast type and is an internal error") {
+        CHECK_THROWS_AS(CastExpr(SourceLocation{2, 12}, TypeName::Object,
+                                 std::make_unique<IntegerLiteral>(SourceLocation{}, 1)),
+                        InternalError);
+    }
+    SECTION("Null is the NullObject cast's target and is accepted (plan 0005 section 4.10)") {
+        const CastExpr expression(SourceLocation{2, 12}, TypeName::Null,
+                                  std::make_unique<IntegerLiteral>(SourceLocation{}, 1));
+        CHECK(expression.targetType() == TypeName::Null);
+    }
+    SECTION("the operand may be another CastExpr, a UnaryExpr, or a ConditionalExpr") {
+        const CastExpr twice(SourceLocation{2, 12}, TypeName::String,
+                             std::make_unique<CastExpr>(
+                                 SourceLocation{2, 21}, TypeName::Float,
+                                 std::make_unique<Identifier>(SourceLocation{2, 29}, "i")));
+        CHECK(twice.operand().kind() == NodeKind::CastExpr);
+        CHECK(twice.operand().location() == SourceLocation{2, 21});
+        CHECK(static_cast<const CastExpr&>(twice.operand()).targetType() == TypeName::Float);
+
+        const CastExpr negation(
+            SourceLocation{2, 12}, TypeName::Float,
+            std::make_unique<UnaryExpr>(SourceLocation{2, 20}, UnaryOperator::Negate,
+                                        std::make_unique<Identifier>(SourceLocation{2, 21}, "x")));
+        CHECK(negation.operand().kind() == NodeKind::UnaryExpr);
+
+        const std::unique_ptr<ASTNode> mixed = makeMixedPrefixChain(3);
+        REQUIRE(mixed->kind() == NodeKind::CastExpr);
+        CHECK(static_cast<const CastExpr&>(*mixed).operand().kind() == NodeKind::UnaryExpr);
+    }
+}
+
+TEST_CASE("T5-NEST-8 Part C CastExpr nested through its operand is destroyed") {
+    checkExpressionTreeDestroyedWithoutRecursion([] { return makeNestedCasts(kLargeCount); });
+}
+
+TEST_CASE("T5-NEST-8 Part C chain cycling CastExpr, UnaryExpr, and ConditionalExpr is destroyed") {
+    // The full Part C chain, with the `.` and `<` BinaryExpr parts, is checked below.
+    checkExpressionTreeDestroyedWithoutRecursion([] { return makeMixedPrefixChain(kLargeCount); });
+}
+
+TEST_CASE("T5-NEST-8 Part C a WhileStmt whose condition is the mixed chain is destroyed") {
+    checkStatementTreeDestroyedWithoutRecursion([] {
+        return std::make_unique<WhileStmt>(SourceLocation{}, makeMixedPrefixChain(kLargeCount),
+                                           makePassBlock());
+    });
+}
+
+TEST_CASE("T5-NEST-6 the deepest T5-NEST-1 program's AST is destroyed without recursion") {
+    // `main` holding 255 nested `if true:` suites around `return 7`.
+    std::vector<std::unique_ptr<ASTNode>> statements;
+    statements.push_back(makeNestedSingleClauseIfs(
+        255,
+        std::make_unique<ReturnStmt>(SourceLocation{},
+                                     std::make_unique<IntegerLiteral>(SourceLocation{}, 7)),
+        [](std::size_t /*level*/) -> std::unique_ptr<ASTNode> {
+            return std::make_unique<BooleanLiteral>(SourceLocation{}, true);
+        }));
+    std::shared_ptr<const FunctionDecl> declaration = makeMainWithBody(std::move(statements));
+    declaration.reset();
+    CHECK(declaration == nullptr);
+}
+
+TEST_CASE("T5-NEST-6 a deeply nested if holding ternaries and casts is destroyed") {
+    // 255 nested `if` suites; every condition is a short mixed chain of casts, prefix operators,
+    // and ternaries, except the innermost one, which is a 200,000-node mixed chain; the
+    // innermost suite returns another 200,000-node mixed chain.
+    checkStatementTreeDestroyedWithoutRecursion([] {
+        return makeNestedSingleClauseIfs(
+            255, std::make_unique<ReturnStmt>(SourceLocation{}, makeMixedPrefixChain(kLargeCount)),
+            [](std::size_t level) {
+                return makeMixedPrefixChain(level == 0 ? kLargeCount : 8);
+            });
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 14: BinaryExpr `.` (sections 4.12, 4.16, 4.18, 6.1; T5-NEST-8 Part C).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// @p depth expression nodes, each nested in the one above it, cycling from the outermost node
+/// inward: a CastExpr to `String` (through its operand), a `Negate` UnaryExpr, a ConditionalExpr
+/// (through its `then` branch), a `Not` UnaryExpr, a `Concatenate` BinaryExpr (through its left
+/// operand), and a `Less` BinaryExpr (through its left operand); the innermost operand is the
+/// String literal "s". The tree is not type-correct and is never validated. Built iteratively,
+/// from the innermost node outward.
+[[nodiscard]] std::unique_ptr<ASTNode> makeConcatenationPartCChain(std::size_t depth) {
+    std::unique_ptr<ASTNode> expression = std::make_unique<StringLiteral>(SourceLocation{}, "s");
+    for (std::size_t remaining = depth; remaining != 0; --remaining) {
+        const std::size_t level = remaining - 1;
+        switch (level % 6) {
+        case 0:
+            expression = std::make_unique<CastExpr>(SourceLocation{}, TypeName::String,
+                                                     std::move(expression));
+            break;
+        case 1:
+            expression = std::make_unique<UnaryExpr>(SourceLocation{}, UnaryOperator::Negate,
+                                                      std::move(expression));
+            break;
+        case 2:
+            expression = std::make_unique<ConditionalExpr>(
+                SourceLocation{}, std::make_unique<BooleanLiteral>(SourceLocation{}, true),
+                std::move(expression), std::make_unique<StringLiteral>(SourceLocation{}, "e"));
+            break;
+        case 3:
+            expression = std::make_unique<UnaryExpr>(SourceLocation{}, UnaryOperator::Not,
+                                                      std::move(expression));
+            break;
+        case 4:
+            expression = std::make_unique<BinaryExpr>(
+                BinaryOperator::Concatenate, SourceLocation{}, std::move(expression),
+                std::make_unique<StringLiteral>(SourceLocation{}, "t"));
+            break;
+        default:
+            expression = std::make_unique<BinaryExpr>(
+                BinaryOperator::Less, SourceLocation{}, std::move(expression),
+                std::make_unique<IntegerLiteral>(SourceLocation{}, 1));
+            break;
+        }
+    }
+    return expression;
+}
+
+} // namespace
+
+TEST_CASE("Plan 0005 BinaryExpr for . keeps its operator, operator location, and operands") {
+    const BinaryExpr expression(BinaryOperator::Concatenate, SourceLocation{2, 16},
+                                std::make_unique<StringLiteral>(SourceLocation{2, 12}, "a"),
+                                std::make_unique<StringLiteral>(SourceLocation{2, 18}, "b"));
+    CHECK(expression.kind() == NodeKind::BinaryExpr);
+    CHECK(expression.op() == BinaryOperator::Concatenate);
+    CHECK(expression.location() == SourceLocation{2, 12});
+    CHECK(expression.operatorLocation() == SourceLocation{2, 16});
+    CHECK(expression.left().kind() == NodeKind::StringLiteral);
+    CHECK(expression.right().location() == SourceLocation{2, 18});
+    SECTION("a null operand is an internal error") {
+        CHECK_THROWS_AS(BinaryExpr(BinaryOperator::Concatenate, SourceLocation{2, 16}, nullptr,
+                                   std::make_unique<StringLiteral>(SourceLocation{}, "b")),
+                        InternalError);
+        CHECK_THROWS_AS(BinaryExpr(BinaryOperator::Concatenate, SourceLocation{2, 16},
+                                   std::make_unique<StringLiteral>(SourceLocation{}, "a"),
+                                   nullptr),
+                        InternalError);
+    }
+}
+
+TEST_CASE("T5-NEST-8 Part C chain cycling CastExpr, UnaryExpr, ConditionalExpr, and BinaryExpr "
+          "(. and <) is destroyed") {
+    checkExpressionTreeDestroyedWithoutRecursion(
+        [] { return makeConcatenationPartCChain(kLargeCount); });
+}
+
+TEST_CASE("T5-NEST-8 Part C a WhileStmt whose condition is the chain with . and < is destroyed") {
+    checkStatementTreeDestroyedWithoutRecursion([] {
+        return std::make_unique<WhileStmt>(
+            SourceLocation{}, makeConcatenationPartCChain(kLargeCount), makePassBlock());
+    });
 }
 
 } // namespace philios::test

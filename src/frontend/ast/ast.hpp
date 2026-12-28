@@ -64,6 +64,13 @@ enum class NodeKind {
     BinaryExpr,     ///< A binary operator applied to two operands (plan 0003 §4.12).
     FloatLiteral,   ///< A `Float` literal, positive or negative (plan 0004 section 4.4, P1-T2).
     NumericCall,    ///< A numeric pseudo-call such as `round(value)` (plan 0004 section 4.11).
+    BoundStmt,      ///< `bound:` followed by a suite; a block scope that runs once.
+    IfStmt,         ///< `if`, any `elseif` clauses, and an optional `else`, each with a suite.
+    WhileStmt,      ///< `while` with a condition and a suite that runs while it is `true`.
+    /// `if condition then value else value`; evaluates only one branch.
+    ConditionalExpr,
+    /// `(T) operand`; converts the operand's value to the cast type `T`.
+    CastExpr,
 };
 
 /// @brief The type word of a parsed `typeName` (plan 0001 §3.4; plan 0002 §3.3, §3.4). Compared
@@ -102,6 +109,22 @@ enum class BinaryOperator {
     /// `**` on `Integer` and `Float` operands; right-associative. `Integer ** Integer` is an
     /// `Integer` for an exponent of at least 0 and a `Float` for a negative exponent.
     Power,
+    /// `<` on `Integer` and `Float` operands in any combination; the result is a `Boolean`.
+    /// Mixed operands compare by their exact mathematical values. Non-associative.
+    Less,
+    /// `<=` on `Integer` and `Float` operands in any combination; the result is a `Boolean`.
+    /// Mixed operands compare by their exact mathematical values. Non-associative.
+    LessEqual,
+    /// `>` on `Integer` and `Float` operands in any combination; the result is a `Boolean`.
+    /// Mixed operands compare by their exact mathematical values. Non-associative.
+    Greater,
+    /// `>=` on `Integer` and `Float` operands in any combination; the result is a `Boolean`.
+    /// Mixed operands compare by their exact mathematical values. Non-associative.
+    GreaterEqual,
+    /// `.` on two `String` operands; the result is a new `String` holding the bytes of the left
+    /// operand followed by the bytes of the right. Left-associative, at the level of `+` and
+    /// binary `-`.
+    Concatenate,
 };
 
 /// @brief The pseudo-function of a NumericCall (plan 0004 section 4.11). New numeric
@@ -877,18 +900,23 @@ private:
 
 /// @brief A binary operator applied to two operands (plan 0003 §4.11.2, §4.11.3, §4.12):
 ///        `left == right`, `left != right`, or an arithmetic operation `left + right`,
-///        `left - right`, `left * right`, `left / right`, `left % right`, or `left ** right`.
+///        `left - right`, `left * right`, `left / right`, `left % right`, or `left ** right`,
+///        or a comparison `left < right`, `left <= right`, `left > right`, or `left >= right`,
+///        or the string concatenation `left . right`.
 ///
 /// The single binary-operator node: a new binary operator adds a BinaryOperator enumerator, not a
 /// node class (§4.12). Equality chains are left-associative (D16), so `a == b == c` is a
 /// BinaryExpr whose left operand is the BinaryExpr `a == b`. The arithmetic operators other than
-/// `**` are left-associative as well, so `a - b - c` is `(a - b) - c`. `**` is
-/// right-associative, so `a ** b ** c` is a BinaryExpr whose right operand is `b ** c`.
+/// `**` are left-associative as well, so `a - b - c` is `(a - b) - c`; `.` is left-associative
+/// at the level of `+` and `-`, so `a . b + c` is `(a . b) + c`. `**` is
+/// right-associative, so `a ** b ** c` is a BinaryExpr whose right operand is `b ** c`. The
+/// comparison operators are non-associative: a comparison operand is never itself an ungrouped
+/// comparison.
 class BinaryExpr final : public ASTNode {
 public:
     /// @param op The operator.
     /// @param operatorLocation Location of the operator token (`==`, `!=`, `+`, `-`, `*`, `/`,
-    ///        `%`, or `**`).
+    ///        `%`, `**`, `<`, `<=`, `>`, `>=`, or `.`).
     /// @param left The left operand; ownership is taken. Its location is the expression's.
     /// @param right The right operand; ownership is taken.
     /// @pre @p left and @p right are non-null.
@@ -920,16 +948,34 @@ public:
     /// Integer` wraps modulo 2^64 for an exponent of at least 0 and gives a `Float` for a
     /// negative exponent; `**` with a `Float` operand gives a `Float`. Every `Float` result is
     /// created through the `Float` factory, so it is finite and never a negative zero.
+    ///
+    /// For the comparison operators, the left operand is evaluated completely and its class is
+    /// checked before the right operand is evaluated; then the right operand is evaluated and
+    /// checked; then the result is computed. Both operands must be `Integer` or `Float`. Two
+    /// `Integer` operands and two `Float` operands compare directly; a mixed pair compares the
+    /// exact mathematical values, with no rounding of the `Integer` operand, so the result is
+    /// exact over the whole `Integer` range.
+    ///
+    /// For `.`, the left operand is evaluated completely and its class is checked before the
+    /// right operand is evaluated; then the right operand is evaluated and checked. Both operands
+    /// must be `String`. The combined length is checked before any allocation, and the result is
+    /// a new `String` holding the left operand's bytes followed by the right operand's bytes.
     /// @return A Normal completion holding a `Boolean` for `Equal` (valuesEqual) and `NotEqual`
-    ///         (its negation); a new `Integer` or `Float` for an arithmetic operator.
+    ///         (its negation); a new `Integer` or `Float` for an arithmetic operator; a `Boolean`
+    ///         for a comparison operator; a new `String` for `.`.
     /// @throws RuntimeError of kind EvaluationDepthExceeded; any error raised by an operand
     ///         (if the left operand fails, the right is not evaluated); for an arithmetic
     ///         operator, RuntimeError of kind OperandType at an operand's first byte if the
     ///         operand's class is not accepted (a failing left operand stops evaluation before the
     ///         right operand), DivisionByZero at the operator token for a zero divisor of `/` or
     ///         `%` or a zero base of `**` with a negative exponent, and NonFiniteResult at the
-    ///         operator token for a `Float` result that would not be finite; InternalError;
-    ///         std::bad_alloc.
+    ///         operator token for a `Float` result that would not be finite; for a comparison
+    ///         operator, RuntimeError of kind OperandType at an operand's first byte if the
+    ///         operand is not an `Integer` or a `Float` (a failing left operand stops evaluation
+    ///         before the right operand); for `.`, RuntimeError of kind OperandType at an
+    ///         operand's first byte if the operand is not a `String` (a failing left operand stops
+    ///         evaluation before the right operand); InternalError; std::bad_alloc, including
+    ///         when the combined length of a `.` result cannot be represented.
     [[nodiscard]] Completion evaluate(ExecutionContext& context,
                                       const std::shared_ptr<Environment>& environment)
         const override;
@@ -1174,6 +1220,361 @@ public:
 private:
     std::string name_;
     std::unique_ptr<ASTNode> value_;
+};
+
+/// @brief `bound:` followed by a suite. A statement only, never a module item.
+///
+/// The suite is a block scope: names declared in it are visible only inside it and in suites
+/// nested inside it, and they are released when the suite ends.
+class BoundStmt final : public ASTNode {
+public:
+    /// @param location Location of the `bound` keyword.
+    /// @param block The suite's block; ownership is taken.
+    /// @pre @p block is non-null.
+    /// @throws InternalError if @p block is null.
+    BoundStmt(SourceLocation location, std::unique_ptr<Block> block);
+
+    /// @brief Destroys the block and everything below it with bounded native stack, however
+    ///        deeply statements are nested through suites.
+    /// @throws Nothing; allocates nothing.
+    ~BoundStmt() override;
+    BoundStmt(const BoundStmt&) = delete;
+    BoundStmt& operator=(const BoundStmt&) = delete;
+    BoundStmt(BoundStmt&&) = delete;
+    BoundStmt& operator=(BoundStmt&&) = delete;
+
+    [[nodiscard]] NodeKind kind() const noexcept override;
+
+    /// @brief Runs the block exactly once in a new Environment whose enclosing scope is
+    ///        @p environment.
+    ///
+    /// The new Environment is held for the whole suite and released when the suite ends,
+    /// whether it completes normally, returns, or throws. Names declared in the suite are bound
+    /// only in the new Environment; assignments to names of enclosing scopes change those
+    /// enclosing bindings.
+    /// @param context The execution context; borrowed.
+    /// @param environment The scope that encloses the suite; must be non-null.
+    /// @return The block's completion: a Normal completion whose value is the context's
+    ///         NullObject, or the Return completion of a `return` executed inside the suite,
+    ///         unchanged, so that the `return` ends the enclosing function.
+    /// @throws RuntimeError of kind EvaluationDepthExceeded at the `bound` keyword; any error
+    ///         raised by a statement of the suite; InternalError if @p environment is null;
+    ///         std::bad_alloc.
+    [[nodiscard]] Completion evaluate(ExecutionContext& context,
+                                      const std::shared_ptr<Environment>& environment)
+        const override;
+
+    /// @brief Moves the block onto @p worklistHead for iterative destruction.
+    /// @throws Nothing; allocates nothing.
+    void detachChildren(std::unique_ptr<ASTNode>& worklistHead) noexcept override;
+
+    /// @brief The suite's block.
+    /// @pre detachChildren has not been called.
+    /// @throws Nothing.
+    [[nodiscard]] const Block& block() const noexcept;
+
+private:
+    std::unique_ptr<Block> block_;
+};
+
+/// @brief One `if` or `elseif` clause of an IfStmt: a condition and the suite it selects.
+///
+/// A plain aggregate that only carries ownership into the IfStmt constructor. Inside a
+/// constructed IfStmt both members are non-null until the IfStmt's children are detached.
+struct IfClause {
+    /// The condition expression; owned. Its location is the condition's first byte.
+    std::unique_ptr<ASTNode> condition;
+    /// The suite's block, run when this clause is selected; owned.
+    std::unique_ptr<Block> block;
+};
+
+/// @brief `if` with its condition and suite, then any number of `elseif` clauses, then an
+///        optional `else` suite. A statement only, never a module item.
+///
+/// Every suite is a block scope: names declared in it are visible only inside it and in suites
+/// nested inside it, and they are released when the suite ends. The conditions are evaluated
+/// in the scope that encloses the statement.
+class IfStmt final : public ASTNode {
+public:
+    /// @param location Location of the `if` keyword.
+    /// @param clauses The `if` clause followed by each `elseif` clause, in source order;
+    ///        ownership of every condition and block is taken.
+    /// @param elseBlock The `else` suite's block, or null if there is no `else`; ownership is
+    ///        taken.
+    /// @pre @p clauses is non-empty, and every condition and block in it is non-null.
+    /// @throws InternalError if a precondition is violated; std::bad_alloc.
+    IfStmt(SourceLocation location, std::vector<IfClause> clauses,
+           std::unique_ptr<Block> elseBlock);
+
+    /// @brief Destroys every condition, every block, and the `else` block, and everything below
+    ///        them, with bounded native stack for any number of clauses and any nesting depth.
+    /// @throws Nothing; allocates nothing.
+    ~IfStmt() override;
+    IfStmt(const IfStmt&) = delete;
+    IfStmt& operator=(const IfStmt&) = delete;
+    IfStmt(IfStmt&&) = delete;
+    IfStmt& operator=(IfStmt&&) = delete;
+
+    [[nodiscard]] NodeKind kind() const noexcept override;
+
+    /// @brief Runs the suite of the first clause whose condition is `true`, or else the `else`
+    ///        suite if there is one.
+    ///
+    /// - The conditions are evaluated in source order, each in @p environment and completely,
+    ///   and each value is checked before anything else runs. No condition after the first
+    ///   `true` one is evaluated.
+    /// - The selected suite runs in a new Environment whose enclosing scope is @p environment.
+    ///   The new Environment is held for the whole suite and released when the suite ends,
+    ///   whether it completes normally, returns, or throws.
+    /// - If no condition is `true` and there is no `else`, nothing runs.
+    /// - The number of `elseif` clauses does not affect the native stack used.
+    /// @param context The execution context; borrowed.
+    /// @param environment The scope that encloses the statement; must be non-null.
+    /// @return A Normal completion whose value is the context's NullObject, or the Return
+    ///         completion of a `return` executed inside the selected suite, unchanged, so that
+    ///         the `return` ends the enclosing function.
+    /// @throws RuntimeError of kind EvaluationDepthExceeded at the `if` keyword; RuntimeError of
+    ///         kind ConditionType, with the message `condition must be Boolean`, at the location
+    ///         of a condition whose value is not a `Boolean`; any error raised by a condition or
+    ///         by a statement of the selected suite; InternalError if @p environment is null;
+    ///         std::bad_alloc.
+    [[nodiscard]] Completion evaluate(ExecutionContext& context,
+                                      const std::shared_ptr<Environment>& environment)
+        const override;
+
+    /// @brief Moves every condition, every block, and the `else` block onto @p worklistHead for
+    ///        iterative destruction.
+    /// @throws Nothing; allocates nothing.
+    void detachChildren(std::unique_ptr<ASTNode>& worklistHead) noexcept override;
+
+    /// @brief The `if` clause followed by each `elseif` clause, in source order; empty after
+    ///        detachChildren.
+    /// @throws Nothing.
+    [[nodiscard]] const std::vector<IfClause>& clauses() const noexcept;
+
+    /// @brief The `else` suite's block (borrowed, nullable); null if there is no `else` or after
+    ///        detachChildren.
+    /// @throws Nothing.
+    [[nodiscard]] const Block* elseBlock() const noexcept;
+
+private:
+    std::vector<IfClause> clauses_;
+    std::unique_ptr<Block> elseBlock_;
+};
+
+/// @brief `while` with its condition and suite. A statement only, never a module item.
+///
+/// The suite is a block scope that is created anew for each iteration: names declared in it
+/// are visible only inside it and in suites nested inside it, and they are released when the
+/// iteration ends. The condition is evaluated in the scope that encloses the statement.
+class WhileStmt final : public ASTNode {
+public:
+    /// @param location Location of the `while` keyword.
+    /// @param condition The condition expression; ownership is taken. Its location is the
+    ///        condition's first byte.
+    /// @param block The suite's block; ownership is taken.
+    /// @pre @p condition and @p block are non-null.
+    /// @throws InternalError if a precondition is violated.
+    WhileStmt(SourceLocation location, std::unique_ptr<ASTNode> condition,
+              std::unique_ptr<Block> block);
+
+    /// @brief Destroys the condition and the block, and everything below them, with bounded
+    ///        native stack, however deeply statements are nested through suites.
+    /// @throws Nothing; allocates nothing.
+    ~WhileStmt() override;
+    WhileStmt(const WhileStmt&) = delete;
+    WhileStmt& operator=(const WhileStmt&) = delete;
+    WhileStmt(WhileStmt&&) = delete;
+    WhileStmt& operator=(WhileStmt&&) = delete;
+
+    [[nodiscard]] NodeKind kind() const noexcept override;
+
+    /// @brief Runs the suite for as long as the condition is `true`.
+    ///
+    /// - Before every iteration, the condition is evaluated in @p environment, completely, and
+    ///   its value is checked before anything else runs. When it is `false`, the loop ends; the
+    ///   condition is therefore evaluated once more than the suite runs.
+    /// - Each iteration runs the suite in a new Environment whose enclosing scope is
+    ///   @p environment. That Environment is held for the whole iteration and released when the
+    ///   iteration ends, whether it completes normally, returns, or throws, before the next
+    ///   condition is evaluated.
+    /// - Neither native stack nor evaluation depth grows with the number of iterations, and
+    ///   the number of iterations is not limited.
+    /// @param context The execution context; borrowed.
+    /// @param environment The scope that encloses the statement; must be non-null.
+    /// @return A Normal completion whose value is the context's NullObject when the condition
+    ///         becomes `false`, or the Return completion of a `return` executed inside the suite,
+    ///         unchanged, so that the `return` ends the loop and the enclosing function.
+    /// @throws RuntimeError of kind EvaluationDepthExceeded at the `while` keyword; RuntimeError
+    ///         of kind ConditionType, with the message `condition must be Boolean`, at the
+    ///         condition's location if its value is not a `Boolean`; any error raised by the
+    ///         condition or by a statement of the suite; InternalError if @p environment is
+    ///         null; std::bad_alloc.
+    [[nodiscard]] Completion evaluate(ExecutionContext& context,
+                                      const std::shared_ptr<Environment>& environment)
+        const override;
+
+    /// @brief Moves the condition and the block onto @p worklistHead for iterative destruction.
+    /// @throws Nothing; allocates nothing.
+    void detachChildren(std::unique_ptr<ASTNode>& worklistHead) noexcept override;
+
+    /// @brief The condition expression.
+    /// @pre detachChildren has not been called.
+    /// @throws Nothing.
+    [[nodiscard]] const ASTNode& condition() const noexcept;
+
+    /// @brief The suite's block.
+    /// @pre detachChildren has not been called.
+    /// @throws Nothing.
+    [[nodiscard]] const Block& block() const noexcept;
+
+private:
+    std::unique_ptr<ASTNode> condition_;
+    std::unique_ptr<Block> block_;
+};
+
+/// @brief The conditional expression `if condition then thenBranch else elseBranch`.
+///
+/// Its value is the value of exactly one branch: the `then` branch when the condition is
+/// `true`, and the `else` branch when it is `false`. The branch that is not selected is never
+/// evaluated.
+class ConditionalExpr final : public ASTNode {
+public:
+    /// @param location Location of the `if` keyword; also the location of the expression.
+    /// @param condition The condition expression; ownership is taken.
+    /// @param thenBranch The value used when the condition is `true`; ownership is taken.
+    /// @param elseBranch The value used when the condition is `false`; ownership is taken.
+    /// @pre @p condition, @p thenBranch, and @p elseBranch are non-null.
+    /// @throws InternalError if a precondition is violated.
+    ConditionalExpr(SourceLocation location, std::unique_ptr<ASTNode> condition,
+                    std::unique_ptr<ASTNode> thenBranch, std::unique_ptr<ASTNode> elseBranch);
+
+    /// @brief Destroys the condition and both branches, and everything below them, with bounded
+    ///        native stack, however deeply conditional expressions are nested through any part.
+    /// @throws Nothing; allocates nothing.
+    ~ConditionalExpr() override;
+    ConditionalExpr(const ConditionalExpr&) = delete;
+    ConditionalExpr& operator=(const ConditionalExpr&) = delete;
+    ConditionalExpr(ConditionalExpr&&) = delete;
+    ConditionalExpr& operator=(ConditionalExpr&&) = delete;
+
+    [[nodiscard]] NodeKind kind() const noexcept override;
+
+    /// @brief Evaluates the condition, then only the branch it selects.
+    ///
+    /// The condition is evaluated in @p environment, completely, and its value is checked before
+    /// either branch is evaluated. Then exactly one branch is evaluated in @p environment; the
+    /// other branch is never evaluated. No check of the selected value is made here: the
+    /// context that uses the expression's value checks it.
+    /// @param context The execution context; borrowed.
+    /// @param environment The scope in which the expression is evaluated; must be non-null.
+    /// @return A Normal completion whose value is the selected branch's value: the same object,
+    ///         not a copy.
+    /// @throws RuntimeError of kind EvaluationDepthExceeded at the `if` keyword; RuntimeError of
+    ///         kind ConditionType, with the message `condition must be Boolean`, at the
+    ///         condition's location if its value is not a `Boolean`; any error raised by the
+    ///         condition or by the selected branch; InternalError if @p environment is null;
+    ///         std::bad_alloc.
+    [[nodiscard]] Completion evaluate(ExecutionContext& context,
+                                      const std::shared_ptr<Environment>& environment)
+        const override;
+
+    /// @brief Moves the condition and both branches onto @p worklistHead for iterative
+    ///        destruction.
+    /// @throws Nothing; allocates nothing.
+    void detachChildren(std::unique_ptr<ASTNode>& worklistHead) noexcept override;
+
+    /// @brief The condition expression.
+    /// @pre detachChildren has not been called.
+    /// @throws Nothing.
+    [[nodiscard]] const ASTNode& condition() const noexcept;
+
+    /// @brief The value used when the condition is `true`.
+    /// @pre detachChildren has not been called.
+    /// @throws Nothing.
+    [[nodiscard]] const ASTNode& thenBranch() const noexcept;
+
+    /// @brief The value used when the condition is `false`.
+    /// @pre detachChildren has not been called.
+    /// @throws Nothing.
+    [[nodiscard]] const ASTNode& elseBranch() const noexcept;
+
+private:
+    std::unique_ptr<ASTNode> condition_;
+    std::unique_ptr<ASTNode> thenBranch_;
+    std::unique_ptr<ASTNode> elseBranch_;
+};
+
+/// @brief The cast `(T) operand`, a prefix operator that converts its operand's value to the cast
+///        type `T`.
+///
+/// The cast types are `Integer`, `Float`, `String`, `Boolean`, `Symbol`, `Function`, and
+/// `NullObject`. A cast to the class the value already has gives that same object. Three pairs
+/// convert: `Integer` to `String` (decimal text), `Float` to `String` (the shortest positional
+/// text that reads back to the same `double`), and `Integer` to `Float` (the nearest `double`,
+/// ties to even). Every other pair is a runtime error. The static type of a cast is `T`, except
+/// for the `NullObject` cast (TypeName::Null): it accepts any checked operand, its static type is
+/// `null`, and its result is the context's single `null` instance; it never raises `CastType`
+/// (plan 0005 section 4.10).
+class CastExpr final : public ASTNode {
+public:
+    /// @param location Location of the cast's `(`; also the location of the expression.
+    /// @param targetType The cast type `T`.
+    /// @param operand The expression whose value is converted; ownership is taken.
+    /// @pre @p operand is non-null, and @p targetType is one of TypeName::Integer,
+    ///      TypeName::Float, TypeName::String, TypeName::Boolean, TypeName::Symbol, and
+    ///      TypeName::Function, or TypeName::Null for the `NullObject` cast (plan 0005
+    ///      section 4.10).
+    /// @throws InternalError if a precondition is violated.
+    CastExpr(SourceLocation location, TypeName targetType, std::unique_ptr<ASTNode> operand);
+
+    /// @brief Destroys the operand and everything below it with bounded native stack, however
+    ///        deeply casts and other expressions are nested through it.
+    /// @throws Nothing; allocates nothing.
+    ~CastExpr() override;
+    CastExpr(const CastExpr&) = delete;
+    CastExpr& operator=(const CastExpr&) = delete;
+    CastExpr(CastExpr&&) = delete;
+    CastExpr& operator=(CastExpr&&) = delete;
+
+    [[nodiscard]] NodeKind kind() const noexcept override;
+
+    /// @brief Evaluates the operand exactly once, then converts its value to the cast type.
+    ///
+    /// The operand is evaluated completely in @p environment before any conversion. A
+    /// conversion runs no script code.
+    /// @param context The execution context; borrowed.
+    /// @param environment The scope in which the operand is evaluated; must be non-null.
+    /// @return A Normal completion whose value is the operand's value itself (the same object)
+    ///         when the value's class is already the cast type, or a new object of the cast type
+    ///         for the `Integer` to `String`, `Float` to `String`, and `Integer` to `Float` pairs.
+    ///         For the `NullObject` cast (TypeName::Null), the context's single `null` instance
+    ///         for every operand value (plan 0005 section 4.10).
+    /// @throws RuntimeError of kind EvaluationDepthExceeded at the `(`; RuntimeError of kind
+    ///         CastType, with the message `value cannot be cast to <T>` (`<T>` is the cast type's
+    ///         spelling), at the operand's location for every other pair (never for the
+    ///         `NullObject` cast); any error raised by the
+    ///         operand; InternalError if @p environment is null; std::bad_alloc.
+    [[nodiscard]] Completion evaluate(ExecutionContext& context,
+                                      const std::shared_ptr<Environment>& environment)
+        const override;
+
+    /// @brief Moves the operand onto @p worklistHead for iterative destruction.
+    /// @throws Nothing; allocates nothing.
+    void detachChildren(std::unique_ptr<ASTNode>& worklistHead) noexcept override;
+
+    /// @brief The cast type `T`.
+    /// @throws Nothing.
+    [[nodiscard]] TypeName targetType() const noexcept;
+
+    /// @brief The expression whose value is converted.
+    /// @pre detachChildren has not been called.
+    /// @throws Nothing.
+    [[nodiscard]] const ASTNode& operand() const noexcept;
+
+private:
+    TypeName targetType_;
+    std::unique_ptr<ASTNode> operand_;
 };
 
 /// @brief One `moduleItem` (§4.4): a FunctionDecl, ConstDecl, or SymbolDecl.

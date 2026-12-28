@@ -1,0 +1,18 @@
+function pick(n: Integer): Integer:
+    if n == 0:
+        return 1
+    elseif n == 1:
+        return 2
+    else:
+        return 3
+    echo("after")
+    return 0
+function main(): Integer:
+    if pick(0) == 1:
+        if pick(1) == 2:
+            if pick(2) == 3:
+                return 7
+            echo("x")
+        echo("y")
+    echo("z")
+    return 0

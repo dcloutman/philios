@@ -1,0 +1,5 @@
+function id(x: Integer): Integer:
+    return x
+function main():
+    let c: Boolean = false
+    return id(if c then 1 else "a")

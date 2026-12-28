@@ -62,6 +62,13 @@ enum class RuntimeErrorKind {
     /// A zero divisor: `/` or `%` with a divisor of `0` or `0.0`. Raised at the operator token
     /// with the message `division by zero`.
     DivisionByZero,
+    /// The value of an `if`, `elseif`, `while`, or ternary condition is not a `Boolean`. Raised at
+    /// the condition's first byte with the message `condition must be Boolean`.
+    ConditionType,
+    /// A cast's operand value cannot be converted to the cast type: the cast is neither a
+    /// same-type cast nor a supported conversion. Raised at the cast operand's first byte with
+    /// the message `value cannot be cast to <T>`, where `<T>` is the cast type's spelling.
+    CastType,
 };
 
 /// @brief Returns the lowercase class name used in diagnostics: `lexical`, `syntax`,

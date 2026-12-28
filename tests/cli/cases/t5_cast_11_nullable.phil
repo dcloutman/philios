@@ -1,0 +1,3 @@
+function main():
+    let n: ?Integer = (NullObject) 1
+    echo(typeof(n))

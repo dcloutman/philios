@@ -10,6 +10,8 @@
 #include "runtime/evaluator/execution_context.hpp"
 #include "runtime/evaluator/type_check.hpp"
 #include "runtime/numeric/arithmetic.hpp"
+#include "runtime/numeric/comparison.hpp"
+#include "runtime/numeric/conversion.hpp"
 #include "runtime/numeric/rounding.hpp"
 #include "runtime/object_model/boolean.hpp"
 #include "runtime/object_model/float_object.hpp"
@@ -18,6 +20,7 @@
 #include "runtime/object_model/string_object.hpp"
 #include "runtime/object_model/symbol.hpp"
 
+#include <compare>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -47,6 +50,32 @@ namespace {
 [[noreturn]] void throwCallDepthExceeded(const CallExpr& callExpr) {
     throw RuntimeError(RuntimeErrorKind::CallDepthExceeded, callExpr.callee().location(),
                        "call depth exceeded");
+}
+
+[[nodiscard]] std::string_view castTypeName(TypeName type) {
+    switch (type) {
+    case TypeName::Integer:
+        return "Integer";
+    case TypeName::Float:
+        return "Float";
+    case TypeName::String:
+        return "String";
+    case TypeName::Boolean:
+        return "Boolean";
+    case TypeName::Symbol:
+        return "Symbol";
+    case TypeName::Function:
+        return "Function";
+    case TypeName::Object:
+    case TypeName::Null:
+        throwInternal("CastExpr::evaluate: invalid cast type");
+    }
+    throwInternal("CastExpr::evaluate: invalid cast type");
+}
+
+[[noreturn]] void throwCastTypeError(const ASTNode& operand, TypeName targetType) {
+    throw RuntimeError(RuntimeErrorKind::CastType, operand.location(),
+                       "value cannot be cast to " + std::string(castTypeName(targetType)));
 }
 
 /// Evaluates the callee identifier of a call to its value.
@@ -104,7 +133,63 @@ void requireArithmeticOperand(BinaryOperator op, const Object& operand,
         break;
     case BinaryOperator::Equal:
     case BinaryOperator::NotEqual:
+    case BinaryOperator::Less:
+    case BinaryOperator::LessEqual:
+    case BinaryOperator::Greater:
+    case BinaryOperator::GreaterEqual:
+    case BinaryOperator::Concatenate:
         throwInternal("BinaryExpr::evaluate: invalid arithmetic operator");
+    }
+
+    throw RuntimeError(RuntimeErrorKind::OperandType, operandLocation,
+                       "operand type does not match operator");
+}
+
+/// Checks that @p operand has the class the concatenation operator accepts: `String`.
+///
+/// @param operand The evaluated operand; borrowed for the duration of the call.
+/// @param operandLocation The operand's first byte, where a violation is reported.
+/// @throws RuntimeError of kind OperandType at @p operandLocation with the message
+///         `operand type does not match operator` if the class is not accepted; std::bad_alloc.
+void requireConcatenationOperand(const Object& operand, SourceLocation operandLocation) {
+    if (operand.objectType() == ObjectType::String) {
+        return;
+    }
+    throw RuntimeError(RuntimeErrorKind::OperandType, operandLocation,
+                       "operand type does not match operator");
+}
+
+/// Checks that @p operand has a class the comparison operator @p op accepts: `Integer` or
+/// `Float` for `Less`, `LessEqual`, `Greater`, and `GreaterEqual`.
+///
+/// @param op A comparison operator.
+/// @param operand The evaluated operand; borrowed for the duration of the call.
+/// @param operandLocation The operand's first byte, where a violation is reported.
+/// @throws RuntimeError of kind OperandType at @p operandLocation with the message
+///         `operand type does not match operator` if the class is not accepted; InternalError
+///         if @p op is not a comparison operator; std::bad_alloc.
+void requireComparisonOperand(BinaryOperator op, const Object& operand,
+                              SourceLocation operandLocation) {
+    switch (op) {
+    case BinaryOperator::Less:
+    case BinaryOperator::LessEqual:
+    case BinaryOperator::Greater:
+    case BinaryOperator::GreaterEqual:
+        if (operand.objectType() == ObjectType::Integer ||
+            operand.objectType() == ObjectType::Float) {
+            return;
+        }
+        break;
+    case BinaryOperator::Add:
+    case BinaryOperator::Subtract:
+    case BinaryOperator::Multiply:
+    case BinaryOperator::Divide:
+    case BinaryOperator::Remainder:
+    case BinaryOperator::Power:
+    case BinaryOperator::Equal:
+    case BinaryOperator::NotEqual:
+    case BinaryOperator::Concatenate:
+        throwInternal("BinaryExpr::evaluate: invalid comparison operator");
     }
 
     throw RuntimeError(RuntimeErrorKind::OperandType, operandLocation,
@@ -175,7 +260,7 @@ void requireArithmeticOperand(BinaryOperator op, const Object& operand,
                                                         SourceLocation operatorLocation,
                                                         const Object& lhs,
                                                         const Object& rhs) {
-    auto throwArithmeticError = [operatorLocation](ArithmeticError error) {
+    auto throwArithmeticError = [operatorLocation] [[noreturn]] (ArithmeticError error) {
         switch (error) {
         case ArithmeticError::DivisionByZero:
             throw RuntimeError(RuntimeErrorKind::DivisionByZero, operatorLocation,
@@ -225,6 +310,11 @@ void requireArithmeticOperand(BinaryOperator op, const Object& operand,
             break;
         case BinaryOperator::Equal:
         case BinaryOperator::NotEqual:
+        case BinaryOperator::Less:
+        case BinaryOperator::LessEqual:
+        case BinaryOperator::Greater:
+        case BinaryOperator::GreaterEqual:
+        case BinaryOperator::Concatenate:
             throwInternal("BinaryExpr::evaluate: invalid arithmetic operator");
         }
     }
@@ -269,6 +359,11 @@ void requireArithmeticOperand(BinaryOperator op, const Object& operand,
         throwInternal("BinaryExpr::evaluate: unsupported float remainder");
     case BinaryOperator::Equal:
     case BinaryOperator::NotEqual:
+    case BinaryOperator::Less:
+    case BinaryOperator::LessEqual:
+    case BinaryOperator::Greater:
+    case BinaryOperator::GreaterEqual:
+    case BinaryOperator::Concatenate:
         throwInternal("BinaryExpr::evaluate: invalid arithmetic operator");
     }
 
@@ -281,6 +376,68 @@ void requireArithmeticOperand(BinaryOperator op, const Object& operand,
     }
     throwArithmeticError(*error);
     throwInternal("BinaryExpr::evaluate: unreachable arithmetic path");
+}
+
+[[nodiscard]] bool computeComparison(BinaryOperator op, const Object& lhs, const Object& rhs) {
+    std::strong_ordering ordering = std::strong_ordering::equal;
+    if (lhs.objectType() == ObjectType::Integer && rhs.objectType() == ObjectType::Integer) {
+        const auto lhsValue = static_cast<const Integer&>(lhs).value();
+        const auto rhsValue = static_cast<const Integer&>(rhs).value();
+        if (lhsValue < rhsValue) {
+            ordering = std::strong_ordering::less;
+        } else if (lhsValue > rhsValue) {
+            ordering = std::strong_ordering::greater;
+        } else {
+            ordering = std::strong_ordering::equal;
+        }
+    } else if (lhs.objectType() == ObjectType::Float && rhs.objectType() == ObjectType::Float) {
+        const auto lhsValue = static_cast<const Float&>(lhs).value();
+        const auto rhsValue = static_cast<const Float&>(rhs).value();
+        if (lhsValue < rhsValue) {
+            ordering = std::strong_ordering::less;
+        } else if (lhsValue > rhsValue) {
+            ordering = std::strong_ordering::greater;
+        } else {
+            ordering = std::strong_ordering::equal;
+        }
+    } else if (lhs.objectType() == ObjectType::Integer && rhs.objectType() == ObjectType::Float) {
+        ordering = compareIntegerToFloat(static_cast<const Integer&>(lhs).value(),
+                                         static_cast<const Float&>(rhs).value());
+    } else if (lhs.objectType() == ObjectType::Float && rhs.objectType() == ObjectType::Integer) {
+        const std::strong_ordering rightVsLeft = compareIntegerToFloat(
+            static_cast<const Integer&>(rhs).value(), static_cast<const Float&>(lhs).value());
+        if (std::is_lt(rightVsLeft)) {
+            ordering = std::strong_ordering::greater;
+        } else if (std::is_gt(rightVsLeft)) {
+            ordering = std::strong_ordering::less;
+        } else {
+            ordering = std::strong_ordering::equal;
+        }
+    } else {
+        throwInternal("BinaryExpr::evaluate: unsupported comparison operand");
+    }
+
+    switch (op) {
+    case BinaryOperator::Less:
+        return std::is_lt(ordering);
+    case BinaryOperator::LessEqual:
+        return std::is_lteq(ordering);
+    case BinaryOperator::Greater:
+        return std::is_gt(ordering);
+    case BinaryOperator::GreaterEqual:
+        return std::is_gteq(ordering);
+    case BinaryOperator::Add:
+    case BinaryOperator::Subtract:
+    case BinaryOperator::Multiply:
+    case BinaryOperator::Divide:
+    case BinaryOperator::Remainder:
+    case BinaryOperator::Power:
+    case BinaryOperator::Equal:
+    case BinaryOperator::NotEqual:
+    case BinaryOperator::Concatenate:
+        throwInternal("BinaryExpr::evaluate: invalid comparison operator");
+    }
+    throwInternal("BinaryExpr::evaluate: invalid comparison operator");
 }
 
 /// Computes the unary minus of an evaluated operand.
@@ -711,6 +868,244 @@ Completion Block::evaluate(ExecutionContext& context,
     return Completion{CompletionKind::Normal, context.nullObject()};
 }
 
+Completion BoundStmt::evaluate(ExecutionContext& context,
+                               const std::shared_ptr<Environment>& environment) const {
+    const EvaluationDepthGuard depthGuard(context, location());
+    if (environment == nullptr) {
+        throwInternal("BoundStmt::evaluate: null environment");
+    }
+    // Owning copy (§6.4): evaluating the suite may run code that resets the handle
+    // `environment` aliases.
+    const std::shared_ptr<Environment> ownedEnvironment = environment;
+    const std::shared_ptr<Environment> suiteEnvironment =
+        std::make_shared<Environment>(ownedEnvironment);
+    const Completion completion = block().evaluate(context, suiteEnvironment);
+    if (completion.value == nullptr) {
+        throwInternal("BoundStmt::evaluate: null completion value");
+    }
+    if (completion.kind != CompletionKind::Normal && completion.kind != CompletionKind::Return) {
+        throwInternal("BoundStmt::evaluate: invalid completion kind");
+    }
+    return completion;
+}
+
+Completion IfStmt::evaluate(ExecutionContext& context,
+                            const std::shared_ptr<Environment>& environment) const {
+    const EvaluationDepthGuard depthGuard(context, location());
+    if (environment == nullptr) {
+        throwInternal("IfStmt::evaluate: null environment");
+    }
+    // Owning copy (§6.4): condition and suite evaluation may run code that resets the handle
+    // `environment` aliases.
+    const std::shared_ptr<Environment> ownedEnvironment = environment;
+
+    for (const IfClause& clause : clauses()) {
+        if (clause.condition == nullptr || clause.block == nullptr) {
+            throwInternal("IfStmt::evaluate: null clause member");
+        }
+        const Completion conditionCompletion =
+            clause.condition->evaluate(context, ownedEnvironment);
+        if (conditionCompletion.kind != CompletionKind::Normal) {
+            throwInternal("IfStmt::evaluate: condition completion must be Normal");
+        }
+        if (conditionCompletion.value == nullptr) {
+            throwInternal("IfStmt::evaluate: null condition value");
+        }
+        if (conditionCompletion.value->objectType() != ObjectType::Boolean) {
+            throw RuntimeError(RuntimeErrorKind::ConditionType, clause.condition->location(),
+                               "condition must be Boolean");
+        }
+        if (!static_cast<const Boolean&>(*conditionCompletion.value).value()) {
+            continue;
+        }
+        const std::shared_ptr<Environment> suiteEnvironment =
+            std::make_shared<Environment>(ownedEnvironment);
+        const Completion completion = clause.block->evaluate(context, suiteEnvironment);
+        if (completion.value == nullptr) {
+            throwInternal("IfStmt::evaluate: null completion value");
+        }
+        if (completion.kind != CompletionKind::Normal &&
+            completion.kind != CompletionKind::Return) {
+            throwInternal("IfStmt::evaluate: invalid completion kind");
+        }
+        return completion;
+    }
+
+    if (elseBlock() != nullptr) {
+        const std::shared_ptr<Environment> suiteEnvironment =
+            std::make_shared<Environment>(ownedEnvironment);
+        const Completion completion = elseBlock()->evaluate(context, suiteEnvironment);
+        if (completion.value == nullptr) {
+            throwInternal("IfStmt::evaluate: null else completion value");
+        }
+        if (completion.kind != CompletionKind::Normal &&
+            completion.kind != CompletionKind::Return) {
+            throwInternal("IfStmt::evaluate: invalid else completion kind");
+        }
+        return completion;
+    }
+
+    return Completion{CompletionKind::Normal, context.nullObject()};
+}
+
+Completion WhileStmt::evaluate(ExecutionContext& context,
+                               const std::shared_ptr<Environment>& environment) const {
+    const EvaluationDepthGuard depthGuard(context, location());
+    if (environment == nullptr) {
+        throwInternal("WhileStmt::evaluate: null environment");
+    }
+    // Owning copy (§6.4): condition and suite evaluation may run code that resets the handle
+    // `environment` aliases.
+    const std::shared_ptr<Environment> ownedEnvironment = environment;
+
+    while (true) {
+        const Completion conditionCompletion = condition().evaluate(context, ownedEnvironment);
+        if (conditionCompletion.kind != CompletionKind::Normal) {
+            throwInternal("WhileStmt::evaluate: condition completion must be Normal");
+        }
+        if (conditionCompletion.value == nullptr) {
+            throwInternal("WhileStmt::evaluate: null condition value");
+        }
+        if (conditionCompletion.value->objectType() != ObjectType::Boolean) {
+            throw RuntimeError(RuntimeErrorKind::ConditionType, condition().location(),
+                               "condition must be Boolean");
+        }
+        if (!static_cast<const Boolean&>(*conditionCompletion.value).value()) {
+            break;
+        }
+
+        const std::shared_ptr<Environment> suiteEnvironment =
+            std::make_shared<Environment>(ownedEnvironment);
+        const Completion completion = block().evaluate(context, suiteEnvironment);
+        if (completion.value == nullptr) {
+            throwInternal("WhileStmt::evaluate: null completion value");
+        }
+        if (completion.kind == CompletionKind::Return) {
+            return completion;
+        }
+        if (completion.kind != CompletionKind::Normal) {
+            throwInternal("WhileStmt::evaluate: invalid completion kind");
+        }
+    }
+
+    return Completion{CompletionKind::Normal, context.nullObject()};
+}
+
+Completion ConditionalExpr::evaluate(ExecutionContext& context,
+                                     const std::shared_ptr<Environment>& environment) const {
+    const EvaluationDepthGuard depthGuard(context, location());
+    if (environment == nullptr) {
+        throwInternal("ConditionalExpr::evaluate: null environment");
+    }
+    // Owning copy (§6.4): condition and branch evaluation may run code that resets the handle
+    // `environment` aliases.
+    const std::shared_ptr<Environment> ownedEnvironment = environment;
+
+    const Completion conditionCompletion = condition().evaluate(context, ownedEnvironment);
+    if (conditionCompletion.kind != CompletionKind::Normal) {
+        throwInternal("ConditionalExpr::evaluate: condition completion must be Normal");
+    }
+    if (conditionCompletion.value == nullptr) {
+        throwInternal("ConditionalExpr::evaluate: null condition value");
+    }
+    if (conditionCompletion.value->objectType() != ObjectType::Boolean) {
+        throw RuntimeError(RuntimeErrorKind::ConditionType, condition().location(),
+                           "condition must be Boolean");
+    }
+
+    const bool conditionValue = static_cast<const Boolean&>(*conditionCompletion.value).value();
+    const Completion branchCompletion =
+        conditionValue ? thenBranch().evaluate(context, ownedEnvironment)
+                       : elseBranch().evaluate(context, ownedEnvironment);
+    if (branchCompletion.kind != CompletionKind::Normal) {
+        throwInternal("ConditionalExpr::evaluate: branch completion must be Normal");
+    }
+    if (branchCompletion.value == nullptr) {
+        throwInternal("ConditionalExpr::evaluate: null branch value");
+    }
+    return branchCompletion;
+}
+
+Completion CastExpr::evaluate(ExecutionContext& context,
+                              const std::shared_ptr<Environment>& environment) const {
+    const EvaluationDepthGuard depthGuard(context, location());
+    if (environment == nullptr) {
+        throwInternal("CastExpr::evaluate: null environment");
+    }
+    // Owning copy (§6.4): operand evaluation may run code that resets the handle `environment`
+    // aliases.
+    const std::shared_ptr<Environment> ownedEnvironment = environment;
+
+    const Completion operandCompletion = operand().evaluate(context, ownedEnvironment);
+    if (operandCompletion.kind != CompletionKind::Normal) {
+        throwInternal("CastExpr::evaluate: operand completion must be Normal");
+    }
+    if (operandCompletion.value == nullptr) {
+        throwInternal("CastExpr::evaluate: null operand value");
+    }
+    const std::shared_ptr<Object> operandValue = operandCompletion.value;
+
+    switch (targetType()) {
+    case TypeName::Integer:
+        if (operandValue->objectType() == ObjectType::Integer) {
+            return Completion{CompletionKind::Normal, operandValue};
+        }
+        throwCastTypeError(operand(), targetType());
+    case TypeName::Float:
+        if (operandValue->objectType() == ObjectType::Float) {
+            return Completion{CompletionKind::Normal, operandValue};
+        }
+        if (operandValue->objectType() == ObjectType::Integer) {
+            return Completion{
+                CompletionKind::Normal,
+                Float::create(integerToNearestDouble(
+                    static_cast<const Integer&>(*operandValue).value())),
+            };
+        }
+        throwCastTypeError(operand(), targetType());
+    case TypeName::String:
+        if (operandValue->objectType() == ObjectType::String) {
+            return Completion{CompletionKind::Normal, operandValue};
+        }
+        if (operandValue->objectType() == ObjectType::Integer) {
+            return Completion{CompletionKind::Normal,
+                              std::make_shared<String>(integerToDecimalText(
+                                  static_cast<const Integer&>(*operandValue).value()))};
+        }
+        if (operandValue->objectType() == ObjectType::Float) {
+            return Completion{
+                CompletionKind::Normal,
+                std::make_shared<String>(floatToDecimalText(
+                    static_cast<const Float&>(*operandValue).value())),
+            };
+        }
+        throwCastTypeError(operand(), targetType());
+    case TypeName::Boolean:
+        if (operandValue->objectType() == ObjectType::Boolean) {
+            return Completion{CompletionKind::Normal, operandValue};
+        }
+        throwCastTypeError(operand(), targetType());
+    case TypeName::Symbol:
+        if (operandValue->objectType() == ObjectType::Symbol) {
+            return Completion{CompletionKind::Normal, operandValue};
+        }
+        throwCastTypeError(operand(), targetType());
+    case TypeName::Function:
+        if (operandValue->objectType() == ObjectType::Function) {
+            return Completion{CompletionKind::Normal, operandValue};
+        }
+        throwCastTypeError(operand(), targetType());
+    case TypeName::Null:
+        // Plan 0005 section 4.10, `NullObject` cast: the operand was evaluated once above; the
+        // result is the context's single `null` instance, and CastType is never raised.
+        return Completion{CompletionKind::Normal, context.nullObject()};
+    case TypeName::Object:
+        throwInternal("CastExpr::evaluate: invalid cast type");
+    }
+
+    throwInternal("CastExpr::evaluate: invalid cast type");
+}
+
 Completion Param::evaluate(ExecutionContext& context,
                            const std::shared_ptr<Environment>& environment) const {
     const EvaluationDepthGuard depthGuard(context, location());
@@ -798,6 +1193,15 @@ Completion BinaryExpr::evaluate(ExecutionContext& context,
     case BinaryOperator::Power:
         requireArithmeticOperand(op(), *leftCompletion.value, left().location());
         break;
+    case BinaryOperator::Less:
+    case BinaryOperator::LessEqual:
+    case BinaryOperator::Greater:
+    case BinaryOperator::GreaterEqual:
+        requireComparisonOperand(op(), *leftCompletion.value, left().location());
+        break;
+    case BinaryOperator::Concatenate:
+        requireConcatenationOperand(*leftCompletion.value, left().location());
+        break;
     case BinaryOperator::Equal:
     case BinaryOperator::NotEqual:
         break;
@@ -830,6 +1234,28 @@ Completion BinaryExpr::evaluate(ExecutionContext& context,
         return Completion{CompletionKind::Normal,
                           computeArithmetic(op(), operatorLocation(), *leftCompletion.value,
                                             *rightCompletion.value)};
+    case BinaryOperator::Less:
+    case BinaryOperator::LessEqual:
+    case BinaryOperator::Greater:
+    case BinaryOperator::GreaterEqual:
+        requireComparisonOperand(op(), *rightCompletion.value, right().location());
+        return Completion{CompletionKind::Normal,
+                          std::make_shared<Boolean>(computeComparison(
+                              op(), *leftCompletion.value, *rightCompletion.value))};
+    case BinaryOperator::Concatenate: {
+        requireConcatenationOperand(*rightCompletion.value, right().location());
+        const auto& leftString = static_cast<const String&>(*leftCompletion.value);
+        const auto& rightString = static_cast<const String&>(*rightCompletion.value);
+        const std::string_view leftBytes = leftString.bytes();
+        const std::string_view rightBytes = rightString.bytes();
+        const std::size_t totalLength =
+            concatenatedLength(leftBytes.size(), rightBytes.size());
+        std::string bytes;
+        bytes.reserve(totalLength);
+        bytes.append(leftBytes);
+        bytes.append(rightBytes);
+        return Completion{CompletionKind::Normal, std::make_shared<String>(std::move(bytes))};
+    }
     }
     throwInternal("BinaryExpr::evaluate: unknown operator");
 }

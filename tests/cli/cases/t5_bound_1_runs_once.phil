@@ -1,0 +1,6 @@
+function main(): Integer:
+    let n: Integer = 0
+    bound:
+        echo("once")
+        n = n + 1
+    return n

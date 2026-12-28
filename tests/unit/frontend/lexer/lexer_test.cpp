@@ -17,6 +17,15 @@
 // `ceil` are reserved; `ciel` is an identifier).
 // Plan 0004 task 18 (sections 4.10, 5.2; CH5): the lexer part of T4-IDIV-4 (`intdiv` is
 // reserved with its own token kind).
+// Plan 0005 task 1 (sections 4.2, 5.1, 5.2; CH2): the lexer part of T5-LEX-1 (`then`, `while`,
+// and `bound` are reserved with their own token kinds) and the AC-2 update of T-LEX-10.
+// Plan 0005 task 13 (sections 4.2, 6.1; OQ-13, OQ-17): the comparison parts of T5-LEX-2 and
+// T5-LEX-3 (the `<`, `<=`, `>`, and `>=` tokens, `< =`, the negative-literal positions after
+// those tokens and after `if`, `elseif`, `while`, `then`, and `else`, and `<` and `>` as the last
+// input byte on exact-size storage).
+// Plan 0005 task 14 (sections 4.2, 4.18, 5.1): the `.` parts of T5-LEX-2 and T5-LEX-3 (the Dot
+// token, the Float rules checked first, the negative-literal position after `.`, and `.` as the
+// last input byte on exact-size storage) and the AC-2 update of T4-FLT-LEX-6.
 
 #include "frontend/lexer/lexer.hpp"
 #include "common/errors.hpp"
@@ -314,8 +323,11 @@ TEST_CASE("T-LEX-10 every reserved word lexes as its keyword, never as an identi
         {"with", TokenKind::KeywordWith},
         {"export", TokenKind::KeywordExport},
         {"import", TokenKind::KeywordImport},
+        {"then", TokenKind::KeywordThen},
+        {"while", TokenKind::KeywordWhile},
+        {"bound", TokenKind::KeywordBound},
     });
-    static_assert(reserved.size() == 23);
+    static_assert(reserved.size() == 26);
     for (const auto& [word, kind] : reserved) {
         const std::string source = std::string(word) + "\n";
         const std::vector<Token> tokens = lexSource(source);
@@ -967,7 +979,6 @@ constexpr std::string_view kIntegerLeadingZero = "integer literal has a leading 
 constexpr std::string_view kFollowedByIdentifier =
     "digit sequence immediately followed by an identifier";
 constexpr std::string_view kNegativeZero = "negative zero literal";
-constexpr std::string_view kUnexpectedCharacter = "unexpected character";
 
 /// The IEEE-754 bit pattern of @p value, so values compare bit-exactly (plan 0004 §9).
 [[nodiscard]] std::uint64_t floatBits(double value) noexcept {
@@ -1115,10 +1126,39 @@ TEST_CASE("T4-FLT-LEX-5 a literal followed by an identifier character fails at i
     }
 }
 
-TEST_CASE("T4-FLT-LEX-6 a . outside a Float literal is unexpected character at the .") {
-    checkLexicalFailure("return .5\n", SourceLocation{1, 8}, kUnexpectedCharacter);
-    checkLexicalFailure("return 1 .5\n", SourceLocation{1, 10}, kUnexpectedCharacter);
-    checkLexicalFailure("return 1.5.2\n", SourceLocation{1, 11}, kUnexpectedCharacter);
+TEST_CASE("T4-FLT-LEX-6 a . outside a Float literal is a Dot token") {
+    // Updated under AC-2: a `.` that does not directly follow a digit run is the concatenation
+    // token, so these sources lex; their syntax or declaration errors belong to later stages.
+    SECTION(".5 is Dot, Integer") {
+        const std::vector<Token> tokens = lineTokens("return .5\n");
+        const Kinds expected = {TokenKind::KeywordReturn, TokenKind::Dot,
+                                TokenKind::IntegerLiteral};
+        CHECK(kindsOf(tokens) == expected);
+        REQUIRE(tokens.size() == expected.size());
+        CHECK(tokens[1].location == SourceLocation{1, 8});
+        CHECK(tokens[2].integerValue == 5);
+        CHECK(tokens[2].location == SourceLocation{1, 9});
+    }
+    SECTION("1 .5 is Integer, Dot, Integer") {
+        const std::vector<Token> tokens = lineTokens("return 1 .5\n");
+        const Kinds expected = {TokenKind::KeywordReturn, TokenKind::IntegerLiteral,
+                                TokenKind::Dot, TokenKind::IntegerLiteral};
+        CHECK(kindsOf(tokens) == expected);
+        REQUIRE(tokens.size() == expected.size());
+        CHECK(tokens[2].location == SourceLocation{1, 10});
+        CHECK(tokens[3].integerValue == 5);
+    }
+    SECTION("1.5.2 is Float, Dot, Integer") {
+        const std::vector<Token> tokens = lineTokens("return 1.5.2\n");
+        const Kinds expected = {TokenKind::KeywordReturn, TokenKind::FloatLiteral,
+                                TokenKind::Dot, TokenKind::IntegerLiteral};
+        CHECK(kindsOf(tokens) == expected);
+        REQUIRE(tokens.size() == expected.size());
+        CHECK(tokens[1].text == "1.5");
+        CHECK(tokens[2].location == SourceLocation{1, 11});
+        CHECK(tokens[3].integerValue == 2);
+        CHECK(tokens[3].location == SourceLocation{1, 12});
+    }
 }
 
 TEST_CASE("T4-FLT-LEX-9 and T4-NEG-7 a negative all-zero Float literal fails at the -") {
@@ -1876,6 +1916,403 @@ TEST_CASE("T4-IDIV-4 intdiv lexes as its own kind; near words are identifiers") 
                                 TokenKind::Identifier,    TokenKind::Comma,
                                 TokenKind::Identifier,    TokenKind::RightParen};
         CHECK(kindsOf(lineTokens("intdiv(a, b)\n")) == expected);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 1 (sections 4.2, 5.1, 5.2; CH2): `then`, `while`, and `bound` are reserved
+// words, each with its own token kind; `if`, `elseif`, and `else` keep theirs. The syntax errors
+// these words lead to in a name position are CLI tests (T5-LEX-1).
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("T5-LEX-1 then, while, and bound lex as their own kinds; near words are identifiers") {
+    const auto reserved = std::to_array<std::pair<std::string_view, TokenKind>>({
+        {"then", TokenKind::KeywordThen},
+        {"while", TokenKind::KeywordWhile},
+        {"bound", TokenKind::KeywordBound},
+    });
+    static_assert(reserved.size() == 3);
+    for (const auto& [word, kind] : reserved) {
+        INFO(word);
+        const std::string source = std::string(word) + "\n";
+        const std::vector<Token> tokens = lexSource(source);
+        REQUIRE_FALSE(tokens.empty());
+        CHECK(tokens[0].kind == kind);
+        CHECK(tokens[0].kind != TokenKind::Identifier);
+        CHECK(tokens[0].text == word);
+        CHECK(tokens[0].location == SourceLocation{1, 1});
+    }
+    SECTION("thenx, whiles, and bounded are identifiers") {
+        for (const std::string_view word : {"thenx", "whiles", "bounded"}) {
+            INFO(word);
+            const std::string source = std::string(word) + "\n";
+            const std::vector<Token> tokens = lexSource(source);
+            REQUIRE_FALSE(tokens.empty());
+            CHECK(tokens[0].kind == TokenKind::Identifier);
+            CHECK(tokens[0].text == word);
+            CHECK(tokens[0].location == SourceLocation{1, 1});
+        }
+    }
+    SECTION("if, elseif, and else keep their token kinds") {
+        const auto kept = std::to_array<std::pair<std::string_view, TokenKind>>({
+            {"if", TokenKind::KeywordIf},
+            {"elseif", TokenKind::KeywordElseif},
+            {"else", TokenKind::KeywordElse},
+        });
+        for (const auto& [word, kind] : kept) {
+            INFO(word);
+            const std::string source = std::string(word) + "\n";
+            const std::vector<Token> tokens = lexSource(source);
+            REQUIRE_FALSE(tokens.empty());
+            CHECK(tokens[0].kind == kind);
+        }
+    }
+    SECTION("each word in a name position lexes as its keyword at the word") {
+        const std::vector<Token> letTokens = lineTokens("let then: Integer = 1\n");
+        const Kinds letExpected = {TokenKind::KeywordLet, TokenKind::KeywordThen,
+                                   TokenKind::Colon,      TokenKind::TypeInteger,
+                                   TokenKind::Assign,     TokenKind::IntegerLiteral};
+        CHECK(kindsOf(letTokens) == letExpected);
+        REQUIRE(letTokens.size() == letExpected.size());
+        CHECK(letTokens[1].location == SourceLocation{1, 5});
+
+        const std::vector<Token> functionTokens = lineTokens("function while(): Integer:\n");
+        const Kinds functionExpected = {TokenKind::KeywordFunction, TokenKind::KeywordWhile,
+                                        TokenKind::LeftParen,       TokenKind::RightParen,
+                                        TokenKind::Colon,           TokenKind::TypeInteger,
+                                        TokenKind::Colon};
+        CHECK(kindsOf(functionTokens) == functionExpected);
+        REQUIRE(functionTokens.size() == functionExpected.size());
+        CHECK(functionTokens[1].location == SourceLocation{1, 10});
+
+        const std::vector<Token> symbolTokens = lineTokens("symbol bound\n");
+        const Kinds symbolExpected = {TokenKind::KeywordSymbol, TokenKind::KeywordBound};
+        CHECK(kindsOf(symbolTokens) == symbolExpected);
+        REQUIRE(symbolTokens.size() == symbolExpected.size());
+        CHECK(symbolTokens[1].location == SourceLocation{1, 8});
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 13 (sections 4.2, 6.1; OQ-13, OQ-17): the comparison tokens `<`, `<=`, `>`, and
+// `>=` (longest first, one byte of lookahead), and the negative-literal positions after them and
+// after `if`, `elseif`, `while`, `then`, and `else`. The `.` parts of T5-LEX-2 and T5-LEX-3 follow
+// in their own section below.
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("T5-LEX-2 <, <=, >, and >= lex as operator tokens; < = is two tokens") {
+    SECTION("each operator is one token at its first byte") {
+        const std::vector<Token> tokens = lineTokens("a < b <= c > d >= e\n");
+        const Kinds expected = {TokenKind::Identifier, TokenKind::Less,
+                                TokenKind::Identifier, TokenKind::LessEqual,
+                                TokenKind::Identifier, TokenKind::Greater,
+                                TokenKind::Identifier, TokenKind::GreaterEqual,
+                                TokenKind::Identifier};
+        CHECK(kindsOf(tokens) == expected);
+        REQUIRE(tokens.size() == expected.size());
+        CHECK(tokens[1].location == SourceLocation{1, 3});
+        CHECK(tokens[1].text == "<");
+        CHECK(tokens[3].location == SourceLocation{1, 7});
+        CHECK(tokens[3].text == "<=");
+        CHECK(tokens[5].location == SourceLocation{1, 12});
+        CHECK(tokens[5].text == ">");
+        CHECK(tokens[7].location == SourceLocation{1, 16});
+        CHECK(tokens[7].text == ">=");
+        CHECK(tokens[8].location == SourceLocation{1, 19});
+    }
+    SECTION("with no spaces the operators are still single tokens") {
+        CHECK(kindsOf(lineTokens("a<b\n")) ==
+              Kinds{TokenKind::Identifier, TokenKind::Less, TokenKind::Identifier});
+        CHECK(kindsOf(lineTokens("a<=b\n")) ==
+              Kinds{TokenKind::Identifier, TokenKind::LessEqual, TokenKind::Identifier});
+        CHECK(kindsOf(lineTokens("a>b\n")) ==
+              Kinds{TokenKind::Identifier, TokenKind::Greater, TokenKind::Identifier});
+        CHECK(kindsOf(lineTokens("a>=b\n")) ==
+              Kinds{TokenKind::Identifier, TokenKind::GreaterEqual, TokenKind::Identifier});
+    }
+    SECTION("< = and > = are two tokens each") {
+        const std::vector<Token> less = lineTokens("a < = b\n");
+        const Kinds lessExpected = {TokenKind::Identifier, TokenKind::Less, TokenKind::Assign,
+                                    TokenKind::Identifier};
+        CHECK(kindsOf(less) == lessExpected);
+        REQUIRE(less.size() == lessExpected.size());
+        CHECK(less[1].location == SourceLocation{1, 3});
+        CHECK(less[2].location == SourceLocation{1, 5});
+        CHECK(kindsOf(lineTokens("a > = b\n")) == Kinds{TokenKind::Identifier,
+                                                       TokenKind::Greater, TokenKind::Assign,
+                                                       TokenKind::Identifier});
+    }
+    SECTION("<= followed by = is LessEqual then Assign") {
+        CHECK(kindsOf(lineTokens("a <== b\n")) == Kinds{TokenKind::Identifier,
+                                                       TokenKind::LessEqual, TokenKind::Assign,
+                                                       TokenKind::Identifier});
+    }
+    SECTION("if c then -9223372036854775808 else 0 lexes one negative literal") {
+        const std::vector<Token> tokens =
+            lineTokens("if c then -9223372036854775808 else 0\n");
+        const Kinds expected = {TokenKind::KeywordIf,      TokenKind::Identifier,
+                                TokenKind::KeywordThen,    TokenKind::IntegerLiteral,
+                                TokenKind::KeywordElse,    TokenKind::IntegerLiteral};
+        CHECK(kindsOf(tokens) == expected);
+        REQUIRE(tokens.size() == expected.size());
+        CHECK(tokens[3].integerValue == std::numeric_limits<std::int64_t>::min());
+        CHECK(tokens[3].location == SourceLocation{1, 11});
+    }
+    SECTION("a < -9223372036854775808 lexes one negative literal") {
+        const std::vector<Token> tokens = lineTokens("a < -9223372036854775808\n");
+        const Kinds expected = {TokenKind::Identifier, TokenKind::Less,
+                                TokenKind::IntegerLiteral};
+        CHECK(kindsOf(tokens) == expected);
+        REQUIRE(tokens.size() == expected.size());
+        CHECK(tokens[2].integerValue == std::numeric_limits<std::int64_t>::min());
+        CHECK(tokens[2].location == SourceLocation{1, 5});
+    }
+}
+
+TEST_CASE("T5-LEX-3 every new negative-literal position lexes one negative literal") {
+    struct Position {
+        std::string_view prefix;
+        Kinds prefixKinds;
+    };
+    const auto positions = std::to_array<Position>({
+        {"a <", {TokenKind::Identifier, TokenKind::Less}},
+        {"a <=", {TokenKind::Identifier, TokenKind::LessEqual}},
+        {"a >", {TokenKind::Identifier, TokenKind::Greater}},
+        {"a >=", {TokenKind::Identifier, TokenKind::GreaterEqual}},
+        {"if", {TokenKind::KeywordIf}},
+        {"elseif", {TokenKind::KeywordElseif}},
+        {"while", {TokenKind::KeywordWhile}},
+        {"a then", {TokenKind::Identifier, TokenKind::KeywordThen}},
+        {"a else", {TokenKind::Identifier, TokenKind::KeywordElse}},
+    });
+    static_assert(positions.size() == 9);
+    for (const Position& position : positions) {
+        const std::size_t literal = position.prefixKinds.size();
+        const std::size_t column = position.prefix.size() + 2;
+        DYNAMIC_SECTION("INT64_MIN after " << position.prefix) {
+            const std::string source =
+                std::string(position.prefix) + " -9223372036854775808\n";
+            const std::vector<Token> tokens = lineTokens(source);
+            Kinds expected = position.prefixKinds;
+            expected.push_back(TokenKind::IntegerLiteral);
+            CHECK(kindsOf(tokens) == expected);
+            REQUIRE(tokens.size() == expected.size());
+            CHECK(tokens[literal].integerValue == std::numeric_limits<std::int64_t>::min());
+            CHECK(tokens[literal].location == SourceLocation{1, column});
+        }
+        DYNAMIC_SECTION("-1.5 after " << position.prefix) {
+            const std::string source = std::string(position.prefix) + " -1.5\n";
+            const std::vector<Token> tokens = lineTokens(source);
+            Kinds expected = position.prefixKinds;
+            expected.push_back(TokenKind::FloatLiteral);
+            CHECK(kindsOf(tokens) == expected);
+            REQUIRE(tokens.size() == expected.size());
+            CHECK(tokens[literal].text == "-1.5");
+            CHECK(floatBits(tokens[literal].floatValue) == floatBits(-1.5));
+            CHECK(tokens[literal].location == SourceLocation{1, column});
+        }
+    }
+    SECTION("with no space after <, <=, >, and >=, -1 is one negative literal") {
+        struct Tight {
+            std::string_view source;
+            TokenKind op;
+            std::size_t column;
+        };
+        const auto cases = std::to_array<Tight>({
+            {"a<-1\n", TokenKind::Less, 3},
+            {"a<=-1\n", TokenKind::LessEqual, 4},
+            {"a>-1\n", TokenKind::Greater, 3},
+            {"a>=-1\n", TokenKind::GreaterEqual, 4},
+        });
+        for (const Tight& tight : cases) {
+            INFO(tight.source);
+            const std::vector<Token> tokens = lineTokens(tight.source);
+            const Kinds expected = {TokenKind::Identifier, tight.op, TokenKind::IntegerLiteral};
+            CHECK(kindsOf(tokens) == expected);
+            REQUIRE(tokens.size() == expected.size());
+            CHECK(tokens[2].integerValue == -1);
+            CHECK(tokens[2].location == SourceLocation{1, tight.column});
+        }
+    }
+}
+
+TEST_CASE("T5-LEX-3 < and > as the last input byte on exact-size storage") {
+    struct Ending {
+        std::string_view source;
+        TokenKind kind;
+    };
+    // `    return a ` is 13 bytes, so the operator is on line 2 at column 14. A source whose last
+    // byte is `<` is also the case of `<=` split by the end of input.
+    const auto endings = std::to_array<Ending>({
+        {"function main():\n    return a <", TokenKind::Less},
+        {"function main():\n    return a >", TokenKind::Greater},
+        {"function main():\n    return a <\n", TokenKind::Less},
+        {"function main():\n    return a >\n", TokenKind::Greater},
+    });
+    for (const Ending& ending : endings) {
+        INFO(ending.source);
+        withExactStorage(ending.source, [&ending](std::string_view source) {
+            const std::vector<Token> tokens = lexSource(source);
+            const std::size_t op = requireValue(indexOf(tokens, ending.kind));
+            CHECK(tokens[op].location == SourceLocation{2, 14});
+            CHECK(tokens[op].text.size() == 1);
+            REQUIRE(op + 1 < tokens.size());
+            CHECK(tokens[op + 1].kind == TokenKind::Newline);
+            CHECK_FALSE(indexOf(tokens, TokenKind::LessEqual).has_value());
+            CHECK_FALSE(indexOf(tokens, TokenKind::GreaterEqual).has_value());
+            CHECK(tokens.back().kind == TokenKind::EndOfInput);
+        });
+    }
+    SECTION("<= and >= as the last two bytes are one token each") {
+        withExactStorage("function main():\n    return a <=", [](std::string_view source) {
+            const std::vector<Token> tokens = lexSource(source);
+            const std::size_t op = requireValue(indexOf(tokens, TokenKind::LessEqual));
+            CHECK(tokens[op].location == SourceLocation{2, 14});
+            CHECK(tokens.back().kind == TokenKind::EndOfInput);
+        });
+        withExactStorage("function main():\n    return a >=", [](std::string_view source) {
+            const std::vector<Token> tokens = lexSource(source);
+            const std::size_t op = requireValue(indexOf(tokens, TokenKind::GreaterEqual));
+            CHECK(tokens[op].location == SourceLocation{2, 14});
+            CHECK(tokens.back().kind == TokenKind::EndOfInput);
+        });
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 14 (sections 4.2, 4.18, 5.1): the `.` token. A `.` directly after a digit run
+// belongs to a Float literal (checked first); every other `.` is TokenKind::Dot, and `.` is a
+// negative-literal position.
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("T5-LEX-2 . lexes as the Dot token outside a Float literal") {
+    SECTION("\"a\" . \"b\" is String, Dot, String") {
+        const std::vector<Token> tokens = lineTokens("\"a\" . \"b\"\n");
+        const Kinds expected = {TokenKind::StringLiteral, TokenKind::Dot,
+                                TokenKind::StringLiteral};
+        CHECK(kindsOf(tokens) == expected);
+        REQUIRE(tokens.size() == expected.size());
+        CHECK(tokens[1].location == SourceLocation{1, 5});
+        CHECK(tokens[1].text == ".");
+    }
+    SECTION("x.y with no spaces is Identifier, Dot, Identifier") {
+        const std::vector<Token> tokens = lineTokens("x.y\n");
+        const Kinds expected = {TokenKind::Identifier, TokenKind::Dot, TokenKind::Identifier};
+        CHECK(kindsOf(tokens) == expected);
+        REQUIRE(tokens.size() == expected.size());
+        CHECK(tokens[1].location == SourceLocation{1, 2});
+    }
+    SECTION("x . 1 is Identifier, Dot, Integer") {
+        const std::vector<Token> tokens = lineTokens("x . 1\n");
+        const Kinds expected = {TokenKind::Identifier, TokenKind::Dot,
+                                TokenKind::IntegerLiteral};
+        CHECK(kindsOf(tokens) == expected);
+        REQUIRE(tokens.size() == expected.size());
+        CHECK(tokens[1].location == SourceLocation{1, 3});
+        CHECK(tokens[2].integerValue == 1);
+    }
+    SECTION("1.5 is still one Float literal") {
+        const std::vector<Token> tokens = lineTokens("return 1.5\n");
+        const Kinds expected = {TokenKind::KeywordReturn, TokenKind::FloatLiteral};
+        CHECK(kindsOf(tokens) == expected);
+        REQUIRE(tokens.size() == expected.size());
+        CHECK(floatBits(tokens[1].floatValue) == floatBits(1.5));
+    }
+    SECTION("1.5.2 is Float, Dot, Integer") {
+        const std::vector<Token> tokens = lineTokens("return 1.5.2\n");
+        const Kinds expected = {TokenKind::KeywordReturn, TokenKind::FloatLiteral,
+                                TokenKind::Dot, TokenKind::IntegerLiteral};
+        CHECK(kindsOf(tokens) == expected);
+        REQUIRE(tokens.size() == expected.size());
+        CHECK(tokens[2].location == SourceLocation{1, 11});
+    }
+    SECTION("a digit run and . with no fraction digit stays a Float literal error") {
+        checkLexicalFailure("return 1.x\n", SourceLocation{1, 8}, kNeedsFractionDigit);
+        checkLexicalFailure("return 1.\"a\"\n", SourceLocation{1, 8}, kNeedsFractionDigit);
+        checkLexicalFailure("return 1. 5\n", SourceLocation{1, 8}, kNeedsFractionDigit);
+    }
+}
+
+TEST_CASE("T5-LEX-3 . is a negative-literal position") {
+    SECTION("INT64_MIN after . and a space") {
+        const std::vector<Token> tokens = lineTokens("a . -9223372036854775808\n");
+        const Kinds expected = {TokenKind::Identifier, TokenKind::Dot,
+                                TokenKind::IntegerLiteral};
+        CHECK(kindsOf(tokens) == expected);
+        REQUIRE(tokens.size() == expected.size());
+        CHECK(tokens[2].integerValue == std::numeric_limits<std::int64_t>::min());
+        CHECK(tokens[2].location == SourceLocation{1, 5});
+    }
+    SECTION("-1.5 after . and a space") {
+        const std::vector<Token> tokens = lineTokens("a . -1.5\n");
+        const Kinds expected = {TokenKind::Identifier, TokenKind::Dot,
+                                TokenKind::FloatLiteral};
+        CHECK(kindsOf(tokens) == expected);
+        REQUIRE(tokens.size() == expected.size());
+        CHECK(tokens[2].text == "-1.5");
+        CHECK(floatBits(tokens[2].floatValue) == floatBits(-1.5));
+        CHECK(tokens[2].location == SourceLocation{1, 5});
+    }
+    SECTION("\"a\".-1 with no space is String, Dot, negative Integer") {
+        const std::vector<Token> tokens = lineTokens("\"a\".-1\n");
+        const Kinds expected = {TokenKind::StringLiteral, TokenKind::Dot,
+                                TokenKind::IntegerLiteral};
+        CHECK(kindsOf(tokens) == expected);
+        REQUIRE(tokens.size() == expected.size());
+        CHECK(tokens[1].location == SourceLocation{1, 4});
+        CHECK(tokens[2].integerValue == -1);
+        CHECK(tokens[2].location == SourceLocation{1, 5});
+    }
+    SECTION("x.-1.5 with no space is Identifier, Dot, negative Float") {
+        const std::vector<Token> tokens = lineTokens("x.-1.5\n");
+        const Kinds expected = {TokenKind::Identifier, TokenKind::Dot,
+                                TokenKind::FloatLiteral};
+        CHECK(kindsOf(tokens) == expected);
+        REQUIRE(tokens.size() == expected.size());
+        CHECK(tokens[2].text == "-1.5");
+        CHECK(tokens[2].location == SourceLocation{1, 3});
+    }
+    SECTION("1 . -2 is Integer, Dot, negative Integer") {
+        const std::vector<Token> tokens = lineTokens("return 1 . -2\n");
+        const Kinds expected = {TokenKind::KeywordReturn, TokenKind::IntegerLiteral,
+                                TokenKind::Dot, TokenKind::IntegerLiteral};
+        CHECK(kindsOf(tokens) == expected);
+        REQUIRE(tokens.size() == expected.size());
+        CHECK(tokens[3].integerValue == -2);
+        CHECK(tokens[3].location == SourceLocation{1, 12});
+    }
+    SECTION("1.-2 is the Float fraction-digit error, as 1.x is") {
+        checkLexicalFailure("return 1.-2\n", SourceLocation{1, 8}, kNeedsFractionDigit);
+        checkLexicalFailure("return 1.x\n", SourceLocation{1, 8}, kNeedsFractionDigit);
+    }
+    SECTION(".5 and 1 .5 start with or contain a Dot") {
+        CHECK(kindsOf(lineTokens("return .5\n")) ==
+              Kinds{TokenKind::KeywordReturn, TokenKind::Dot, TokenKind::IntegerLiteral});
+        CHECK(kindsOf(lineTokens("return 1 .5\n")) ==
+              Kinds{TokenKind::KeywordReturn, TokenKind::IntegerLiteral, TokenKind::Dot,
+                    TokenKind::IntegerLiteral});
+    }
+}
+
+TEST_CASE("T5-LEX-3 . as the last input byte on exact-size storage") {
+    SECTION("with no final newline") {
+        withExactStorage("function main():\n    return a .", [](std::string_view source) {
+            const std::vector<Token> tokens = lexSource(source);
+            const std::size_t op = requireValue(indexOf(tokens, TokenKind::Dot));
+            CHECK(tokens[op].location == SourceLocation{2, 14});
+            CHECK(tokens[op].text == ".");
+            CHECK(tokens.back().kind == TokenKind::EndOfInput);
+        });
+    }
+    SECTION("with a final newline") {
+        withExactStorage("function main():\n    return a .\n", [](std::string_view source) {
+            const std::vector<Token> tokens = lexSource(source);
+            const std::size_t op = requireValue(indexOf(tokens, TokenKind::Dot));
+            CHECK(tokens[op].location == SourceLocation{2, 14});
+            REQUIRE(op + 1 < tokens.size());
+            CHECK(tokens[op + 1].kind == TokenKind::Newline);
+            CHECK(tokens.back().kind == TokenKind::EndOfInput);
+        });
     }
 }
 

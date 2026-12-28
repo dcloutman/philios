@@ -1,0 +1,5 @@
+function main():
+    const c: ?Integer
+    if true:
+        c = 1
+    c = 2

@@ -48,7 +48,7 @@ namespace {
 
 [[nodiscard]] std::optional<TokenKind> keywordKind(std::string_view text) noexcept {
     using Pair = std::pair<std::string_view, TokenKind>;
-    static constexpr auto kKeywords = std::array<Pair, 42>{
+    static constexpr auto kKeywords = std::array<Pair, 45>{
         Pair{"function", TokenKind::KeywordFunction},
         Pair{"return", TokenKind::KeywordReturn},
         Pair{"null", TokenKind::KeywordNull},
@@ -91,6 +91,9 @@ namespace {
         Pair{"floor", TokenKind::KeywordFloor},
         Pair{"ceil", TokenKind::KeywordCeil},
         Pair{"intdiv", TokenKind::KeywordIntdiv},
+        Pair{"then", TokenKind::KeywordThen},
+        Pair{"while", TokenKind::KeywordWhile},
+        Pair{"bound", TokenKind::KeywordBound},
     };
 
     for (const auto& [word, kind] : kKeywords) {
@@ -207,7 +210,12 @@ std::vector<Token> Lexer::tokenize() {
                previous == TokenKind::Bang || previous == TokenKind::Plus ||
                previous == TokenKind::Minus || previous == TokenKind::Star ||
                previous == TokenKind::StarStar || previous == TokenKind::Slash ||
-               previous == TokenKind::Percent;
+               previous == TokenKind::Percent || previous == TokenKind::Less ||
+               previous == TokenKind::LessEqual || previous == TokenKind::Greater ||
+               previous == TokenKind::GreaterEqual || previous == TokenKind::Dot ||
+               previous == TokenKind::KeywordIf || previous == TokenKind::KeywordElseif ||
+               previous == TokenKind::KeywordWhile || previous == TokenKind::KeywordThen ||
+               previous == TokenKind::KeywordElse;
     };
 
     const auto applyIndentation = [&](SourceLocation tokenLocation) {
@@ -660,6 +668,41 @@ std::vector<Token> Lexer::tokenize() {
         }
         if (*byte == static_cast<unsigned char>('%')) {
             addTokenFromSource(TokenKind::Percent, tokenLocation, position_, 1U);
+            consumeByte();
+            lineHasCode = true;
+            pendingContinuation.reset();
+            continue;
+        }
+        if (*byte == static_cast<unsigned char>('<')) {
+            const std::optional<unsigned char> next = peek(1);
+            if (next && *next == static_cast<unsigned char>('=')) {
+                addTokenFromSource(TokenKind::LessEqual, tokenLocation, position_, 2U);
+                consumeByte();
+                consumeByte();
+            } else {
+                addTokenFromSource(TokenKind::Less, tokenLocation, position_, 1U);
+                consumeByte();
+            }
+            lineHasCode = true;
+            pendingContinuation.reset();
+            continue;
+        }
+        if (*byte == static_cast<unsigned char>('>')) {
+            const std::optional<unsigned char> next = peek(1);
+            if (next && *next == static_cast<unsigned char>('=')) {
+                addTokenFromSource(TokenKind::GreaterEqual, tokenLocation, position_, 2U);
+                consumeByte();
+                consumeByte();
+            } else {
+                addTokenFromSource(TokenKind::Greater, tokenLocation, position_, 1U);
+                consumeByte();
+            }
+            lineHasCode = true;
+            pendingContinuation.reset();
+            continue;
+        }
+        if (*byte == static_cast<unsigned char>('.')) {
+            addTokenFromSource(TokenKind::Dot, tokenLocation, position_, 1U);
             consumeByte();
             lineHasCode = true;
             pendingContinuation.reset();

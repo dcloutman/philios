@@ -56,6 +56,60 @@
 // (T4-IDIV-1 values, T4-IDIV-2, the T4-IDIV-3 DivisionByZero and IntegerRange errors at the
 // keyword, the T4-IDIV-4 runtime ArgumentType cases and evaluation order, and the
 // evaluation-depth guard).
+//
+// Plan 0005 task 3 (sections 4.4, 4.8, 4.16): BoundStmt evaluation on hand-built trees (a new
+// enclosed scope, Return completions passed through unchanged, errors propagated, the null
+// environment, and the evaluation-depth guard), T5-BOUND-1 (the suite runs once, and `return`
+// inside it returns from the function), T5-SCOPE-7 (assigning an enclosing `let` and a parameter
+// from nested suites), and T5-SCOPE-9 (an assigned value outlives the suite's scope).
+//
+// Plan 0005 task 4 (sections 4.5, 4.6, 4.16, 5.4, 6.1): IfStmt evaluation on hand-built trees
+// (conditions in order, the first `true` suite in a new enclosed scope, `else`, nothing run with
+// no `else`, Return completions passed through unchanged, errors in a condition, the null
+// environment, and the evaluation-depth guard), T5-COND-4 (an `Integer` condition on an
+// unvalidated tree is `ConditionType` at the condition), T5-NEST-5 (100,000 `elseif` clauses, the
+// last one selected), T5-IF-1 (every combination of side-effecting conditions), T5-IF-2 (`return`
+// in each kind of suite), and T5-IF-4 (`MissingReturn` only on the path that falls off the end).
+//
+// Plan 0005 task 5 (sections 4.4, 4.7, 4.14, 4.16, 6.2): WhileStmt evaluation on hand-built trees
+// (the condition before every iteration and once more, a new scope per iteration, Return
+// completions, errors, the null environment, and the evaluation-depth guard), T5-COND-4 (an
+// `Integer` condition on the first and on a later check), T5-WHILE-1 (0 and n iterations, and
+// `return` from the body), T5-WHILE-2 (1,000,000 iterations, each iteration's environment
+// released before the next), and T5-NEST-11 (a return and a runtime error at the deepest of 255
+// cycling suites leave only the environments that were live before; the returned String stays
+// alive). Live environments are counted through weak observers that test-only probe nodes take.
+//
+// Plan 0005 task 7 (sections 4.5, 4.9, 4.16): ConditionalExpr evaluation on hand-built trees
+// (only the selected branch is evaluated, its value is the same object, the condition is
+// evaluated once and first, errors, the null environment, and the evaluation-depth guard),
+// T5-COND-4 (an `Integer` condition), T5-TERN-2 (the unselected branch is never called and the
+// condition is evaluated once, through the interpreter), and T5-NEST-2 (255 right-nested
+// ternaries evaluate).
+//
+// Plan 0005 task 12 (sections 4.10, 4.13, 4.16, 5.4): CastExpr evaluation on hand-built trees
+// (the operand evaluated once, before the conversion; a same-type cast returns the same object;
+// `CastType` at the operand with `value cannot be cast to <T>`; errors, the null environment,
+// and the evaluation-depth guard), and through the interpreter: T5-CAST-1 and T5-CAST-2 (the
+// String texts), T5-CAST-3 (bit-exact `Integer` to `Float`), T5-CAST-4 (identity), T5-CAST-5
+// (every invalid example of section 4.10, in a function and at module level), T5-CAST-7
+// (precedence values), T5-CAST-8 (a side-effecting operand runs once), the `LABEL` constant of
+// T5-MOD-1, and the deepest cast and mixed prefix runs of T5-NEST-3 and T5-NEST-10.
+//
+// Plan 0005 task 13 (sections 4.13, 4.17, 5.4, 6.3): comparison BinaryExpr evaluation on
+// hand-built trees (the left operand checked before the right is evaluated, `OperandType` at the
+// operand, a `Boolean` result, the null environment, and the evaluation-depth guard), and
+// through the interpreter: T5-CMP-1 (every operator on `Integer`/`Integer`, `Float`/`Float`,
+// and mixed operands in both orders, at the `Integer` and `Float` extremes), T5-CMP-2 (exact
+// mixed comparison with every literal boundary case, swapped and mirrored), the T5-CMP-3 runtime
+// case (`OperandType` for an `Object` operand holding a `String`), T5-CMP-4 (evaluation order
+// with side-effecting calls), `while n < 5:`, and module-level comparisons of module constants.
+// Plan 0005 task 14 (sections 4.13, 4.18, 5.4, 6.2): concatenation BinaryExpr evaluation on
+// hand-built trees (the left operand checked before the right is evaluated, `OperandType` at the
+// operand, a new `String` result, the null environment, and the evaluation-depth guard), and
+// through the interpreter: T5-CAT-1 values, the T5-CAT-2 runtime case (`OperandType` for an
+// `Object` operand holding an `Integer`), the evaluation order with side-effecting calls,
+// T5-NEST-7 (the deepest accepted `.` chain evaluates), and module-level `.` (T5-MOD-2).
 
 #include "common/errors.hpp"
 #include "frontend/ast/ast.hpp"
@@ -86,6 +140,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -4942,6 +4997,2298 @@ TEST_CASE("Plan 0004 IntDiv is bounded by the evaluation-depth guard at the keyw
     checkRuntimeError(error, RuntimeErrorKind::EvaluationDepthExceeded, SourceLocation{4, 7});
     CHECK(log->empty());
     CHECK(context.evaluationDepth() == ExecutionContext::kMaxEvalDepth);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 3: BoundStmt evaluation and block scopes (sections 4.4, 4.8, 4.16).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// A Block at @p location holding @p first and, if non-null, @p second.
+[[nodiscard]] std::unique_ptr<Block> makeBlockOf(std::unique_ptr<ASTNode> first,
+                                                 std::unique_ptr<ASTNode> second = nullptr,
+                                                 SourceLocation location = {}) {
+    std::vector<std::unique_ptr<ASTNode>> statements;
+    statements.push_back(std::move(first));
+    if (second != nullptr) {
+        statements.push_back(std::move(second));
+    }
+    return std::make_unique<Block>(location, std::move(statements));
+}
+
+/// The value returned by calling the module function @p functionName of @p source with no
+/// arguments, and the bytes written to stdout while loading and calling.
+struct ProgramRun {
+    std::shared_ptr<Object> value;
+    std::string output;
+};
+
+struct ProgramRunInput {
+    std::string_view source;
+    std::string_view functionName;
+};
+
+/// Loads @p source, calls @p functionName with no arguments, and returns its non-null result and
+/// the captured stdout bytes.
+[[nodiscard]] ProgramRun runNoArguments(ProgramRunInput input) {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module = loadSource(context, input.source);
+    REQUIRE(module != nullptr);
+    std::shared_ptr<Object> value = callNoArguments(context, *module, input.functionName);
+    CHECK(context.evaluationDepth() == 0);
+    return ProgramRun{std::move(value), output.bytes()};
+}
+
+} // namespace
+
+TEST_CASE("Plan 0005 BoundStmt runs its block in a new scope that encloses the current one") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    environment->define("keep", std::make_shared<Integer>(1), BindingKind::Variable,
+                        DeclaredType{TypeName::Integer, false});
+
+    SECTION("a declaration is bound only inside the suite; an assignment reaches the enclosing "
+            "binding") {
+        const BoundStmt bound(
+            SourceLocation{2, 5},
+            makeBlockOf(std::make_unique<LetDecl>(SourceLocation{3, 9}, "inner",
+                                                  SourceLocation{3, 13},
+                                                  DeclaredType{TypeName::Integer, false},
+                                                  makeIntegerLiteral(7, SourceLocation{3, 26})),
+                        std::make_unique<AssignStmt>(SourceLocation{4, 9}, "keep",
+                                                     makeIdentifier("inner",
+                                                                    SourceLocation{4, 16}))));
+        const Completion completion = bound.evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Normal);
+        CHECK(completion.value == context.nullObject());
+        CHECK_FALSE(environment->lookup("inner").has_value());
+        CHECK(holdsInteger(requireValue(environment->lookup("keep")), 7));
+    }
+    SECTION("the suite can be run again: each run gets a fresh scope") {
+        const BoundStmt bound(
+            SourceLocation{2, 5},
+            makeBlockOf(std::make_unique<LetDecl>(SourceLocation{3, 9}, "inner",
+                                                  SourceLocation{3, 13},
+                                                  DeclaredType{TypeName::Integer, false},
+                                                  makeIntegerLiteral(7))));
+        CHECK(bound.evaluate(context, environment).kind == CompletionKind::Normal);
+        CHECK_NOTHROW(evaluateAndDiscard(context, environment, bound));
+        CHECK_FALSE(environment->lookup("inner").has_value());
+    }
+    SECTION("a return completion leaves the suite unchanged and skips the rest of it") {
+        auto log = std::make_shared<std::vector<std::string>>();
+        const BoundStmt bound(
+            SourceLocation{2, 5},
+            makeBlockOf(std::make_unique<ReturnStmt>(SourceLocation{3, 9}, makeIntegerLiteral(7)),
+                        std::make_unique<RecordingNode>(log, "after return", false)));
+        const Completion completion = bound.evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Return);
+        CHECK(holdsInteger(completion.value, 7));
+        CHECK(log->empty());
+    }
+    SECTION("a runtime error in the suite propagates, and the scope is still released") {
+        auto log = std::make_shared<std::vector<std::string>>();
+        const BoundStmt bound(
+            SourceLocation{2, 5},
+            makeBlockOf(std::make_unique<LetDecl>(SourceLocation{3, 9}, "inner",
+                                                  SourceLocation{3, 13},
+                                                  DeclaredType{TypeName::Integer, false},
+                                                  makeIntegerLiteral(7)),
+                        std::make_unique<RecordingNode>(log, "failing", true)));
+        CHECK_THROWS_AS(evaluateAndDiscard(context, environment, bound), RuntimeError);
+        CHECK(*log == std::vector<std::string>{"failing"});
+        CHECK_FALSE(environment->lookup("inner").has_value());
+    }
+    SECTION("a null environment is an InternalError") {
+        const BoundStmt bound(SourceLocation{2, 5},
+                              makeBlockOf(std::make_unique<PassStmt>(SourceLocation{3, 9})));
+        CHECK_THROWS_AS(evaluateAndDiscard(context, nullptr, bound), InternalError);
+    }
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("Plan 0005 BoundStmt is bounded by the evaluation-depth guard at bound") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    const std::vector<std::unique_ptr<EvaluationDepthGuard>> guards = fillEvaluationDepth(context);
+    auto log = std::make_shared<std::vector<std::string>>();
+    const BoundStmt bound(SourceLocation{4, 5},
+                          makeBlockOf(std::make_unique<RecordingNode>(log, "statement", false)));
+    const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, bound));
+    checkRuntimeError(error, RuntimeErrorKind::EvaluationDepthExceeded, SourceLocation{4, 5});
+    CHECK(log->empty());
+    CHECK(context.evaluationDepth() == ExecutionContext::kMaxEvalDepth);
+}
+
+TEST_CASE("T5-BOUND-1 a bound suite runs once and return inside it returns") {
+    SECTION("the suite runs exactly once") {
+        const ProgramRun run = runNoArguments(
+            ProgramRunInput{"function t(): Integer:\n"
+                            "    let n: Integer = 1\n"
+                            "    bound:\n"
+                            "        echo(\"b\")\n"
+                            "        let m: Integer = 2\n"
+                            "        n = n + m\n"
+                            "    return n\n" +
+                                withMain({}),
+                            "t"});
+        CHECK(holdsInteger(run.value, 3));
+        CHECK(run.output == "b");
+    }
+    SECTION("return inside the suite returns from the function") {
+        const ProgramRun run = runNoArguments(
+            ProgramRunInput{"function t(): Integer:\n"
+                            "    bound:\n"
+                            "        echo(\"in\")\n"
+                            "        return 7\n"
+                            "    echo(\"after\")\n"
+                            "    return 8\n" +
+                                withMain({}),
+                            "t"});
+        CHECK(holdsInteger(run.value, 7));
+        CHECK(run.output == "in");
+    }
+    SECTION("return from nested suites returns from the function") {
+        const ProgramRun run = runNoArguments(
+            ProgramRunInput{"function t(): Integer:\n"
+                            "    bound:\n"
+                            "        bound:\n"
+                            "            bound:\n"
+                            "                return 9\n"
+                            "        echo(\"after\")\n"
+                            "    return 8\n" +
+                                withMain({}),
+                            "t"});
+        CHECK(holdsInteger(run.value, 9));
+        CHECK(run.output.empty());
+    }
+    SECTION("a block-local value can be returned") {
+        const ProgramRun run = runNoArguments(
+            ProgramRunInput{"function t(): String:\n"
+                            "    bound:\n"
+                            "        let s: String = \"local\"\n"
+                            "        return s\n" +
+                                withMain({}),
+                            "t"});
+        CHECK(holdsStringValue(run.value, "local"));
+    }
+}
+
+TEST_CASE("T5-SCOPE-7 nested bound suites assign an enclosing let and a parameter") {
+    const ProgramRun run = runNoArguments(
+        ProgramRunInput{"function g(p: Integer): Integer:\n"
+                        "    let x: Integer = 1\n"
+                        "    bound:\n"
+                        "        bound:\n"
+                        "            x = x + p\n"
+                        "            p = 10\n"
+                        "    return x * 100 + p\n"
+                        "function t(): Integer:\n"
+                        "    return g(5)\n" +
+                            withMain({}),
+                        "t"});
+    // x became 1 + 5 = 6 and p became 10; both changes are visible after the suites.
+    CHECK(holdsInteger(run.value, 610));
+}
+
+TEST_CASE("T5-SCOPE-9 a value assigned to an enclosing variable outlives the suite's scope") {
+    SECTION("through the interpreter") {
+        const ProgramRun run = runNoArguments(
+            ProgramRunInput{"function t(): String:\n"
+                            "    let keep: String = \"old\"\n"
+                            "    bound:\n"
+                            "        let s: String = \"new\"\n"
+                            "        keep = s\n"
+                            "    return keep\n" +
+                                withMain({}),
+                            "t"});
+        CHECK(holdsStringValue(run.value, "new"));
+    }
+    SECTION("on a hand-built tree, the enclosing binding holds the suite's object") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const auto environment = std::make_shared<Environment>(nullptr);
+        environment->define("keep", std::make_shared<String>("old"), BindingKind::Variable,
+                            DeclaredType{TypeName::String, false});
+        const BoundStmt bound(
+            SourceLocation{3, 5},
+            makeBlockOf(std::make_unique<LetDecl>(
+                            SourceLocation{4, 9}, "s", SourceLocation{4, 13},
+                            DeclaredType{TypeName::String, false},
+                            std::make_unique<StringLiteral>(SourceLocation{4, 25}, "new")),
+                        std::make_unique<AssignStmt>(SourceLocation{5, 9}, "keep",
+                                                     makeIdentifier("s", SourceLocation{5, 16}))));
+        CHECK(bound.evaluate(context, environment).kind == CompletionKind::Normal);
+        CHECK_FALSE(environment->lookup("s").has_value());
+        const std::shared_ptr<Object> kept = requireValue(environment->lookup("keep"));
+        CHECK(holdsStringValue(kept, "new"));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 4: IfStmt evaluation (sections 4.5, 4.6, 4.16, 5.4, 6.1).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// Plan 0005 section 5.4 M12.
+constexpr std::string_view kConditionMustBeBoolean = "condition must be Boolean";
+
+/// A test-only condition that records each evaluation in a log owned by the test and returns a
+/// Boolean with a fixed value. Never passed to the validator.
+class RecordingCondition final : public ASTNode {
+public:
+    RecordingCondition(std::shared_ptr<std::vector<std::string>> log, std::string label,
+                       bool value, SourceLocation location = {})
+        : ASTNode(location), log_(std::move(log)), label_(std::move(label)), value_(value) {}
+
+    [[nodiscard]] NodeKind kind() const noexcept override { return NodeKind::BooleanLiteral; }
+
+    [[nodiscard]] Completion evaluate(ExecutionContext& /*context*/,
+                                      const std::shared_ptr<Environment>& /*environment*/)
+        const override {
+        log_->push_back(label_);
+        return Completion{CompletionKind::Normal, std::make_shared<Boolean>(value_)};
+    }
+
+    void detachChildren(std::unique_ptr<ASTNode>& /*worklistHead*/) noexcept override {}
+
+private:
+    std::shared_ptr<std::vector<std::string>> log_;
+    std::string label_;
+    bool value_;
+};
+
+/// A clause whose condition is @p condition and whose block holds only a RecordingNode that
+/// logs @p suiteLabel.
+[[nodiscard]] IfClause makeRecordingClause(std::unique_ptr<ASTNode> condition,
+                                           const std::shared_ptr<std::vector<std::string>>& log,
+                                           std::string suiteLabel) {
+    return IfClause{std::move(condition),
+                    makeBlockOf(std::make_unique<RecordingNode>(log, std::move(suiteLabel),
+                                                                false))};
+}
+
+/// Three clauses whose RecordingCondition values are @p values and whose suites log `s1`, `s2`,
+/// and `s3`; the conditions log `c1`, `c2`, and `c3`.
+[[nodiscard]] std::vector<IfClause>
+makeThreeRecordingClauses(const std::shared_ptr<std::vector<std::string>>& log,
+                          std::array<bool, 3> values) {
+    std::vector<IfClause> clauses;
+    for (std::size_t index = 0; index != values.size(); ++index) {
+        const std::string number = std::to_string(index + 1);
+        clauses.push_back(makeRecordingClause(
+            std::make_unique<RecordingCondition>(log, "c" + number, values.at(index)), log,
+            "s" + number));
+    }
+    return clauses;
+}
+
+/// The yes() and no() condition functions of T5-IF-1: each writes its label and returns a
+/// fixed Boolean.
+constexpr std::string_view kEchoConditions = "function yes(label: String): Boolean:\n"
+                                             "    echo(label)\n"
+                                             "    return true\n"
+                                             "function no(label: String): Boolean:\n"
+                                             "    echo(label)\n"
+                                             "    return false\n";
+
+} // namespace
+
+TEST_CASE("Plan 0005 IfStmt runs the first true clause's suite and evaluates no later condition") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    auto log = std::make_shared<std::vector<std::string>>();
+
+    SECTION("the first condition is true") {
+        const IfStmt statement(SourceLocation{2, 5},
+                               makeThreeRecordingClauses(log, {true, true, true}),
+                               makeBlockOf(std::make_unique<RecordingNode>(log, "else", false)));
+        const Completion completion = statement.evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Normal);
+        CHECK(completion.value == context.nullObject());
+        CHECK(*log == std::vector<std::string>{"c1", "s1"});
+    }
+    SECTION("a later condition is the first true one") {
+        const IfStmt statement(SourceLocation{2, 5},
+                               makeThreeRecordingClauses(log, {false, true, true}),
+                               makeBlockOf(std::make_unique<RecordingNode>(log, "else", false)));
+        const Completion completion = statement.evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Normal);
+        CHECK(completion.value == context.nullObject());
+        CHECK(*log == std::vector<std::string>{"c1", "c2", "s2"});
+    }
+    SECTION("no condition is true: the else suite runs") {
+        const IfStmt statement(SourceLocation{2, 5},
+                               makeThreeRecordingClauses(log, {false, false, false}),
+                               makeBlockOf(std::make_unique<RecordingNode>(log, "else", false)));
+        const Completion completion = statement.evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Normal);
+        CHECK(completion.value == context.nullObject());
+        CHECK(*log == std::vector<std::string>{"c1", "c2", "c3", "else"});
+    }
+    SECTION("no condition is true and there is no else: nothing runs") {
+        const IfStmt statement(SourceLocation{2, 5},
+                               makeThreeRecordingClauses(log, {false, false, false}), nullptr);
+        const Completion completion = statement.evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Normal);
+        CHECK(completion.value == context.nullObject());
+        CHECK(*log == std::vector<std::string>{"c1", "c2", "c3"});
+    }
+    SECTION("an error in a condition propagates and nothing after it runs") {
+        std::vector<IfClause> clauses;
+        clauses.push_back(makeRecordingClause(
+            std::make_unique<RecordingCondition>(log, "c1", false), log, "s1"));
+        clauses.push_back(
+            makeRecordingClause(std::make_unique<RecordingNode>(log, "c2", true), log, "s2"));
+        clauses.push_back(makeRecordingClause(
+            std::make_unique<RecordingCondition>(log, "c3", true), log, "s3"));
+        const IfStmt statement(SourceLocation{2, 5}, std::move(clauses),
+                               makeBlockOf(std::make_unique<RecordingNode>(log, "else", false)));
+        CHECK_THROWS_AS(evaluateAndDiscard(context, environment, statement), RuntimeError);
+        CHECK(*log == std::vector<std::string>{"c1", "c2"});
+    }
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("Plan 0005 IfStmt runs the selected suite in a new scope that encloses the current one") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    environment->define("keep", std::make_shared<Integer>(1), BindingKind::Variable,
+                        DeclaredType{TypeName::Integer, false});
+    environment->define("flag", std::make_shared<Boolean>(true), BindingKind::Variable,
+                        DeclaredType{TypeName::Boolean, false});
+
+    // A suite that declares `inner` (7) and assigns it to the enclosing `keep`.
+    const auto makeDeclareAndAssignBlock = [] {
+        return makeBlockOf(
+            std::make_unique<LetDecl>(SourceLocation{3, 9}, "inner", SourceLocation{3, 13},
+                                      DeclaredType{TypeName::Integer, false},
+                                      makeIntegerLiteral(7, SourceLocation{3, 26})),
+            std::make_unique<AssignStmt>(SourceLocation{4, 9}, "keep",
+                                         makeIdentifier("inner", SourceLocation{4, 16})));
+    };
+
+    SECTION("the condition is evaluated in the current scope; the if suite's names stay inside") {
+        std::vector<IfClause> clauses;
+        clauses.push_back(IfClause{makeIdentifier("flag", SourceLocation{2, 8}),
+                                   makeDeclareAndAssignBlock()});
+        const IfStmt statement(SourceLocation{2, 5}, std::move(clauses), nullptr);
+        const Completion completion = statement.evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Normal);
+        CHECK_FALSE(environment->lookup("inner").has_value());
+        CHECK(holdsInteger(requireValue(environment->lookup("keep")), 7));
+    }
+    SECTION("the else suite's names stay inside it") {
+        std::vector<IfClause> clauses;
+        clauses.push_back(
+            IfClause{std::make_unique<BooleanLiteral>(SourceLocation{2, 8}, false),
+                     makeBlockOf(std::make_unique<PassStmt>(SourceLocation{3, 9}))});
+        const IfStmt statement(SourceLocation{2, 5}, std::move(clauses),
+                               makeDeclareAndAssignBlock());
+        CHECK(statement.evaluate(context, environment).kind == CompletionKind::Normal);
+        CHECK_FALSE(environment->lookup("inner").has_value());
+        CHECK(holdsInteger(requireValue(environment->lookup("keep")), 7));
+    }
+    SECTION("the statement can be run again: each run gets a fresh scope") {
+        std::vector<IfClause> clauses;
+        clauses.push_back(IfClause{makeIdentifier("flag", SourceLocation{2, 8}),
+                                   makeDeclareAndAssignBlock()});
+        const IfStmt statement(SourceLocation{2, 5}, std::move(clauses), nullptr);
+        CHECK_NOTHROW(evaluateAndDiscard(context, environment, statement));
+        CHECK_NOTHROW(evaluateAndDiscard(context, environment, statement));
+        CHECK_FALSE(environment->lookup("inner").has_value());
+    }
+    SECTION("a return completion leaves the suite unchanged and skips the rest of it") {
+        auto log = std::make_shared<std::vector<std::string>>();
+        std::vector<IfClause> clauses;
+        clauses.push_back(
+            IfClause{std::make_unique<RecordingCondition>(log, "c1", false),
+                     makeBlockOf(std::make_unique<RecordingNode>(log, "s1", false))});
+        clauses.push_back(IfClause{
+            std::make_unique<RecordingCondition>(log, "c2", true),
+            makeBlockOf(std::make_unique<ReturnStmt>(SourceLocation{5, 9}, makeIntegerLiteral(7)),
+                        std::make_unique<RecordingNode>(log, "after return", false))});
+        const IfStmt statement(SourceLocation{2, 5}, std::move(clauses),
+                               makeBlockOf(std::make_unique<RecordingNode>(log, "else", false)));
+        const Completion completion = statement.evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Return);
+        CHECK(holdsInteger(completion.value, 7));
+        CHECK(*log == std::vector<std::string>{"c1", "c2"});
+    }
+    SECTION("a return completion from the else suite is passed through unchanged") {
+        std::vector<IfClause> clauses;
+        clauses.push_back(
+            IfClause{std::make_unique<BooleanLiteral>(SourceLocation{2, 8}, false),
+                     makeBlockOf(std::make_unique<PassStmt>(SourceLocation{3, 9}))});
+        const IfStmt statement(
+            SourceLocation{2, 5}, std::move(clauses),
+            makeBlockOf(std::make_unique<ReturnStmt>(SourceLocation{5, 9},
+                                                     makeIntegerLiteral(8))));
+        const Completion completion = statement.evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Return);
+        CHECK(holdsInteger(completion.value, 8));
+    }
+    SECTION("a null environment is an InternalError") {
+        std::vector<IfClause> clauses;
+        clauses.push_back(
+            IfClause{std::make_unique<BooleanLiteral>(SourceLocation{2, 8}, true),
+                     makeBlockOf(std::make_unique<PassStmt>(SourceLocation{3, 9}))});
+        const IfStmt statement(SourceLocation{2, 5}, std::move(clauses), nullptr);
+        CHECK_THROWS_AS(evaluateAndDiscard(context, nullptr, statement), InternalError);
+    }
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("Plan 0005 IfStmt is bounded by the evaluation-depth guard at if") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    const std::vector<std::unique_ptr<EvaluationDepthGuard>> guards = fillEvaluationDepth(context);
+    auto log = std::make_shared<std::vector<std::string>>();
+    std::vector<IfClause> clauses;
+    clauses.push_back(makeRecordingClause(std::make_unique<RecordingCondition>(log, "c1", true),
+                                          log, "s1"));
+    const IfStmt statement(SourceLocation{4, 5}, std::move(clauses),
+                           makeBlockOf(std::make_unique<RecordingNode>(log, "else", false)));
+    const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, statement));
+    checkRuntimeError(error, RuntimeErrorKind::EvaluationDepthExceeded, SourceLocation{4, 5});
+    CHECK(log->empty());
+    CHECK(context.evaluationDepth() == ExecutionContext::kMaxEvalDepth);
+}
+
+TEST_CASE("T5-COND-4 an IfStmt whose condition evaluates to an Integer raises ConditionType") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    auto log = std::make_shared<std::vector<std::string>>();
+
+    SECTION("the if condition") {
+        std::vector<IfClause> clauses;
+        clauses.push_back(
+            makeRecordingClause(makeIntegerLiteral(1, SourceLocation{2, 8}), log, "s1"));
+        clauses.push_back(makeRecordingClause(
+            std::make_unique<RecordingCondition>(log, "c2", true), log, "s2"));
+        const IfStmt statement(SourceLocation{2, 5}, std::move(clauses),
+                               makeBlockOf(std::make_unique<RecordingNode>(log, "else", false)));
+        const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, statement));
+        checkRuntimeErrorWithMessage(error, RuntimeErrorKind::ConditionType, SourceLocation{2, 8},
+                                     kConditionMustBeBoolean);
+        CHECK(log->empty());
+    }
+    SECTION("an elseif condition") {
+        std::vector<IfClause> clauses;
+        clauses.push_back(makeRecordingClause(
+            std::make_unique<RecordingCondition>(log, "c1", false), log, "s1"));
+        clauses.push_back(
+            makeRecordingClause(makeIntegerLiteral(0, SourceLocation{4, 12}), log, "s2"));
+        clauses.push_back(makeRecordingClause(
+            std::make_unique<RecordingCondition>(log, "c3", true), log, "s3"));
+        const IfStmt statement(SourceLocation{2, 5}, std::move(clauses),
+                               makeBlockOf(std::make_unique<RecordingNode>(log, "else", false)));
+        const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, statement));
+        checkRuntimeErrorWithMessage(error, RuntimeErrorKind::ConditionType, SourceLocation{4, 12},
+                                     kConditionMustBeBoolean);
+        CHECK(*log == std::vector<std::string>{"c1"});
+    }
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("T5-NEST-5 evaluate: an if with 100,000 elseif clauses selects the last one") {
+    constexpr std::size_t kElseifCount = 100'000;
+    SECTION("a hand-built IfStmt") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const auto environment = std::make_shared<Environment>(nullptr);
+        auto log = std::make_shared<std::vector<std::string>>();
+        std::vector<IfClause> clauses;
+        clauses.reserve(kElseifCount + 1);
+        for (std::size_t index = 0; index != kElseifCount; ++index) {
+            clauses.push_back(
+                IfClause{std::make_unique<BooleanLiteral>(SourceLocation{}, false),
+                         makeBlockOf(std::make_unique<RecordingNode>(log, "earlier", false))});
+        }
+        clauses.push_back(makeRecordingClause(
+            std::make_unique<RecordingCondition>(log, "last condition", true), log, "last"));
+        const IfStmt statement(SourceLocation{2, 5}, std::move(clauses),
+                               makeBlockOf(std::make_unique<RecordingNode>(log, "else", false)));
+        const Completion completion = statement.evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Normal);
+        CHECK(*log == std::vector<std::string>{"last condition", "last"});
+        CHECK(context.evaluationDepth() == 0);
+    }
+    SECTION("through the interpreter, from source text") {
+        std::string source = "function t(): Integer:\n    if false:\n        return 0\n";
+        source.reserve(source.size() + kElseifCount * 40 + 128);
+        for (std::size_t index = 0; index != kElseifCount - 1; ++index) {
+            source += "    elseif false:\n        return 1\n";
+        }
+        source += "    elseif true:\n        return 2\n    else:\n        return 3\n";
+        source += withMain({});
+        const ProgramRun run = runNoArguments(ProgramRunInput{source, "t"});
+        CHECK(holdsInteger(run.value, 2));
+    }
+}
+
+TEST_CASE("T5-IF-1 exactly the first true suite runs and later conditions are not evaluated") {
+    constexpr std::array<std::string_view, 3> kLabels{"a", "b", "c"};
+    constexpr std::array<std::string_view, 3> kSuites{"1", "2", "3"};
+    for (std::size_t mask = 0; mask != 8; ++mask) {
+        for (const bool withElse : {false, true}) {
+            std::string body = "function t(): Integer:\n";
+            std::string expected;
+            bool selected = false;
+            for (std::size_t index = 0; index != kLabels.size(); ++index) {
+                const bool value = ((mask >> index) & 1U) != 0;
+                body += index == 0 ? "    if " : "    elseif ";
+                body += std::string(value ? "yes" : "no") + "(\"" + std::string(kLabels.at(index)) +
+                        "\"):\n        echo(\"" + std::string(kSuites.at(index)) + "\")\n";
+                if (!selected) {
+                    expected += kLabels.at(index);
+                    if (value) {
+                        expected += kSuites.at(index);
+                        selected = true;
+                    }
+                }
+            }
+            if (withElse) {
+                body += "    else:\n        echo(\"4\")\n";
+                if (!selected) {
+                    expected += "4";
+                }
+            }
+            body += "    return 0\n";
+            DYNAMIC_SECTION("conditions " << mask << (withElse ? " with else" : " without else")) {
+                const ProgramRun run = runNoArguments(ProgramRunInput{
+                    std::string(kEchoConditions) + body + withMain({}), "t"});
+                CHECK(holdsInteger(run.value, 0));
+                CHECK(run.output == expected);
+            }
+        }
+    }
+}
+
+TEST_CASE("T5-IF-2 return inside an if, elseif, or else suite returns from the function") {
+    SECTION("each kind of suite returns its value and nothing after the statement runs") {
+        const ProgramRun run = runNoArguments(
+            ProgramRunInput{"function pick(n: Integer): Integer:\n"
+                            "    if n == 0:\n"
+                            "        return 10\n"
+                            "    elseif n == 1:\n"
+                            "        return 11\n"
+                            "    else:\n"
+                            "        return 12\n"
+                            "    echo(\"after\")\n"
+                            "    return 99\n"
+                            "function t(): Integer:\n"
+                            "    return pick(0) * 10000 + pick(1) * 100 + pick(2)\n" +
+                                withMain({}),
+                            "t"});
+        CHECK(holdsInteger(run.value, 101112));
+        CHECK(run.output.empty());
+    }
+    SECTION("return from a nested suite returns from the function") {
+        const ProgramRun run = runNoArguments(
+            ProgramRunInput{"function t(): Integer:\n"
+                            "    if true:\n"
+                            "        if false:\n"
+                            "            return 1\n"
+                            "        else:\n"
+                            "            bound:\n"
+                            "                return 7\n"
+                            "        echo(\"inner after\")\n"
+                            "    echo(\"outer after\")\n"
+                            "    return 8\n" +
+                                withMain({}),
+                            "t"});
+        CHECK(holdsInteger(run.value, 7));
+        CHECK(run.output.empty());
+    }
+    SECTION("a block-local value can be returned") {
+        const ProgramRun run = runNoArguments(
+            ProgramRunInput{"function t(): String:\n"
+                            "    if false:\n"
+                            "        return \"no\"\n"
+                            "    elseif true:\n"
+                            "        let s: String = \"local\"\n"
+                            "        return s\n" +
+                                withMain({}),
+                            "t"});
+        CHECK(holdsStringValue(run.value, "local"));
+    }
+}
+
+TEST_CASE("T5-IF-4 MissingReturn is raised only when the path without return runs") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, "function f(n: Integer): Integer:\n"
+                            "    if n == 0:\n"
+                            "        return 1\n"
+                            "    elseif n == 1:\n"
+                            "        return 2\n"
+                            "function zero(): Integer:\n"
+                            "    return f(0)\n"
+                            "function one(): Integer:\n"
+                            "    return f(1)\n"
+                            "function two(): Integer:\n"
+                            "    return f(2)\n" +
+                                withMain({}));
+    REQUIRE(module != nullptr);
+    CHECK(holdsInteger(callNoArguments(context, *module, "zero"), 1));
+    CHECK(holdsInteger(callNoArguments(context, *module, "one"), 2));
+    const RuntimeError error = runtimeErrorOfCall(context, *module, "two");
+    checkRuntimeError(error, RuntimeErrorKind::MissingReturn, SourceLocation{1, 10});
+    CHECK(context.evaluationDepth() == 0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 5: WhileStmt evaluation (sections 4.4, 4.7, 4.14, 4.16, 6.2).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// Weak observers of every Environment that a probe node saw, so a test can count how many of
+/// them are still alive without any counter in the interpreter.
+struct EnvironmentObservations {
+    std::vector<std::weak_ptr<Environment>> observers;
+    /// The number of probe evaluations that found the environment of an earlier evaluation
+    /// still alive (used by RollingEnvironmentProbe only).
+    std::size_t staleEnvironments = 0;
+};
+
+/// The number of observed Environment objects in @p observations that are still alive.
+[[nodiscard]] std::size_t liveEnvironmentCount(const EnvironmentObservations& observations) {
+    std::size_t live = 0;
+    for (const std::weak_ptr<Environment>& observer : observations.observers) {
+        if (!observer.expired()) {
+            ++live;
+        }
+    }
+    return live;
+}
+
+/// A test-only statement that records a weak observer of the environment it runs in and of
+/// every enclosing environment, then completes normally with `null`.
+class EnvironmentChainProbe final : public ASTNode {
+public:
+    explicit EnvironmentChainProbe(std::shared_ptr<EnvironmentObservations> observations)
+        : ASTNode(SourceLocation{}), observations_(std::move(observations)) {}
+
+    [[nodiscard]] NodeKind kind() const noexcept override { return NodeKind::PassStmt; }
+
+    [[nodiscard]] Completion evaluate(ExecutionContext& context,
+                                      const std::shared_ptr<Environment>& environment)
+        const override {
+        for (const std::shared_ptr<Environment>* link = &environment; *link != nullptr;
+             link = &(*link)->enclosingScope()) {
+            observations_->observers.emplace_back(*link);
+        }
+        return Completion{CompletionKind::Normal, context.nullObject()};
+    }
+
+    void detachChildren(std::unique_ptr<ASTNode>& /*worklistHead*/) noexcept override {}
+
+private:
+    std::shared_ptr<EnvironmentObservations> observations_;
+};
+
+/// A test-only statement that checks that the environment of its previous evaluation has been
+/// released, then observes the current one. Completes normally with `null`.
+class RollingEnvironmentProbe final : public ASTNode {
+public:
+    explicit RollingEnvironmentProbe(std::shared_ptr<EnvironmentObservations> observations)
+        : ASTNode(SourceLocation{}), observations_(std::move(observations)) {}
+
+    [[nodiscard]] NodeKind kind() const noexcept override { return NodeKind::PassStmt; }
+
+    [[nodiscard]] Completion evaluate(ExecutionContext& context,
+                                      const std::shared_ptr<Environment>& environment)
+        const override {
+        if (observations_->observers.empty()) {
+            observations_->observers.emplace_back(environment);
+        } else {
+            if (!observations_->observers.front().expired()) {
+                ++observations_->staleEnvironments;
+            }
+            observations_->observers.front() = environment;
+        }
+        return Completion{CompletionKind::Normal, context.nullObject()};
+    }
+
+    void detachChildren(std::unique_ptr<ASTNode>& /*worklistHead*/) noexcept override {}
+
+private:
+    std::shared_ptr<EnvironmentObservations> observations_;
+};
+
+/// `i != limit`, with `i` at @p location.
+[[nodiscard]] std::unique_ptr<ASTNode> makeCounterCondition(std::int64_t limit,
+                                                            SourceLocation location = {}) {
+    return std::make_unique<BinaryExpr>(BinaryOperator::NotEqual, location,
+                                        makeIdentifier("i", location), makeIntegerLiteral(limit));
+}
+
+/// `i = i + 1`.
+[[nodiscard]] std::unique_ptr<ASTNode> makeCounterIncrement() {
+    return std::make_unique<AssignStmt>(
+        SourceLocation{}, "i",
+        std::make_unique<BinaryExpr>(BinaryOperator::Add, SourceLocation{}, makeIdentifier("i"),
+                                     makeIntegerLiteral(1)));
+}
+
+/// A Block holding @p statements in order.
+[[nodiscard]] std::unique_ptr<Block>
+makeBlockOfAll(std::vector<std::unique_ptr<ASTNode>> statements) {
+    return std::make_unique<Block>(SourceLocation{}, std::move(statements));
+}
+
+/// @p count suites that cycle `if true:`, `while true:`, and `bound:` from the outermost inward,
+/// each nested in the one before it, with @p innermost as the innermost suite's statements.
+[[nodiscard]] std::unique_ptr<ASTNode>
+makeCyclingSuites(std::size_t count, std::vector<std::unique_ptr<ASTNode>> innermost) {
+    std::unique_ptr<Block> block = makeBlockOfAll(std::move(innermost));
+    std::unique_ptr<ASTNode> suite;
+    for (std::size_t level = count; level != 0; --level) {
+        if (level % 3 == 1) {
+            std::vector<IfClause> clauses;
+            clauses.push_back(
+                IfClause{std::make_unique<BooleanLiteral>(SourceLocation{}, true),
+                         std::move(block)});
+            suite = std::make_unique<IfStmt>(SourceLocation{}, std::move(clauses), nullptr);
+        } else if (level % 3 == 2) {
+            suite = std::make_unique<WhileStmt>(
+                SourceLocation{}, std::make_unique<BooleanLiteral>(SourceLocation{}, true),
+                std::move(block));
+        } else {
+            suite = std::make_unique<BoundStmt>(SourceLocation{}, std::move(block));
+        }
+        if (level != 1) {
+            block = makeBlockOf(std::move(suite));
+        }
+    }
+    return suite;
+}
+
+/// The T5-NEST-11 `deep` function as source text: 255 suites cycling `if true:`, `while true:`,
+/// and `bound:`, with @p innermost (one or more lines, each ending in a newline, without
+/// indentation) at the innermost level.
+[[nodiscard]] std::string deepFunctionSource(std::span<const std::string_view> innermost) {
+    constexpr std::size_t kSuites = 255;
+    std::string source = "function deep(): String:\n";
+    for (std::size_t level = 1; level != kSuites + 1; ++level) {
+        source += std::string(4 * level, ' ');
+        if (level % 3 == 1) {
+            source += "if true:\n";
+        } else if (level % 3 == 2) {
+            source += "while true:\n";
+        } else {
+            source += "bound:\n";
+        }
+    }
+    for (const std::string_view line : innermost) {
+        source += std::string(4 * (kSuites + 1), ' ') + std::string(line) + "\n";
+    }
+    return source;
+}
+
+} // namespace
+
+TEST_CASE("Plan 0005 WhileStmt checks its condition before every iteration and once more") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    environment->define("i", std::make_shared<Integer>(0), BindingKind::Variable,
+                        DeclaredType{TypeName::Integer, false});
+    auto log = std::make_shared<std::vector<std::string>>();
+
+    SECTION("a condition that starts false runs the body 0 times") {
+        const WhileStmt statement(
+            SourceLocation{2, 5}, std::make_unique<RecordingCondition>(log, "c", false),
+            makeBlockOf(std::make_unique<RecordingNode>(log, "body", false)));
+        const Completion completion = statement.evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Normal);
+        CHECK(completion.value == context.nullObject());
+        CHECK(*log == std::vector<std::string>{"c"});
+    }
+    SECTION("a counter runs the body n times and the condition n + 1 times") {
+        std::vector<std::unique_ptr<ASTNode>> statements;
+        statements.push_back(std::make_unique<RecordingNode>(log, "body", false));
+        statements.push_back(makeCounterIncrement());
+        const WhileStmt statement(SourceLocation{2, 5}, makeCounterCondition(3),
+                                  makeBlockOfAll(std::move(statements)));
+        const Completion completion = statement.evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Normal);
+        CHECK(completion.value == context.nullObject());
+        CHECK(*log == std::vector<std::string>{"body", "body", "body"});
+        CHECK(holdsInteger(requireValue(environment->lookup("i")), 3));
+    }
+    SECTION("a return completion ends the loop and skips the rest of the body") {
+        const WhileStmt statement(
+            SourceLocation{2, 5}, std::make_unique<RecordingCondition>(log, "c", true),
+            makeBlockOf(std::make_unique<ReturnStmt>(SourceLocation{3, 9}, makeIntegerLiteral(7)),
+                        std::make_unique<RecordingNode>(log, "after return", false)));
+        const Completion completion = statement.evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Return);
+        CHECK(holdsInteger(completion.value, 7));
+        CHECK(*log == std::vector<std::string>{"c"});
+    }
+    SECTION("each iteration runs the body in a new scope; its names stay inside") {
+        std::vector<std::unique_ptr<ASTNode>> statements;
+        statements.push_back(std::make_unique<LetDecl>(SourceLocation{3, 9}, "inner",
+                                                       SourceLocation{3, 13},
+                                                       DeclaredType{TypeName::Integer, false},
+                                                       makeIdentifier("i")));
+        statements.push_back(makeCounterIncrement());
+        const WhileStmt statement(SourceLocation{2, 5}, makeCounterCondition(2),
+                                  makeBlockOfAll(std::move(statements)));
+        CHECK(statement.evaluate(context, environment).kind == CompletionKind::Normal);
+        CHECK_FALSE(environment->lookup("inner").has_value());
+    }
+    SECTION("a runtime error in the body propagates and ends the loop") {
+        const WhileStmt statement(
+            SourceLocation{2, 5}, std::make_unique<RecordingCondition>(log, "c", true),
+            makeBlockOf(std::make_unique<RecordingNode>(log, "failing", true)));
+        CHECK_THROWS_AS(evaluateAndDiscard(context, environment, statement), RuntimeError);
+        CHECK(*log == std::vector<std::string>{"c", "failing"});
+    }
+    SECTION("a null environment is an InternalError") {
+        const WhileStmt statement(SourceLocation{2, 5},
+                                  std::make_unique<BooleanLiteral>(SourceLocation{2, 11}, false),
+                                  makeBlockOf(std::make_unique<PassStmt>(SourceLocation{3, 9})));
+        CHECK_THROWS_AS(evaluateAndDiscard(context, nullptr, statement), InternalError);
+    }
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("Plan 0005 WhileStmt is bounded by the evaluation-depth guard at while") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    const std::vector<std::unique_ptr<EvaluationDepthGuard>> guards = fillEvaluationDepth(context);
+    auto log = std::make_shared<std::vector<std::string>>();
+    const WhileStmt statement(SourceLocation{4, 5},
+                              std::make_unique<RecordingCondition>(log, "c", true),
+                              makeBlockOf(std::make_unique<RecordingNode>(log, "body", false)));
+    const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, statement));
+    checkRuntimeError(error, RuntimeErrorKind::EvaluationDepthExceeded, SourceLocation{4, 5});
+    CHECK(log->empty());
+    CHECK(context.evaluationDepth() == ExecutionContext::kMaxEvalDepth);
+}
+
+TEST_CASE("T5-COND-4 a WhileStmt whose condition evaluates to an Integer raises ConditionType") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    environment->define("i", std::make_shared<Integer>(0), BindingKind::Variable,
+                        DeclaredType{TypeName::Integer, false});
+    auto log = std::make_shared<std::vector<std::string>>();
+
+    SECTION("on the first check") {
+        const WhileStmt statement(SourceLocation{2, 5},
+                                  makeIntegerLiteral(1, SourceLocation{2, 11}),
+                                  makeBlockOf(std::make_unique<RecordingNode>(log, "body", false)));
+        const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, statement));
+        checkRuntimeErrorWithMessage(error, RuntimeErrorKind::ConditionType, SourceLocation{2, 11},
+                                     kConditionMustBeBoolean);
+        CHECK(log->empty());
+    }
+    SECTION("on a later check, after the body changed the condition's value") {
+        // The condition is the variable `i`: first a Boolean, then an Integer after the body runs.
+        environment->define("flag", std::make_shared<Boolean>(true), BindingKind::Variable,
+                            DeclaredType{TypeName::Object, false});
+        const WhileStmt statement(
+            SourceLocation{2, 5}, makeIdentifier("flag", SourceLocation{2, 11}),
+            makeBlockOf(std::make_unique<RecordingNode>(log, "body", false),
+                        std::make_unique<AssignStmt>(SourceLocation{4, 9}, "flag",
+                                                     makeIntegerLiteral(1))));
+        const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, statement));
+        checkRuntimeErrorWithMessage(error, RuntimeErrorKind::ConditionType, SourceLocation{2, 11},
+                                     kConditionMustBeBoolean);
+        CHECK(*log == std::vector<std::string>{"body"});
+    }
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("T5-WHILE-1 a while loop runs 0 or n times and return inside it returns") {
+    SECTION("0 times when the condition starts false") {
+        const ProgramRun run = runNoArguments(
+            ProgramRunInput{"function t(): Integer:\n"
+                            "    while false:\n"
+                            "        echo(\"x\")\n"
+                            "    return 0\n" +
+                                withMain({}),
+                            "t"});
+        CHECK(holdsInteger(run.value, 0));
+        CHECK(run.output.empty());
+    }
+    SECTION("n times for a counter") {
+        const ProgramRun run = runNoArguments(
+            ProgramRunInput{"function t(): Integer:\n"
+                            "    let i: Integer = 0\n"
+                            "    while i != 3:\n"
+                            "        echo(\"a\")\n"
+                            "        i = i + 1\n"
+                            "    return i\n" +
+                                withMain({}),
+                            "t"});
+        CHECK(holdsInteger(run.value, 3));
+        CHECK(run.output == "aaa");
+    }
+    SECTION("return inside the body ends the loop and the function") {
+        const ProgramRun run = runNoArguments(
+            ProgramRunInput{"function firstOver(n: Integer): Integer:\n"
+                            "    let i: Integer = 0\n"
+                            "    while true:\n"
+                            "        if i == n:\n"
+                            "            return i\n"
+                            "        i = i + 1\n"
+                            "    return 0\n"
+                            "function t(): Integer:\n"
+                            "    return firstOver(5)\n" +
+                                withMain({}),
+                            "t"});
+        CHECK(holdsInteger(run.value, 5));
+        CHECK(run.output.empty());
+    }
+    SECTION("a block-local value can be returned from the body") {
+        const ProgramRun run = runNoArguments(
+            ProgramRunInput{"function t(): String:\n"
+                            "    while true:\n"
+                            "        let s: String = \"local\"\n"
+                            "        return s\n" +
+                                withMain({}),
+                            "t"});
+        CHECK(holdsStringValue(run.value, "local"));
+    }
+}
+
+TEST_CASE("T5-WHILE-2 1,000,000 iterations do not grow the live environments") {
+    constexpr std::int64_t kIterations = 1'000'000;
+    SECTION("a hand-built loop releases each iteration's environment before the next") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const auto environment = std::make_shared<Environment>(nullptr);
+        environment->define("i", std::make_shared<Integer>(0), BindingKind::Variable,
+                            DeclaredType{TypeName::Integer, false});
+        auto observations = std::make_shared<EnvironmentObservations>();
+        std::vector<std::unique_ptr<ASTNode>> statements;
+        statements.push_back(std::make_unique<LetDecl>(
+            SourceLocation{}, "t", SourceLocation{}, DeclaredType{TypeName::String, false},
+            std::make_unique<StringLiteral>(SourceLocation{}, "text")));
+        statements.push_back(std::make_unique<RollingEnvironmentProbe>(observations));
+        statements.push_back(makeCounterIncrement());
+        const WhileStmt statement(SourceLocation{2, 5}, makeCounterCondition(kIterations),
+                                  makeBlockOfAll(std::move(statements)));
+        const Completion completion = statement.evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Normal);
+        CHECK(holdsInteger(requireValue(environment->lookup("i")), kIterations));
+        CHECK(observations->staleEnvironments == 0);
+        CHECK(liveEnvironmentCount(*observations) == 0);
+        CHECK(context.evaluationDepth() == 0);
+    }
+    SECTION("through the interpreter, from source text") {
+        const ProgramRun run = runNoArguments(
+            ProgramRunInput{"function t(): Integer:\n"
+                            "    let i: Integer = 0\n"
+                            "    while i != 1000000:\n"
+            "        let value: String = \"text\"\n"
+                            "        i = i + 1\n"
+                            "    return i\n" +
+                                withMain({}),
+                            "t"});
+        CHECK(holdsInteger(run.value, kIterations));
+        CHECK(run.output.empty());
+    }
+}
+
+TEST_CASE("T5-NEST-11 a return or runtime error at the deepest suite releases every environment") {
+    constexpr std::size_t kSuites = 255;
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    auto observations = std::make_shared<EnvironmentObservations>();
+
+    SECTION("return of a block-local String") {
+        std::vector<std::unique_ptr<ASTNode>> innermost;
+        innermost.push_back(std::make_unique<LetDecl>(
+            SourceLocation{}, "s", SourceLocation{}, DeclaredType{TypeName::String, false},
+            std::make_unique<StringLiteral>(SourceLocation{}, "deep")));
+        innermost.push_back(std::make_unique<EnvironmentChainProbe>(observations));
+        innermost.push_back(std::make_unique<ReturnStmt>(SourceLocation{}, makeIdentifier("s")));
+        const std::unique_ptr<ASTNode> suites = makeCyclingSuites(kSuites, std::move(innermost));
+
+        const std::size_t liveBefore = 1; // the test's own environment
+        const Completion completion = suites->evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Return);
+        // The probe saw the test's environment and one environment per suite.
+        CHECK(observations->observers.size() == kSuites + 1);
+        CHECK(liveEnvironmentCount(*observations) == liveBefore);
+        CHECK(holdsStringValue(completion.value, "deep"));
+    }
+    SECTION("a runtime error, caught by the test") {
+        std::vector<std::unique_ptr<ASTNode>> innermost;
+        innermost.push_back(std::make_unique<EnvironmentChainProbe>(observations));
+        innermost.push_back(std::make_unique<LetDecl>(
+            SourceLocation{257, 1025}, "o", SourceLocation{257, 1029},
+            DeclaredType{TypeName::Object, false},
+            std::make_unique<StringLiteral>(SourceLocation{257, 1041}, "a")));
+        innermost.push_back(std::make_unique<LetDecl>(
+            SourceLocation{258, 1025}, "i", SourceLocation{258, 1029},
+            DeclaredType{TypeName::Integer, false},
+            makeIdentifier("o", SourceLocation{258, 1042})));
+        const std::unique_ptr<ASTNode> suites = makeCyclingSuites(kSuites, std::move(innermost));
+
+        const std::size_t liveBefore = 1; // the test's own environment
+        const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, *suites));
+        checkRuntimeError(error, RuntimeErrorKind::AssignmentType, SourceLocation{258, 1042});
+        CHECK(observations->observers.size() == kSuites + 1);
+        CHECK(liveEnvironmentCount(*observations) == liveBefore);
+    }
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("T5-NEST-11 through the interpreter: deep() returns from 255 nested suites") {
+    constexpr std::array<std::string_view, 2> kReturnLines{"let s: String = \"deep\"",
+                                                           "return s"};
+    const ProgramRun run =
+        runNoArguments(ProgramRunInput{deepFunctionSource(kReturnLines) + withMain({}), "deep"});
+    CHECK(holdsStringValue(run.value, "deep"));
+
+    constexpr std::array<std::string_view, 2> kErrorLines{"let o: Object = \"a\"",
+                                                          "let i: Integer = o"};
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, deepFunctionSource(kErrorLines) + withMain({}));
+    REQUIRE(module != nullptr);
+    const RuntimeError error = runtimeErrorOfCall(context, *module, "deep");
+    checkRuntimeError(error, RuntimeErrorKind::AssignmentType, SourceLocation{258, 1042});
+    CHECK(context.evaluationDepth() == 0);
+    CHECK(output.bytes().empty());
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 7: ConditionalExpr evaluation (sections 4.5, 4.9, 4.16).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// A ConditionalExpr at @p location whose condition is a RecordingCondition logging `c` with
+/// the value @p condition, and whose branches are RecordingNodes logging `then` and `else`.
+[[nodiscard]] std::unique_ptr<ConditionalExpr>
+makeRecordingConditional(const std::shared_ptr<std::vector<std::string>>& log, bool condition,
+                         SourceLocation location = {}) {
+    return std::make_unique<ConditionalExpr>(
+        location, std::make_unique<RecordingCondition>(log, "c", condition),
+        std::make_unique<RecordingNode>(log, "then", false),
+        std::make_unique<RecordingNode>(log, "else", false));
+}
+
+} // namespace
+
+TEST_CASE("Plan 0005 ConditionalExpr evaluates the condition once, then only the selected branch") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    auto log = std::make_shared<std::vector<std::string>>();
+
+    SECTION("a true condition selects the then branch") {
+        const std::unique_ptr<ConditionalExpr> expression = makeRecordingConditional(log, true);
+        const Completion completion = expression->evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Normal);
+        CHECK(holdsInteger(completion.value, 1));
+        CHECK(*log == std::vector<std::string>{"c", "then"});
+    }
+    SECTION("a false condition selects the else branch") {
+        const std::unique_ptr<ConditionalExpr> expression = makeRecordingConditional(log, false);
+        const Completion completion = expression->evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Normal);
+        CHECK(holdsInteger(completion.value, 1));
+        CHECK(*log == std::vector<std::string>{"c", "else"});
+    }
+    SECTION("an error in the condition propagates and no branch is evaluated") {
+        const ConditionalExpr expression(SourceLocation{2, 12},
+                                         std::make_unique<RecordingNode>(log, "c", true),
+                                         std::make_unique<RecordingNode>(log, "then", false),
+                                         std::make_unique<RecordingNode>(log, "else", false));
+        CHECK_THROWS_AS(evaluateAndDiscard(context, environment, expression), RuntimeError);
+        CHECK(*log == std::vector<std::string>{"c"});
+    }
+    SECTION("an error in the selected branch propagates") {
+        const ConditionalExpr expression(
+            SourceLocation{2, 12}, std::make_unique<RecordingCondition>(log, "c", false),
+            std::make_unique<RecordingNode>(log, "then", false),
+            std::make_unique<RecordingNode>(log, "else", true));
+        CHECK_THROWS_AS(evaluateAndDiscard(context, environment, expression), RuntimeError);
+        CHECK(*log == std::vector<std::string>{"c", "else"});
+    }
+    SECTION("a null environment is an InternalError") {
+        const std::unique_ptr<ConditionalExpr> expression = makeRecordingConditional(log, true);
+        CHECK_THROWS_AS(evaluateAndDiscard(context, nullptr, *expression), InternalError);
+    }
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("Plan 0005 ConditionalExpr's value is the selected branch's object, not a copy") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    const auto first = std::make_shared<String>("first");
+    const auto second = std::make_shared<String>("second");
+    environment->define("a", first, BindingKind::Variable, DeclaredType{TypeName::String, false});
+    environment->define("b", second, BindingKind::Variable, DeclaredType{TypeName::String, false});
+
+    SECTION("the then branch") {
+        const ConditionalExpr expression(
+            SourceLocation{2, 12}, std::make_unique<BooleanLiteral>(SourceLocation{2, 15}, true),
+            makeIdentifier("a", SourceLocation{2, 25}), makeIdentifier("b", SourceLocation{2, 32}));
+        const Completion completion = expression.evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Normal);
+        CHECK(completion.value == first);
+    }
+    SECTION("the else branch") {
+        const ConditionalExpr expression(
+            SourceLocation{2, 12}, std::make_unique<BooleanLiteral>(SourceLocation{2, 15}, false),
+            makeIdentifier("a", SourceLocation{2, 26}), makeIdentifier("b", SourceLocation{2, 33}));
+        const Completion completion = expression.evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Normal);
+        CHECK(completion.value == second);
+    }
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("Plan 0005 ConditionalExpr is bounded by the evaluation-depth guard at if") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    const std::vector<std::unique_ptr<EvaluationDepthGuard>> guards = fillEvaluationDepth(context);
+    auto log = std::make_shared<std::vector<std::string>>();
+    const std::unique_ptr<ConditionalExpr> expression =
+        makeRecordingConditional(log, true, SourceLocation{3, 12});
+    const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, *expression));
+    checkRuntimeError(error, RuntimeErrorKind::EvaluationDepthExceeded, SourceLocation{3, 12});
+    CHECK(log->empty());
+    CHECK(context.evaluationDepth() == ExecutionContext::kMaxEvalDepth);
+}
+
+TEST_CASE(
+    "T5-COND-4 a ConditionalExpr whose condition evaluates to an Integer raises ConditionType") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    auto log = std::make_shared<std::vector<std::string>>();
+    const ConditionalExpr expression(SourceLocation{2, 12},
+                                     makeIntegerLiteral(1, SourceLocation{2, 15}),
+                                     std::make_unique<RecordingNode>(log, "then", false),
+                                     std::make_unique<RecordingNode>(log, "else", false));
+    const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, expression));
+    checkRuntimeErrorWithMessage(error, RuntimeErrorKind::ConditionType, SourceLocation{2, 15},
+                                 kConditionMustBeBoolean);
+    CHECK(log->empty());
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("T5-TERN-2 the unselected branch is never evaluated and the condition runs once") {
+    // g() writes `g`; yes() and no() write their label and return a fixed Boolean.
+    const std::string functions = std::string(kEchoConditions) + "function g(): String:\n"
+                                                                 "    echo(\"g\")\n"
+                                                                 "    return \"g\"\n";
+    SECTION("if true then \"x\" else g() does not call g") {
+        const ProgramRun run = runNoArguments(ProgramRunInput{
+            functions + "function t(): String:\n    return if true then \"x\" else g()\n" +
+                withMain({}),
+            "t"});
+        CHECK(holdsStringValue(run.value, "x"));
+        CHECK(run.output.empty());
+    }
+    SECTION("if false then g() else \"x\" does not call g") {
+        const ProgramRun run = runNoArguments(ProgramRunInput{
+            functions + "function t(): String:\n    return if false then g() else \"x\"\n" +
+                withMain({}),
+            "t"});
+        CHECK(holdsStringValue(run.value, "x"));
+        CHECK(run.output.empty());
+    }
+    SECTION("the condition is evaluated exactly once") {
+        const ProgramRun run = runNoArguments(ProgramRunInput{
+            functions + "function t(): String:\n"
+                        "    return if yes(\"c\") then \"x\" else g()\n" +
+                withMain({}),
+            "t"});
+        CHECK(holdsStringValue(run.value, "x"));
+        CHECK(run.output == "c");
+        const ProgramRun other = runNoArguments(ProgramRunInput{
+            functions + "function t(): String:\n"
+                        "    return if no(\"c\") then g() else \"x\"\n" +
+                withMain({}),
+            "t"});
+        CHECK(holdsStringValue(other.value, "x"));
+        CHECK(other.output == "c");
+    }
+}
+
+TEST_CASE("T5-NEST-2 evaluate: 255 right-nested ternaries") {
+    const auto source = [](std::string_view condition) {
+        std::string text = "function t(): Integer:\n    let c: Boolean = " +
+                           std::string(condition) + "\n    return ";
+        for (std::size_t index = 0; index != 255; ++index) {
+            text += "if c then 1 else ";
+        }
+        return text + "0\n" + withMain({});
+    };
+    SECTION("every condition false: the innermost else branch") {
+        const ProgramRun run = runNoArguments(ProgramRunInput{source("false"), "t"});
+        CHECK(holdsInteger(run.value, 0));
+    }
+    SECTION("every condition true: the outermost then branch") {
+        const ProgramRun run = runNoArguments(ProgramRunInput{source("true"), "t"});
+        CHECK(holdsInteger(run.value, 1));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 12: CastExpr evaluation (sections 4.10, 4.13, 4.16, 5.4).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// The String value returned by `t()` in @p declarations (plus the trailing `main`).
+[[nodiscard]] std::shared_ptr<Object> valueOfT(std::string_view declarations) {
+    return runNoArguments(ProgramRunInput{withMain(declarations), "t"}).value;
+}
+
+/// `function t(): String:\n    return <expression>\n`.
+[[nodiscard]] std::string returnsString(std::string_view expression) {
+    return "function t(): String:\n    return " + std::string(expression) + "\n";
+}
+
+/// One invalid cast of plan 0005 section 4.10: the `return` expression, the column of the
+/// operand's first byte on line 2, and the expected message.
+struct InvalidCastCase {
+    std::string_view expression;
+    std::size_t column;
+    std::string_view message;
+};
+
+/// The invalid examples of plan 0005 section 4.10 whose operand is a literal. `    return ` is
+/// 11 bytes, so each operand's column is 12 plus the length of `(T) `.
+constexpr std::array<InvalidCastCase, 6> kInvalidLiteralCasts{{
+    {"(Integer) 1.5", 22, "value cannot be cast to Integer"},
+    {"(Integer) \"1\"", 22, "value cannot be cast to Integer"},
+    {"(Float) \"1.0\"", 20, "value cannot be cast to Float"},
+    {"(String) true", 21, "value cannot be cast to String"},
+    {"(Boolean) 1", 22, "value cannot be cast to Boolean"},
+    {"(String) null", 21, "value cannot be cast to String"},
+}};
+
+} // namespace
+
+TEST_CASE("Plan 0005 CastExpr evaluates its operand once, then converts its value") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    auto log = std::make_shared<std::vector<std::string>>();
+
+    SECTION("Integer to String: a new String holding the decimal text") {
+        const CastExpr expression(SourceLocation{2, 12}, TypeName::String,
+                                  std::make_unique<RecordingNode>(log, "x", false));
+        const Completion completion = expression.evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Normal);
+        CHECK(holdsStringValue(completion.value, "1"));
+        CHECK(*log == std::vector<std::string>{"x"});
+    }
+    SECTION("Integer to Float: a new Float holding the nearest double") {
+        const CastExpr expression(SourceLocation{2, 12}, TypeName::Float,
+                                  std::make_unique<RecordingNode>(log, "x", false));
+        const Completion completion = expression.evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Normal);
+        CHECK(floatBits(requireFloat(completion.value)) == floatBits(1.0));
+        CHECK(*log == std::vector<std::string>{"x"});
+    }
+    SECTION("any other pair is CastType at the operand, after the operand ran once") {
+        const CastExpr recorded(SourceLocation{2, 12}, TypeName::Boolean,
+                                std::make_unique<RecordingNode>(log, "x", false));
+        CHECK_THROWS_AS(evaluateAndDiscard(context, environment, recorded), RuntimeError);
+        CHECK(*log == std::vector<std::string>{"x"});
+
+        const CastExpr literal(SourceLocation{2, 12}, TypeName::Boolean,
+                               makeIntegerLiteral(1, SourceLocation{2, 22}));
+        const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, literal));
+        checkRuntimeErrorWithMessage(error, RuntimeErrorKind::CastType, SourceLocation{2, 22},
+                                     "value cannot be cast to Boolean");
+    }
+    SECTION("an error in the operand propagates unchanged") {
+        const CastExpr expression(SourceLocation{2, 12}, TypeName::String,
+                                  std::make_unique<RecordingNode>(log, "x", true));
+        const RuntimeError error =
+            requireValue(runtimeErrorFrom(context, environment, expression));
+        CHECK(error.kind() == RuntimeErrorKind::ArgumentType);
+        CHECK(*log == std::vector<std::string>{"x"});
+    }
+    SECTION("a null environment is an InternalError") {
+        const CastExpr expression(SourceLocation{2, 12}, TypeName::String,
+                                  std::make_unique<RecordingNode>(log, "x", false));
+        CHECK_THROWS_AS(evaluateAndDiscard(context, nullptr, expression), InternalError);
+    }
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("Plan 0005 a same-type CastExpr returns the operand's object, not a copy (D12)") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    const auto integer = std::make_shared<Integer>(5);
+    const auto string = std::make_shared<String>("a");
+    const auto symbol = std::make_shared<Symbol>();
+    environment->define("i", integer, BindingKind::Variable,
+                        DeclaredType{TypeName::Integer, false});
+    environment->define("s", string, BindingKind::Variable, DeclaredType{TypeName::String, false});
+    environment->define("y", symbol, BindingKind::Variable, DeclaredType{TypeName::Symbol, false});
+
+    SECTION("(Integer) i") {
+        const CastExpr expression(SourceLocation{2, 12}, TypeName::Integer,
+                                  makeIdentifier("i", SourceLocation{2, 22}));
+        CHECK(expression.evaluate(context, environment).value == integer);
+    }
+    SECTION("(String) s") {
+        const CastExpr expression(SourceLocation{2, 12}, TypeName::String,
+                                  makeIdentifier("s", SourceLocation{2, 21}));
+        CHECK(expression.evaluate(context, environment).value == string);
+    }
+    SECTION("(Symbol) y") {
+        const CastExpr expression(SourceLocation{2, 12}, TypeName::Symbol,
+                                  makeIdentifier("y", SourceLocation{2, 21}));
+        CHECK(expression.evaluate(context, environment).value == symbol);
+    }
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("Plan 0005 CastExpr is bounded by the evaluation-depth guard at its (") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    const std::vector<std::unique_ptr<EvaluationDepthGuard>> guards = fillEvaluationDepth(context);
+    auto log = std::make_shared<std::vector<std::string>>();
+    const CastExpr expression(SourceLocation{3, 12}, TypeName::String,
+                              std::make_unique<RecordingNode>(log, "x", false));
+    const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, expression));
+    checkRuntimeError(error, RuntimeErrorKind::EvaluationDepthExceeded, SourceLocation{3, 12});
+    CHECK(log->empty());
+    CHECK(context.evaluationDepth() == ExecutionContext::kMaxEvalDepth);
+}
+
+TEST_CASE("T5-CAST-1 Integer to String gives the decimal text") {
+    CHECK(holdsStringValue(valueOfT(returnsString("(String) 0")), "0"));
+    CHECK(holdsStringValue(valueOfT(returnsString("(String) 1")), "1"));
+    CHECK(holdsStringValue(valueOfT(returnsString("(String) -1")), "-1"));
+    CHECK(holdsStringValue(valueOfT(returnsString("(String) 42")), "42"));
+    CHECK(holdsStringValue(valueOfT(returnsString("(String) " + std::string(kInt64Max))),
+                           kInt64Max));
+    // `)` is not a negative-literal position, so INT64_MIN is given through a variable.
+    CHECK(holdsStringValue(valueOfT("function t(): String:\n"
+                                    "    let m: Integer = " +
+                                    std::string(kInt64Min) +
+                                    "\n"
+                                    "    return (String) m\n"),
+                           kInt64Min));
+}
+
+TEST_CASE("T5-CAST-2 Float to String gives the shortest positional text") {
+    CHECK(holdsStringValue(valueOfT(returnsString("(String) 0.0")), "0.0"));
+    CHECK(holdsStringValue(valueOfT(returnsString("(String) 1.0")), "1.0"));
+    CHECK(holdsStringValue(valueOfT(returnsString("(String) -1.5")), "-1.5"));
+    CHECK(holdsStringValue(valueOfT(returnsString("(String) 0.1")), "0.1"));
+    CHECK(holdsStringValue(valueOfT(returnsString("(String) (0.1 + 0.2)")),
+                           "0.30000000000000004"));
+    CHECK(holdsStringValue(valueOfT(returnsString("(String) (1.0 / 3.0)")),
+                           "0.3333333333333333"));
+    CHECK(holdsStringValue(valueOfT(returnsString("(String) (Float) (2 ** 53)")),
+                           "9007199254740992.0"));
+    CHECK(holdsStringValue(valueOfT(returnsString("(String) 1000000000000000000000.0")),
+                           "1000000000000000000000.0"));
+}
+
+TEST_CASE("T5-CAST-3 Integer to Float is bit-exact through the pipeline") {
+    SECTION("(Float) 0 is 0.0 with the sign bit clear") {
+        CHECK(floatBits(floatOf("(Float) 0")) == floatBits(0.0));
+    }
+    SECTION("(Float) -3 is -3.0") {
+        CHECK(floatBits(floatOf("(Float) -3")) == floatBits(-3.0));
+    }
+    SECTION("(Float) 9007199254740993 is 9007199254740992.0 (ties to even)") {
+        CHECK(floatBits(floatOf("(Float) 9007199254740993")) == floatBits(9007199254740992.0));
+    }
+    SECTION("(Float) INT64_MAX is 2^63") {
+        CHECK(floatBits(floatOf("(Float) " + std::string(kInt64Max))) ==
+              floatBits(9223372036854775808.0));
+    }
+    SECTION("(Float) INT64_MIN is -2^63") {
+        const std::shared_ptr<Object> value = valueOfT("function t(): Float:\n"
+                                                       "    let m: Integer = " +
+                                                       std::string(kInt64Min) +
+                                                       "\n"
+                                                       "    return (Float) m\n");
+        CHECK(floatBits(requireFloat(value)) == floatBits(-9223372036854775808.0));
+    }
+    SECTION("typeof((Float) 1) is Float") {
+        CHECK(holdsStringValue(valueOfT(returnsString("typeof((Float) 1)")), "Float"));
+    }
+}
+
+TEST_CASE("T5-CAST-4 a same-type cast returns the operand (D12)") {
+    SECTION("values") {
+        CHECK(holdsInteger(integerResultOf("(Integer) 5"), 5));
+        CHECK(floatBits(floatOf("(Float) 1.5")) == floatBits(1.5));
+        CHECK(holdsStringValue(valueOfT(returnsString("(String) \"a\"")), "a"));
+        CHECK(booleanOf("(Boolean) true"));
+    }
+    SECTION("(Function) f == f and (Symbol) t == t are true") {
+        LoadedProgram program(withMain("function f(): Integer:\n"
+                                       "    return 1\n"
+                                       "function isFunction(): Boolean:\n"
+                                       "    return (Function) f == f\n"
+                                       "function isSymbol(): Boolean:\n"
+                                       "    symbol y\n"
+                                       "    let t: Symbol = y\n"
+                                       "    return (Symbol) t == t\n"));
+        CHECK(program.booleanFrom("isFunction"));
+        CHECK(program.booleanFrom("isSymbol"));
+    }
+}
+
+TEST_CASE("T5-CAST-5 each invalid example of section 4.10 is CastType at the operand (D11)") {
+    for (const InvalidCastCase& invalidCase : kInvalidLiteralCasts) {
+        DYNAMIC_SECTION(invalidCase.expression) {
+            const RuntimeError error = runtimeErrorOfReturn("Object", invalidCase.expression);
+            checkRuntimeErrorWithMessage(error, RuntimeErrorKind::CastType,
+                                         SourceLocation{2, invalidCase.column},
+                                         invalidCase.message);
+        }
+    }
+    SECTION("(Integer) f for a function f") {
+        const RuntimeError error = runtimeErrorOfT("function h(): Integer:\n"
+                                                   "    return 1\n"
+                                                   "function t(): Object:\n"
+                                                   "    return (Integer) h\n");
+        checkRuntimeErrorWithMessage(error, RuntimeErrorKind::CastType, SourceLocation{4, 22},
+                                     "value cannot be cast to Integer");
+    }
+    SECTION("(Float) s for a symbol s") {
+        const RuntimeError error = runtimeErrorOfT("function t(): Object:\n"
+                                                   "    symbol y\n"
+                                                   "    let s: Symbol = y\n"
+                                                   "    return (Float) s\n");
+        checkRuntimeErrorWithMessage(error, RuntimeErrorKind::CastType, SourceLocation{4, 20},
+                                     "value cannot be cast to Float");
+    }
+    SECTION("a module-level initializer: const X: Object = (Integer) \"1\"") {
+        // `const X: Object = (Integer) ` is 28 bytes.
+        const RuntimeError error =
+            requireValue(loadRuntimeError(withMain("const X: Object = (Integer) \"1\"\n")));
+        checkRuntimeErrorWithMessage(error, RuntimeErrorKind::CastType, SourceLocation{1, 29},
+                                     "value cannot be cast to Integer");
+    }
+}
+
+TEST_CASE("T5-CAST-7 cast precedence values (OQ-2)") {
+    SECTION("(String) (i + 1) with i holding 0 is \"1\"") {
+        CHECK(holdsStringValue(valueOfT("function t(): String:\n"
+                                        "    let i: Integer = 0\n"
+                                        "    return (String) (i + 1)\n"),
+                               "1"));
+    }
+    SECTION("(Float) 2 ** 3 is 8.0") {
+        CHECK(floatBits(floatOf("(Float) 2 ** 3")) == floatBits(8.0));
+    }
+}
+
+TEST_CASE("T5-CAST-8 the operand is evaluated exactly once, before the conversion") {
+    constexpr std::string_view kWritingOperand = "function g(): Integer:\n"
+                                                 "    echo(\"g\")\n"
+                                                 "    return 7\n";
+    SECTION("a valid conversion") {
+        const ProgramRun run = runNoArguments(ProgramRunInput{
+            withMain(std::string(kWritingOperand) + returnsString("(String) g()")), "t"});
+        CHECK(holdsStringValue(run.value, "7"));
+        CHECK(run.output == "g");
+    }
+    SECTION("an invalid pair: the operand still runs once, then CastType") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module = loadSource(
+            context, withMain(std::string(kWritingOperand) + "function t(): Object:\n"
+                                                             "    return (Boolean) g()\n"));
+        REQUIRE(module != nullptr);
+        const RuntimeError error = runtimeErrorOfCall(context, *module, "t");
+        // `    return (Boolean) ` is 21 bytes.
+        checkRuntimeErrorWithMessage(error, RuntimeErrorKind::CastType, SourceLocation{5, 22},
+                                     "value cannot be cast to Boolean");
+        CHECK(output.bytes() == "g");
+    }
+}
+
+TEST_CASE("T5-CAST-10 evaluate: (NullObject) x is null for any operand (developer decision)") {
+    SECTION("(NullObject) 1 == null and (NullObject) \"a\" == null are true") {
+        CHECK(booleanOf("(NullObject) 1 == null"));
+        CHECK(booleanOf("(NullObject) \"a\" == null"));
+        CHECK(booleanOf("(NullObject) null == null"));
+        CHECK(booleanOf("(NullObject) (NullObject) 1.5 == null"));
+    }
+    SECTION("the result is the context's single null instance") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const auto environment = std::make_shared<Environment>(nullptr);
+        const CastExpr expression(SourceLocation{2, 12}, TypeName::Null,
+                                  std::make_unique<IntegerLiteral>(SourceLocation{2, 25}, 1));
+        const Completion completion = expression.evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Normal);
+        CHECK(completion.value == context.nullObject());
+        CHECK(context.evaluationDepth() == 0);
+    }
+    SECTION("through the pipeline, the returned value is the context's null") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function t(): ?Integer:\n"
+                                         "    return (NullObject) \"a\"\n"));
+        REQUIRE(module != nullptr);
+        CHECK(callNoArguments(context, *module, "t") == context.nullObject());
+    }
+    SECTION("a side-effecting operand is evaluated exactly once") {
+        const ProgramRun run = runNoArguments(ProgramRunInput{
+            withMain("function g(): Integer:\n"
+                     "    echo(\"g\")\n"
+                     "    return 7\n"
+                     "function t(): ?Integer:\n"
+                     "    return (NullObject) g()\n"),
+            "t"});
+        REQUIRE(run.value != nullptr);
+        CHECK(run.value->objectType() == ObjectType::Null);
+        CHECK(run.output == "g");
+    }
+    SECTION("an operand that raises an error propagates it, and CastType is never raised") {
+        const RuntimeError error = runtimeErrorOfT("function t(): ?Integer:\n"
+                                                   "    return (NullObject) (Integer) \"a\"\n");
+        // `    return (NullObject) (Integer) ` is 34 bytes.
+        checkRuntimeErrorWithMessage(error, RuntimeErrorKind::CastType, SourceLocation{2, 35},
+                                     "value cannot be cast to Integer");
+    }
+    SECTION("the evaluation-depth guard applies at the (") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const auto environment = std::make_shared<Environment>(nullptr);
+        const std::vector<std::unique_ptr<EvaluationDepthGuard>> guards =
+            fillEvaluationDepth(context);
+        auto log = std::make_shared<std::vector<std::string>>();
+        const CastExpr expression(SourceLocation{3, 12}, TypeName::Null,
+                                  std::make_unique<RecordingNode>(log, "x", false));
+        const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, expression));
+        checkRuntimeError(error, RuntimeErrorKind::EvaluationDepthExceeded, SourceLocation{3, 12});
+        CHECK(log->empty());
+    }
+}
+
+TEST_CASE("T5-CAST-11 evaluate: let n: ?Integer = (NullObject) 1 holds null") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module = loadSource(context, withMain("function t(): ?Integer:\n"
+                                                                        "    let n: ?Integer = "
+                                                                        "(NullObject) 1\n"
+                                                                        "    return n\n"));
+    REQUIRE(module != nullptr);
+    CHECK(callNoArguments(context, *module, "t") == context.nullObject());
+}
+
+TEST_CASE("T5-MOD-1 the LABEL constant: const LABEL: String = (String) 42 holds \"42\"") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const std::unique_ptr<Module> module =
+        loadSource(context, withMain("const LABEL: String = (String) 42\n"));
+    REQUIRE(module != nullptr);
+    CHECK(holdsStringValue(requireValue(module->environment()->lookup("LABEL")), "42"));
+}
+
+TEST_CASE("T5-NEST-3 and T5-NEST-10 evaluate: the deepest accepted prefix runs") {
+    SECTION("255 casts before an operand") {
+        const std::shared_ptr<Object> value =
+            valueOfT("function t(): Integer:\n"
+                     "    let x: Integer = 5\n"
+                     "    return " +
+                     repeatedSource("(Integer) ", 255) + "x\n");
+        CHECK(holdsInteger(value, 5));
+    }
+    SECTION("255 operators alternating (Integer) and -, starting and ending with (Integer)") {
+        // 128 casts and 127 negations of 1 give -1.
+        const std::shared_ptr<Object> value =
+            valueOfT("function t(): Integer:\n"
+                     "    let x: Integer = 1\n"
+                     "    let r: Integer = " +
+                     repeatedSource("(Integer) - ", 127) + "(Integer) x\n" + "    return r\n");
+        CHECK(holdsInteger(value, -1));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 13: comparison evaluation (sections 4.13, 4.17, 5.4, 6.3).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// How the left operand of a comparison case relates to the right one.
+enum class Relation { Less, Equal, Greater };
+
+/// A comparison operator's spelling and its expected result for each Relation.
+struct ComparisonSpelling {
+    std::string_view spelling;
+    bool whenLess;
+    bool whenEqual;
+    bool whenGreater;
+};
+
+/// The four comparison operators of plan 0005 section 4.17 with their truth tables.
+constexpr std::array<ComparisonSpelling, 4> kComparisonSpellings{{
+    {"<", true, false, false},
+    {"<=", true, true, false},
+    {">", false, false, true},
+    {">=", false, true, true},
+}};
+
+/// The expected result of @p spelling for @p relation.
+[[nodiscard]] bool expectedComparison(const ComparisonSpelling& spelling, Relation relation) {
+    switch (relation) {
+    case Relation::Less:
+        return spelling.whenLess;
+    case Relation::Equal:
+        return spelling.whenEqual;
+    case Relation::Greater:
+        return spelling.whenGreater;
+    }
+    return false;
+}
+
+/// One operand pair of T5-CMP-1, written as source literals.
+struct ComparisonPair {
+    std::string left;
+    std::string right;
+    Relation relation;
+};
+
+/// One literal case of T5-CMP-2: `left op right` is @p expected.
+struct ExactComparisonCase {
+    std::string_view left;
+    std::string_view op;
+    std::string_view right;
+    bool expected;
+};
+
+/// The operator that gives the same result as @p op when its operands are swapped.
+[[nodiscard]] std::string_view mirroredComparison(std::string_view op) {
+    if (op == "<") {
+        return ">";
+    }
+    if (op == "<=") {
+        return ">=";
+    }
+    if (op == ">") {
+        return "<";
+    }
+    REQUIRE(op == ">=");
+    return "<=";
+}
+
+} // namespace
+
+TEST_CASE("T5-CMP-1 every comparison operator on every operand class pair") {
+    const std::string min(kInt64Min);
+    const std::string max(kInt64Max);
+    const std::string dblMax = dblMaxLiteral();
+    const std::string dblMin = "-" + dblMax;
+    const std::vector<ComparisonPair> pairs = {
+        // Integer / Integer
+        {"1", "2", Relation::Less},
+        {"2", "2", Relation::Equal},
+        {"3", "2", Relation::Greater},
+        {"-1", "0", Relation::Less},
+        {min, max, Relation::Less},
+        {min, min, Relation::Equal},
+        {max, max, Relation::Equal},
+        {max, min, Relation::Greater},
+        {min, "0", Relation::Less},
+        // Float / Float
+        {"1.5", "2.5", Relation::Less},
+        {"2.5", "2.5", Relation::Equal},
+        {"-1.5", "-2.5", Relation::Greater},
+        {"0.0", "-0.5", Relation::Greater},
+        {dblMin, dblMax, Relation::Less},
+        {dblMax, dblMax, Relation::Equal},
+        {dblMin, dblMin, Relation::Equal},
+        {dblMax, dblMin, Relation::Greater},
+        // Integer / Float
+        {"1", "1.5", Relation::Less},
+        {"2", "2.0", Relation::Equal},
+        {"0", "0.0", Relation::Equal},
+        {"3", "2.5", Relation::Greater},
+        {max, dblMax, Relation::Less},
+        {min, dblMin, Relation::Greater},
+        {min, dblMax, Relation::Less},
+        {max, dblMin, Relation::Greater},
+        // Float / Integer
+        {"1.5", "2", Relation::Less},
+        {"2.0", "2", Relation::Equal},
+        {"2.5", "2", Relation::Greater},
+        {"-0.5", "0", Relation::Less},
+        {dblMin, min, Relation::Less},
+        {dblMax, max, Relation::Greater},
+        {dblMin, max, Relation::Less},
+        {dblMax, min, Relation::Greater},
+    };
+    for (const ComparisonPair& pair : pairs) {
+        for (const ComparisonSpelling& spelling : kComparisonSpellings) {
+            const std::string expression =
+                pair.left + " " + std::string(spelling.spelling) + " " + pair.right;
+            INFO(expression);
+            CHECK(booleanOf(expression) == expectedComparison(spelling, pair.relation));
+        }
+    }
+    SECTION("operands from variables and arithmetic") {
+        CHECK(booleanOf("1 + 1 < 2 * 2"));
+        CHECK_FALSE(booleanOf("7 / 2 > 4"));
+        CHECK(booleanOf("7 % 4 >= 3"));
+        CHECK(booleanOf("2 ** 3 <= 8.0"));
+        std::vector<std::string> writes;
+        CHECK(requireBoolean(resultOfT("function t(): Boolean:\n"
+                                       "    let i: Integer = 4\n"
+                                       "    let n: Integer = 3\n"
+                                       "    return i + 1 < n * 2\n",
+                                       writes)));
+    }
+    SECTION("a comparison is a Boolean that equality and conditions accept") {
+        CHECK(booleanOf("1 < 2 == true"));
+        CHECK(booleanOf("2 < 1 == false"));
+        CHECK(booleanOf("1 < 2 != 2 < 1"));
+        CHECK(booleanOf("if 1 < 2 then true else false"));
+        CHECK(booleanOf("!(2 <= 1)"));
+    }
+}
+
+TEST_CASE("T5-CMP-2 mixed Integer and Float operands compare by exact value") {
+    const auto cases = std::to_array<ExactComparisonCase>({
+        {"9007199254740993", ">", "9007199254740992.0", true},
+        {"9007199254740993", "<=", "9007199254740992.0", false},
+        {"9223372036854775807", "<", "9223372036854775808.0", true},
+        {"9223372036854775807", ">=", "9223372036854775808.0", false},
+        {"-9223372036854775808", "<=", "-9223372036854775808.0", true},
+        {"1", "<=", "1.0", true},
+        {"1", ">=", "1.0", true},
+        {"1", "<", "1.0", false},
+        {"1", ">", "1.0", false},
+        {"9223372036854775807", ">", "9223372036854774784.0", true},
+        {"9223372036854775807", "<", "9223372036854777856.0", true},
+        {"-9223372036854775808", "<", "-9223372036854774784.0", true},
+        {"-9223372036854775808", ">", "-9223372036854777856.0", true},
+        {"-9223372036854775808", ">=", "-9223372036854775808.0", true},
+        {"-9223372036854775808", "<", "-9223372036854775808.0", false},
+        {"2", "<", "2.5", true},
+        {"-2", ">", "-2.5", true},
+        {"0", "<", "0.5", true},
+        {"0", ">", "-0.5", true},
+    });
+    for (const ExactComparisonCase& exactCase : cases) {
+        const std::string expression = std::string(exactCase.left) + " " +
+                                       std::string(exactCase.op) + " " +
+                                       std::string(exactCase.right);
+        const std::string swapped = std::string(exactCase.right) + " " +
+                                    std::string(mirroredComparison(exactCase.op)) + " " +
+                                    std::string(exactCase.left);
+        INFO(expression << " and " << swapped);
+        CHECK(booleanOf(expression) == exactCase.expected);
+        CHECK(booleanOf(swapped) == exactCase.expected);
+    }
+    SECTION("1 <= 1.0 is true while 1 == 1.0 stays false") {
+        CHECK(booleanOf("1 <= 1.0"));
+        CHECK_FALSE(booleanOf("1 == 1.0"));
+    }
+}
+
+TEST_CASE("T5-CMP-3 a runtime-checked comparison operand of the wrong class is OperandType") {
+    struct OperandCase {
+        std::string_view value;
+        std::string_view expression;
+        std::size_t column;
+    };
+    // Line 2 holds `o`; the expression is on line 3 at column 12.
+    const auto cases = std::to_array<OperandCase>({
+        {"\"a\"", "o < 1", 12},
+        {"\"a\"", "1 < o", 16},
+        {"\"a\"", "o <= 1.5", 12},
+        {"\"a\"", "1.5 >= o", 19},
+        {"\"a\"", "o > o", 12},
+        {"true", "1 > o", 16},
+        {"true", "o >= 1", 12},
+    });
+    for (const OperandCase& operandCase : cases) {
+        INFO("o = " << operandCase.value << "; " << operandCase.expression);
+        checkRuntimeErrorWithMessage(
+            runtimeErrorOfT("function t(): Object:\n    let o: Object = " +
+                            std::string(operandCase.value) + "\n    return " +
+                            std::string(operandCase.expression) + "\n"),
+            RuntimeErrorKind::OperandType, SourceLocation{3, operandCase.column},
+            kOperandTypeMessage);
+    }
+    SECTION("with o holding 1 or 1.5, the comparison runs") {
+        std::vector<std::string> writes;
+        CHECK(requireBoolean(
+            resultOfT("function t(): Boolean:\n    let o: Object = 1\n    return o < 2\n",
+                      writes)));
+        CHECK(requireBoolean(
+            resultOfT("function t(): Boolean:\n    let o: Object = 1.5\n    return 1 <= o\n",
+                      writes)));
+        CHECK_FALSE(requireBoolean(
+            resultOfT("function t(): Boolean:\n    let o: Object = 1.5\n    return o > 2\n",
+                      writes)));
+    }
+}
+
+TEST_CASE("T5-CMP-4 the left comparison operand is evaluated and checked before the right") {
+    const std::string functions = "function g(): Object:\n"    // 1
+                                  "    echo(\"g\")\n"          // 2
+                                  "    return 1\n"             // 3
+                                  "function h(): Object:\n"    // 4
+                                  "    echo(\"h\")\n"          // 5
+                                  "    return 2\n";            // 6
+    SECTION("g() < h() writes gh and is true") {
+        std::vector<std::string> writes;
+        CHECK(requireBoolean(
+            resultOfT(functions + "function t(): Boolean:\n    return g() < h()\n", writes)));
+        CHECK(writes == std::vector<std::string>{"g", "h"});
+    }
+    SECTION("h() >= g() writes hg and is true") {
+        std::vector<std::string> writes;
+        CHECK(requireBoolean(
+            resultOfT(functions + "function t(): Boolean:\n    return h() >= g()\n", writes)));
+        CHECK(writes == std::vector<std::string>{"h", "g"});
+    }
+    SECTION("a failing left operand stops before the right operand is evaluated") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function s(): Object:\n"     // 1
+                                         "    return \"a\"\n"          // 2
+                                         "function h(): Object:\n"     // 3
+                                         "    echo(\"h\")\n"           // 4
+                                         "    return 1\n"              // 5
+                                         "function t(): Object:\n"     // 6
+                                         "    return s() < h()\n"));   // 7
+        checkRuntimeErrorWithMessage(runtimeErrorOfCall(context, *module, "t"),
+                                     RuntimeErrorKind::OperandType, SourceLocation{7, 12},
+                                     kOperandTypeMessage);
+        CHECK(output.writes().empty());
+    }
+    SECTION("a failing right operand is reported after both operands are evaluated") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function g(): Object:\n"     // 1
+                                         "    echo(\"g\")\n"           // 2
+                                         "    return 1\n"              // 3
+                                         "function s(): Object:\n"     // 4
+                                         "    echo(\"s\")\n"           // 5
+                                         "    return \"a\"\n"          // 6
+                                         "function t(): Object:\n"     // 7
+                                         "    return g() > s()\n"));   // 8
+        checkRuntimeErrorWithMessage(runtimeErrorOfCall(context, *module, "t"),
+                                     RuntimeErrorKind::OperandType, SourceLocation{8, 18},
+                                     kOperandTypeMessage);
+        CHECK(output.writes() == std::vector<std::string>{"g", "s"});
+    }
+}
+
+TEST_CASE("Plan 0005 comparison BinaryExpr checks the left operand before evaluating the right") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    auto log = std::make_shared<std::vector<std::string>>();
+
+    SECTION("a String left operand is OperandType at it, and the right is never evaluated") {
+        const BinaryExpr less(BinaryOperator::Less, SourceLocation{2, 16},
+                              std::make_unique<StringLiteral>(SourceLocation{2, 12}, "a"),
+                              std::make_unique<RecordingNode>(log, "right", false));
+        const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, less));
+        checkRuntimeErrorWithMessage(error, RuntimeErrorKind::OperandType, SourceLocation{2, 12},
+                                     kOperandTypeMessage);
+        CHECK(log->empty());
+    }
+    SECTION("a failing left operand propagates, and the right is never evaluated") {
+        const BinaryExpr greater(BinaryOperator::Greater, SourceLocation{},
+                                 std::make_unique<RecordingNode>(log, "left", true),
+                                 std::make_unique<RecordingNode>(log, "right", false));
+        const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, greater));
+        CHECK(error.kind() == RuntimeErrorKind::ArgumentType);
+        CHECK(*log == std::vector<std::string>{"left"});
+    }
+    SECTION("a String right operand is OperandType at it, after both are evaluated") {
+        const BinaryExpr lessEqual(BinaryOperator::LessEqual, SourceLocation{2, 14},
+                                   std::make_unique<RecordingNode>(log, "left", false),
+                                   std::make_unique<StringLiteral>(SourceLocation{2, 17}, "b"));
+        const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, lessEqual));
+        checkRuntimeErrorWithMessage(error, RuntimeErrorKind::OperandType, SourceLocation{2, 17},
+                                     kOperandTypeMessage);
+        CHECK(*log == std::vector<std::string>{"left"});
+    }
+    SECTION("each operator gives a Boolean and evaluates both operands once, left first") {
+        struct OperatorCase {
+            BinaryOperator op;
+            bool expected; // for 1 op 1
+        };
+        const auto cases = std::to_array<OperatorCase>({
+            {BinaryOperator::Less, false},
+            {BinaryOperator::LessEqual, true},
+            {BinaryOperator::Greater, false},
+            {BinaryOperator::GreaterEqual, true},
+        });
+        for (const OperatorCase& operatorCase : cases) {
+            log->clear();
+            const BinaryExpr comparison(operatorCase.op, SourceLocation{},
+                                        std::make_unique<RecordingNode>(log, "left", false),
+                                        std::make_unique<RecordingNode>(log, "right", false));
+            const Completion completion = comparison.evaluate(context, environment);
+            CHECK(completion.kind == CompletionKind::Normal);
+            CHECK(requireBoolean(completion.value) == operatorCase.expected);
+            CHECK(*log == std::vector<std::string>{"left", "right"});
+        }
+    }
+    SECTION("a Boolean or null operand is OperandType at it") {
+        const BinaryExpr booleanLeft(BinaryOperator::GreaterEqual, SourceLocation{3, 10},
+                                     std::make_unique<BooleanLiteral>(SourceLocation{3, 5}, true),
+                                     makeIntegerLiteral(1, SourceLocation{3, 13}));
+        checkRuntimeError(requireValue(runtimeErrorFrom(context, environment, booleanLeft)),
+                          RuntimeErrorKind::OperandType, SourceLocation{3, 5});
+        const BinaryExpr nullRight(BinaryOperator::Less, SourceLocation{3, 7},
+                                   makeIntegerLiteral(1, SourceLocation{3, 5}),
+                                   std::make_unique<NullLiteral>(SourceLocation{3, 9}));
+        checkRuntimeError(requireValue(runtimeErrorFrom(context, environment, nullRight)),
+                          RuntimeErrorKind::OperandType, SourceLocation{3, 9});
+    }
+    SECTION("mixed hand-built operands compare by exact value") {
+        const BinaryExpr greater(BinaryOperator::Greater, SourceLocation{},
+                                 makeIntegerLiteral(9007199254740993, SourceLocation{}),
+                                 std::make_unique<FloatLiteral>(SourceLocation{},
+                                                                9007199254740992.0));
+        CHECK(requireBoolean(greater.evaluate(context, environment).value));
+        const BinaryExpr less(BinaryOperator::Less, SourceLocation{},
+                              std::make_unique<FloatLiteral>(SourceLocation{},
+                                                             9007199254740992.0),
+                              makeIntegerLiteral(9007199254740993, SourceLocation{}));
+        CHECK(requireBoolean(less.evaluate(context, environment).value));
+    }
+    SECTION("a null environment is an InternalError") {
+        const BinaryExpr less(BinaryOperator::Less, SourceLocation{}, makeIntegerLiteral(1),
+                              makeIntegerLiteral(2));
+        CHECK_THROWS_AS(evaluateAndDiscard(context, nullptr, less), InternalError);
+    }
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("Plan 0005 comparison BinaryExpr is bounded by the evaluation-depth guard") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    const std::vector<std::unique_ptr<EvaluationDepthGuard>> guards = fillEvaluationDepth(context);
+    auto log = std::make_shared<std::vector<std::string>>();
+    const BinaryExpr less(BinaryOperator::Less, SourceLocation{4, 9},
+                          std::make_unique<RecordingNode>(log, "left", false),
+                          std::make_unique<RecordingNode>(log, "right", false));
+    const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, less));
+    checkRuntimeError(error, RuntimeErrorKind::EvaluationDepthExceeded, SourceLocation{});
+    CHECK(log->empty());
+    CHECK(context.evaluationDepth() == ExecutionContext::kMaxEvalDepth);
+}
+
+TEST_CASE("T5-COND-1 while n < 5: runs the body until the comparison is false") {
+    std::vector<std::string> writes;
+    CHECK(holdsInteger(resultOfT("function t(): Integer:\n"
+                                 "    let n: Integer = 0\n"
+                                 "    while n < 5:\n"
+                                 "        echo(\"a\")\n"
+                                 "        n = n + 1\n"
+                                 "    return n\n",
+                                 writes),
+                       5));
+    CHECK(writes == std::vector<std::string>{"a", "a", "a", "a", "a"});
+}
+
+TEST_CASE("Plan 0005 module-level comparisons of module constants initialize") {
+    SECTION("const BIG: Boolean = LIMIT > 100 holds true") {
+        std::vector<std::string> writes;
+        CHECK(requireBoolean(resultOfT("const LIMIT: Integer = 200\n"
+                                       "const BIG: Boolean = LIMIT > 100\n"
+                                       "function t(): Boolean:\n"
+                                       "    return BIG\n",
+                                       writes)));
+    }
+    SECTION("mixed module-level comparisons are exact") {
+        std::vector<std::string> writes;
+        CHECK_FALSE(requireBoolean(resultOfT("const I: Integer = 9007199254740993\n"
+                                             "const F: Float = 9007199254740992.0\n"
+                                             "const C: Boolean = I <= F\n"
+                                             "function t(): Boolean:\n"
+                                             "    return C\n",
+                                             writes)));
+    }
+    SECTION("an Object constant holding a String stops loading at the operand") {
+        // `const C: Boolean = ` is 19 bytes.
+        const RuntimeError error = requireValue(loadRuntimeError(
+            "const O: Object = \"a\"\nconst C: Boolean = O < 1\n" +
+            std::string(kTrailingMain)));
+        checkRuntimeErrorWithMessage(error, RuntimeErrorKind::OperandType, SourceLocation{2, 20},
+                                     kOperandTypeMessage);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 14: concatenation evaluation (sections 4.13, 4.18, 5.4, 6.2).
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("T5-CAT-1 . joins the bytes of the left operand and then the right") {
+    struct ConcatenationCase {
+        std::string_view expression;
+        std::string_view expected;
+    };
+    const auto cases = std::to_array<ConcatenationCase>({
+        {"\"a\" . \"b\"", "ab"},
+        {"\"\" . \"x\"", "x"},
+        {"\"x\" . \"\"", "x"},
+        {"\"\" . \"\"", ""},
+        {"\"a\" . \"b\" . \"c\"", "abc"},
+        {"\"a\" . (\"b\" . \"c\")", "abc"},
+        {"\"a\" . \"\\n\"", "a\n"},
+        {"(String) 1 . (String) 2", "12"},
+    });
+    for (const ConcatenationCase& concatenationCase : cases) {
+        INFO(concatenationCase.expression);
+        CHECK(holdsStringValue(valueOfT(returnsString(concatenationCase.expression)),
+                               concatenationCase.expected));
+    }
+    SECTION("the operands are unchanged, and the result is a new String") {
+        std::vector<std::string> writes;
+        CHECK(holdsStringValue(resultOfT("function t(): String:\n"
+                                         "    let a: String = \"a\"\n"
+                                         "    let b: String = \"b\"\n"
+                                         "    let c: String = a . b\n"
+                                         "    echo(a)\n"
+                                         "    echo(b)\n"
+                                         "    return c\n",
+                                         writes),
+                               "ab"));
+        CHECK(writes == std::vector<std::string>{"a", "b"});
+    }
+    SECTION("Object operands holding Strings concatenate") {
+        std::vector<std::string> writes;
+        CHECK(holdsStringValue(resultOfT("function t(): String:\n"
+                                         "    let o: Object = \"x\"\n"
+                                         "    return o . o . \"y\"\n",
+                                         writes),
+                               "xxy"));
+    }
+}
+
+TEST_CASE("T5-CAT-2 an Object operand holding an Integer is OperandType at the operand") {
+    struct OperandCase {
+        std::string_view value;
+        std::string_view expression;
+        std::size_t column;
+    };
+    // Line 2 holds `o`; the expression is on line 3 at column 12.
+    const auto cases = std::to_array<OperandCase>({
+        {"1", "o . \"a\"", 12},
+        {"1", "\"a\" . o", 18},
+        {"1.5", "o . \"a\"", 12},
+        {"true", "\"a\" . o", 18},
+        {"1", "o . o", 12},
+    });
+    for (const OperandCase& operandCase : cases) {
+        INFO("o = " << operandCase.value << "; " << operandCase.expression);
+        checkRuntimeErrorWithMessage(
+            runtimeErrorOfT("function t(): Object:\n    let o: Object = " +
+                            std::string(operandCase.value) + "\n    return " +
+                            std::string(operandCase.expression) + "\n"),
+            RuntimeErrorKind::OperandType, SourceLocation{3, operandCase.column},
+            kOperandTypeMessage);
+    }
+}
+
+TEST_CASE("Plan 0005 the left . operand is evaluated and checked before the right") {
+    SECTION("g() . h() writes gh") {
+        std::vector<std::string> writes;
+        CHECK(holdsStringValue(resultOfT("function g(): Object:\n"
+                                         "    echo(\"g\")\n"
+                                         "    return \"1\"\n"
+                                         "function h(): Object:\n"
+                                         "    echo(\"h\")\n"
+                                         "    return \"2\"\n"
+                                         "function t(): String:\n"
+                                         "    return g() . h()\n",
+                                         writes),
+                               "12"));
+        CHECK(writes == std::vector<std::string>{"g", "h"});
+    }
+    SECTION("a failing left operand stops before the right operand is evaluated") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function n(): Object:\n"     // 1
+                                         "    return 1\n"              // 2
+                                         "function h(): Object:\n"     // 3
+                                         "    echo(\"h\")\n"           // 4
+                                         "    return \"b\"\n"          // 5
+                                         "function t(): Object:\n"     // 6
+                                         "    return n() . h()\n"));   // 7
+        checkRuntimeErrorWithMessage(runtimeErrorOfCall(context, *module, "t"),
+                                     RuntimeErrorKind::OperandType, SourceLocation{7, 12},
+                                     kOperandTypeMessage);
+        CHECK(output.writes().empty());
+    }
+    SECTION("a failing right operand is reported after both operands are evaluated") {
+        const CapturingOutput output;
+        ExecutionContext context(output.writer());
+        const std::unique_ptr<Module> module =
+            loadSource(context, withMain("function g(): Object:\n"     // 1
+                                         "    echo(\"g\")\n"           // 2
+                                         "    return \"a\"\n"          // 3
+                                         "function n(): Object:\n"     // 4
+                                         "    echo(\"n\")\n"           // 5
+                                         "    return 1\n"              // 6
+                                         "function t(): Object:\n"     // 7
+                                         "    return g() . n()\n"));   // 8
+        checkRuntimeErrorWithMessage(runtimeErrorOfCall(context, *module, "t"),
+                                     RuntimeErrorKind::OperandType, SourceLocation{8, 18},
+                                     kOperandTypeMessage);
+        CHECK(output.writes() == std::vector<std::string>{"g", "n"});
+    }
+}
+
+TEST_CASE(
+    "Plan 0005 concatenation BinaryExpr checks the left operand before evaluating the right") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    auto log = std::make_shared<std::vector<std::string>>();
+
+    SECTION("an Integer left operand is OperandType, and the right is never evaluated") {
+        const BinaryExpr concatenation(BinaryOperator::Concatenate, SourceLocation{2, 14},
+                                       std::make_unique<RecordingNode>(log, "left", false),
+                                       std::make_unique<RecordingNode>(log, "right", false));
+        const RuntimeError error =
+            requireValue(runtimeErrorFrom(context, environment, concatenation));
+        CHECK(error.kind() == RuntimeErrorKind::OperandType);
+        CHECK(std::string_view(error.what()) == kOperandTypeMessage);
+        CHECK(*log == std::vector<std::string>{"left"});
+    }
+    SECTION("a failing left operand propagates, and the right is never evaluated") {
+        const BinaryExpr concatenation(BinaryOperator::Concatenate, SourceLocation{},
+                                       std::make_unique<RecordingNode>(log, "left", true),
+                                       std::make_unique<RecordingNode>(log, "right", false));
+        const RuntimeError error =
+            requireValue(runtimeErrorFrom(context, environment, concatenation));
+        CHECK(error.kind() == RuntimeErrorKind::ArgumentType);
+        CHECK(*log == std::vector<std::string>{"left"});
+    }
+    SECTION("an Integer right operand is OperandType, after it is evaluated") {
+        const BinaryExpr concatenation(BinaryOperator::Concatenate, SourceLocation{2, 16},
+                                       std::make_unique<StringLiteral>(SourceLocation{2, 12}, "a"),
+                                       std::make_unique<RecordingNode>(log, "right", false));
+        const RuntimeError error =
+            requireValue(runtimeErrorFrom(context, environment, concatenation));
+        CHECK(error.kind() == RuntimeErrorKind::OperandType);
+        CHECK(*log == std::vector<std::string>{"right"});
+    }
+    SECTION("a Boolean or null operand is OperandType at it") {
+        const BinaryExpr booleanLeft(BinaryOperator::Concatenate, SourceLocation{3, 10},
+                                     std::make_unique<BooleanLiteral>(SourceLocation{3, 5}, true),
+                                     std::make_unique<StringLiteral>(SourceLocation{3, 12}, "a"));
+        checkRuntimeError(requireValue(runtimeErrorFrom(context, environment, booleanLeft)),
+                          RuntimeErrorKind::OperandType, SourceLocation{3, 5});
+        const BinaryExpr nullRight(BinaryOperator::Concatenate, SourceLocation{3, 9},
+                                   std::make_unique<StringLiteral>(SourceLocation{3, 5}, "a"),
+                                   std::make_unique<NullLiteral>(SourceLocation{3, 11}));
+        checkRuntimeError(requireValue(runtimeErrorFrom(context, environment, nullRight)),
+                          RuntimeErrorKind::OperandType, SourceLocation{3, 11});
+    }
+    SECTION("two String operands give a new String with both operands' bytes") {
+        const BinaryExpr concatenation(BinaryOperator::Concatenate, SourceLocation{},
+                                       std::make_unique<StringLiteral>(SourceLocation{}, "ab"),
+                                       std::make_unique<StringLiteral>(SourceLocation{}, "cd"));
+        const Completion completion = concatenation.evaluate(context, environment);
+        CHECK(completion.kind == CompletionKind::Normal);
+        CHECK(holdsStringValue(completion.value, "abcd"));
+    }
+    SECTION("a null environment is an InternalError") {
+        const BinaryExpr concatenation(BinaryOperator::Concatenate, SourceLocation{},
+                                       std::make_unique<StringLiteral>(SourceLocation{}, "a"),
+                                       std::make_unique<StringLiteral>(SourceLocation{}, "b"));
+        CHECK_THROWS_AS(evaluateAndDiscard(context, nullptr, concatenation), InternalError);
+    }
+    CHECK(context.evaluationDepth() == 0);
+}
+
+TEST_CASE("Plan 0005 concatenation BinaryExpr is bounded by the evaluation-depth guard") {
+    const CapturingOutput output;
+    ExecutionContext context(output.writer());
+    const auto environment = std::make_shared<Environment>(nullptr);
+    const std::vector<std::unique_ptr<EvaluationDepthGuard>> guards = fillEvaluationDepth(context);
+    auto log = std::make_shared<std::vector<std::string>>();
+    const BinaryExpr concatenation(BinaryOperator::Concatenate, SourceLocation{4, 9},
+                                   std::make_unique<RecordingNode>(log, "left", false),
+                                   std::make_unique<RecordingNode>(log, "right", false));
+    const RuntimeError error = requireValue(runtimeErrorFrom(context, environment, concatenation));
+    checkRuntimeError(error, RuntimeErrorKind::EvaluationDepthExceeded, SourceLocation{});
+    CHECK(log->empty());
+    CHECK(context.evaluationDepth() == ExecutionContext::kMaxEvalDepth);
+}
+
+TEST_CASE("T5-NEST-7 evaluate: the deepest accepted . chain gives 256 bytes") {
+    // `return "a"` and 255 ` . "a"` at block level 1: block level plus height is 256.
+    const std::shared_ptr<Object> value =
+        valueOfT(returnsString("\"a\"" + repeatedSource(" . \"a\"", 255)));
+    CHECK(holdsStringValue(value, std::string(256, 'a')));
+}
+
+TEST_CASE("T5-MOD-2 module-level . of literals and module constants initializes") {
+    SECTION("const GREETING: String = \"Hello, \" . \"world\" holds \"Hello, world\"") {
+        std::vector<std::string> writes;
+        CHECK(holdsStringValue(resultOfT("const LIMIT: Integer = 200\n"
+                                         "const GREETING: String = \"Hello, \" . \"world\"\n"
+                                         "const BIG: Boolean = LIMIT > 100\n"
+                                         "function t(): String:\n"
+                                         "    echo(GREETING)\n"
+                                         "    return GREETING\n",
+                                         writes),
+                               "Hello, world"));
+        CHECK(writes == std::vector<std::string>{"Hello, world"});
+    }
+    SECTION("module constants as . operands") {
+        std::vector<std::string> writes;
+        CHECK(holdsStringValue(resultOfT("const A: String = \"x\"\n"
+                                         "const B: String = A . A . (String) 1\n"
+                                         "function t(): String:\n"
+                                         "    return B\n",
+                                         writes),
+                               "xx1"));
+    }
+    SECTION("an Object constant holding an Integer stops loading at the operand") {
+        // `const C: String = ` is 18 bytes.
+        const RuntimeError error = requireValue(loadRuntimeError(
+            "const O: Object = 1\nconst C: String = O . \"a\"\n" + std::string(kTrailingMain)));
+        checkRuntimeErrorWithMessage(error, RuntimeErrorKind::OperandType, SourceLocation{2, 19},
+                                     kOperandTypeMessage);
+    }
 }
 
 } // namespace philios::test

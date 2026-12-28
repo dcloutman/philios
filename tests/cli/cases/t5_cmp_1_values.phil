@@ -1,0 +1,17 @@
+function main():
+    let i: Integer = 9223372036854775807
+    let x: Float = 1.5
+    if 1 < 2:
+        echo("a")
+    if 2 <= 2:
+        echo("b")
+    if 3 > 2.5:
+        echo("c")
+    if 1.5 >= x:
+        echo("d")
+    if i > -9223372036854775808:
+        echo("e")
+    if 2 < 1:
+        echo("X")
+    if 2.5 <= 2:
+        echo("X")

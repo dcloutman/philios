@@ -1,0 +1,4 @@
+const FLAG: Boolean = true
+const N: Integer = if FLAG then 1 else 2
+function main():
+    return N

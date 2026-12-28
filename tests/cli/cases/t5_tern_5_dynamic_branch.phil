@@ -1,0 +1,7 @@
+function f(): Object:
+    return "a"
+function run(c: Boolean, g: Function): Integer:
+    let n: Integer = if c then g() else 1
+    return n
+function main():
+    return run(true, f)

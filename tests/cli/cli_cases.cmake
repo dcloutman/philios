@@ -1755,12 +1755,15 @@ philios_cli_test(t4_flt_lex_5_underscore FIXTURE t4_flt_lex_5_underscore.phil ST
     CLASS lexical LINE 2 COLUMN 12 MESSAGE "digit sequence immediately followed by an identifier")
 philios_cli_test(t4_flt_lex_5_negative_letter FIXTURE t4_flt_lex_5_negative_letter.phil STATUS 65 KIND located
     CLASS lexical LINE 2 COLUMN 12 MESSAGE "digit sequence immediately followed by an identifier")
+# AC-2 (plan 0005 task 14): a `.` outside a `Float` literal is now the concatenation token, so
+# these three are no longer lexical errors. `.5` is `invalid expression` at the `.`; `1 .5` and
+# `1.5.2` are `operand of . must be String` at the left operand.
 philios_cli_test(t4_flt_lex_6_leading_dot FIXTURE t4_flt_lex_6_leading_dot.phil STATUS 65 KIND located
-    CLASS lexical LINE 2 COLUMN 12 MESSAGE "unexpected character")
+    CLASS syntax LINE 2 COLUMN 12 MESSAGE "invalid expression")
 philios_cli_test(t4_flt_lex_6_space_before_dot FIXTURE t4_flt_lex_6_space_before_dot.phil STATUS 65 KIND located
-    CLASS lexical LINE 2 COLUMN 14 MESSAGE "unexpected character")
+    CLASS declaration LINE 2 COLUMN 12 MESSAGE "operand of . must be String")
 philios_cli_test(t4_flt_lex_6_second_dot FIXTURE t4_flt_lex_6_second_dot.phil STATUS 65 KIND located
-    CLASS lexical LINE 2 COLUMN 15 MESSAGE "unexpected character")
+    CLASS declaration LINE 2 COLUMN 12 MESSAGE "operand of . must be String")
 philios_cli_test(t4_flt_lex_7_midpoint FIXTURE t4_flt_lex_7_midpoint.phil STATUS 65 KIND located
     CLASS lexical LINE 2 COLUMN 12 MESSAGE "float literal out of range")
 philios_cli_test(t4_flt_lex_7_negative_midpoint FIXTURE t4_flt_lex_7_negative_midpoint.phil STATUS 65 KIND located
@@ -2898,3 +2901,627 @@ philios_cli_stdout_test(t4_idiv_4_typeof FIXTURE t4_idiv_4_typeof.phil STATUS 0 
     STDOUT_HEX 496e7465676572)
 philios_cli_test(t4_idiv_4_call_not_group FIXTURE t4_idiv_4_call_not_group.phil
     STATUS 3 KIND empty)
+
+# Plan 0005 task 1, T5-LEX-1 (sections 4.2, 5.2; CH2): `then`, `while`, and `bound` in a name
+# position are a syntax error at the word with exit 65 and empty stdout: `let` name (2:9),
+# function name (1:10), and `symbol` name (2:12).
+philios_cli_test(t5_lex_1_then_as_let_name FIXTURE t5_lex_1_then_as_let_name.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 9)
+philios_cli_test(t5_lex_1_while_as_function_name FIXTURE t5_lex_1_while_as_function_name.phil
+    STATUS 65 KIND located CLASS syntax LINE 1 COLUMN 10)
+philios_cli_test(t5_lex_1_bound_as_symbol_name FIXTURE t5_lex_1_bound_as_symbol_name.phil
+    STATUS 65 KIND located CLASS syntax LINE 2 COLUMN 12)
+
+# Plan 0005 task 3 (sections 4.4, 4.8, 5.2, 5.3): `bound` statements and block scopes.
+# T5-SCOPE-1: the draft's `bound` example is `undefined identifier` at 7:10, exit 65, empty
+# stdout (the first `echo` never runs). T5-BOUND-1: the suite runs once (writes `once`, exit 1),
+# and `return` in a nested suite returns from `main` (exit 7, nothing after it runs).
+philios_cli_test(t5_scope_1_draft_bound_example FIXTURE t5_scope_1_draft_bound_example.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 7 COLUMN 10 MESSAGE "undefined identifier")
+philios_cli_stdout_test(t5_bound_1_runs_once FIXTURE t5_bound_1_runs_once.phil
+    STATUS 1 KIND empty STDOUT_HEX 6f6e6365)
+philios_cli_test(t5_bound_1_return_inside FIXTURE t5_bound_1_return_inside.phil
+    STATUS 7 KIND empty)
+# T5-SCOPE-4, -5, and -6 with `bound` suites: a duplicate in one suite, a module-level name, a
+# parameter, and an enclosing block's name are declaration errors at the inner name; sibling
+# suites may declare the same name, and a name may be declared again after its suite ends
+# (writes `ab`, exit 3).
+philios_cli_test(t5_scope_4_bound_duplicate FIXTURE t5_scope_4_bound_duplicate.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 13 MESSAGE "duplicate declaration")
+philios_cli_test(t5_scope_5_bound_module_constant FIXTURE t5_scope_5_bound_module_constant.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 13
+    MESSAGE "name must not match a module-level declaration")
+philios_cli_test(t5_scope_6_bound_parameter FIXTURE t5_scope_6_bound_parameter.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 13 MESSAGE "duplicate declaration")
+philios_cli_test(t5_scope_6_bound_enclosing_block FIXTURE t5_scope_6_bound_enclosing_block.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 5 COLUMN 17 MESSAGE "duplicate declaration")
+philios_cli_stdout_test(t5_scope_6_bound_siblings_and_redeclare
+    FIXTURE t5_scope_6_bound_siblings_and_redeclare.phil STATUS 3 KIND empty STDOUT_HEX 6162)
+# T5-PARSE-3 `bound` rows: no `:` (M3 at the newline), a statement after the `:` (M4 at `pass`),
+# no indented block, and `bound` at module level.
+philios_cli_test(t5_parse_3_bound_no_colon FIXTURE t5_parse_3_bound_no_colon.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 10 MESSAGE "expected : after bound")
+philios_cli_test(t5_parse_3_bound_same_line FIXTURE t5_parse_3_bound_same_line.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12 MESSAGE "expected newline after :")
+philios_cli_test(t5_parse_3_bound_no_indented_block FIXTURE t5_parse_3_bound_no_indented_block.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 5 MESSAGE "expected indented block")
+philios_cli_test(t5_parse_3_bound_module_level FIXTURE t5_parse_3_bound_module_level.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 1 MESSAGE "invalid module item")
+# T5-NEST-1 `bound` part (generated by MODE bound_nesting): 255 nested `bound` suites in `main`
+# parse and run (exit 7); 256 fail with `nesting exceeds parser limit` at the `Indent` of the
+# suite that would open level 257, which is located at the `return` on line 258, column 1029.
+philios_cli_test(t5_nest_1_bound_255 MODE bound_nesting NESTING 255 EXIT_VALUE 7
+    STATUS 7 KIND empty)
+philios_cli_test(t5_nest_1_bound_256 MODE bound_nesting NESTING 256 EXIT_VALUE 7
+    STATUS 65 KIND located
+    CLASS syntax LINE 258 COLUMN 1029 MESSAGE "nesting exceeds parser limit")
+
+# Plan 0005 task 4 (sections 4.4, 4.5, 4.6, 4.11, 4.12, 5.2, 5.3, 5.4, 6.1): `if`, `elseif`, and
+# `else`, and conditions.
+# T5-PARSE-3 `if` rows: no condition (`invalid expression` at the `:`), no `:` (M1 at the
+# newline), a statement after the `:` (M4 at `pass`), no indented block, `else` with no `if` (M6),
+# `elseif` after an `else` suite (M5), `else if` (M2 at the `if`), and `if`, `elseif`, and `else`
+# at module level.
+philios_cli_test(t5_parse_3_if_no_condition FIXTURE t5_parse_3_if_no_condition.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 7 MESSAGE "invalid expression")
+philios_cli_test(t5_parse_3_if_no_colon FIXTURE t5_parse_3_if_no_colon.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 9 MESSAGE "expected : after condition")
+philios_cli_test(t5_parse_3_if_same_line FIXTURE t5_parse_3_if_same_line.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 11 MESSAGE "expected newline after :")
+philios_cli_test(t5_parse_3_if_no_indented_block FIXTURE t5_parse_3_if_no_indented_block.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 5 MESSAGE "expected indented block")
+philios_cli_test(t5_parse_3_else_without_if FIXTURE t5_parse_3_else_without_if.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 5 MESSAGE "else without if")
+philios_cli_test(t5_parse_3_elseif_after_else FIXTURE t5_parse_3_elseif_after_else.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 6 COLUMN 5 MESSAGE "elseif without if")
+philios_cli_test(t5_parse_3_else_if FIXTURE t5_parse_3_else_if.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 4 COLUMN 10 MESSAGE "expected : after else")
+philios_cli_test(t5_parse_3_if_module_level FIXTURE t5_parse_3_if_module_level.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 1 MESSAGE "invalid module item")
+philios_cli_test(t5_parse_3_elseif_module_level FIXTURE t5_parse_3_elseif_module_level.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 1 MESSAGE "invalid module item")
+philios_cli_test(t5_parse_3_else_module_level FIXTURE t5_parse_3_else_module_level.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 1 MESSAGE "invalid module item")
+# T5-NEST-1 `if` part (generated by MODE if_nesting): 255 nested `if true:` suites in `main`
+# parse and run (exit 7); 256 fail with `nesting exceeds parser limit` at the `Indent` of the
+# suite that would open level 257, which is located at the `return` on line 258, column 1029.
+philios_cli_test(t5_nest_1_if_255 MODE if_nesting NESTING 255 EXIT_VALUE 7
+    STATUS 7 KIND empty)
+philios_cli_test(t5_nest_1_if_256 MODE if_nesting NESTING 256 EXIT_VALUE 7
+    STATUS 65 KIND located
+    CLASS syntax LINE 258 COLUMN 1029 MESSAGE "nesting exceeds parser limit")
+# T5-NEST-5 (generated by MODE elseif_chain): the longest list of `elseif b:` clauses with a
+# `pass` suite that fits in the 2 MiB source limit, followed by `elseif true:` with
+# `return EXIT_VALUE`, parses, validates, and selects the last clause (exit 7).
+philios_cli_test(t5_nest_5_elseif_chain MODE elseif_chain SIZE 2097152 EXIT_VALUE 7
+    STATUS 7 KIND empty)
+# T5-SCOPE-2: a `let` declared in an `if`, `elseif`, or `else` suite and used after the suite is
+# `undefined identifier` at the use, exit 65 and empty stdout.
+philios_cli_test(t5_scope_2_if FIXTURE t5_scope_2_if.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 12 MESSAGE "undefined identifier")
+philios_cli_test(t5_scope_2_elseif FIXTURE t5_scope_2_elseif.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 6 COLUMN 12 MESSAGE "undefined identifier")
+philios_cli_test(t5_scope_2_else FIXTURE t5_scope_2_else.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 6 COLUMN 12 MESSAGE "undefined identifier")
+# T5-SCOPE-10 (OQ-18): the section 4.4 check-order example is `duplicate declaration` at 5:13;
+# with the second `let b` removed it is `type mismatch` at line 3.
+philios_cli_test(t5_scope_10_check_order FIXTURE t5_scope_10_check_order.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 5 COLUMN 13 MESSAGE "duplicate declaration")
+philios_cli_test(t5_scope_10_type_mismatch FIXTURE t5_scope_10_type_mismatch.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 26 MESSAGE "type mismatch")
+# T5-COND-1: `if b:`, `if !b:`, `if n == 1:`, and `if (n == 1):` take the expected branches
+# (writes `abcd`, exit 0).
+philios_cli_stdout_test(t5_cond_1_valid_conditions FIXTURE t5_cond_1_valid_conditions.phil
+    STATUS 0 KIND empty STDOUT_HEX 61626364)
+# T5-COND-2 `if` cases: `if n:`, `if q:`, `if o:` (holding `true`), `if null:`, `if "true":`,
+# and `elseif n:` are `condition must be Boolean` at the condition's first byte; a bare symbol
+# condition is `symbol not allowed here`. T5-COND-3: `if check():` and `elseif check():` with a
+# `Function` parameter are `condition must be Boolean`.
+philios_cli_test(t5_cond_2_if_integer FIXTURE t5_cond_2_if_integer.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 8 MESSAGE "condition must be Boolean")
+philios_cli_test(t5_cond_2_if_nullable_boolean FIXTURE t5_cond_2_if_nullable_boolean.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 8 MESSAGE "condition must be Boolean")
+philios_cli_test(t5_cond_2_if_object FIXTURE t5_cond_2_if_object.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 8 MESSAGE "condition must be Boolean")
+philios_cli_test(t5_cond_2_if_null FIXTURE t5_cond_2_if_null.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 8 MESSAGE "condition must be Boolean")
+philios_cli_test(t5_cond_2_if_string FIXTURE t5_cond_2_if_string.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 8 MESSAGE "condition must be Boolean")
+philios_cli_test(t5_cond_2_elseif_integer FIXTURE t5_cond_2_elseif_integer.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 5 COLUMN 12 MESSAGE "condition must be Boolean")
+philios_cli_test(t5_cond_2_if_bare_symbol FIXTURE t5_cond_2_if_bare_symbol.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 8 MESSAGE "symbol not allowed here")
+philios_cli_test(t5_cond_3_if_function_call FIXTURE t5_cond_3_if_function_call.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 8 MESSAGE "condition must be Boolean")
+philios_cli_test(t5_cond_3_elseif_function_call FIXTURE t5_cond_3_elseif_function_call.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 12 MESSAGE "condition must be Boolean")
+# T5-IF-1: side-effecting conditions show that exactly the first true suite runs, later
+# conditions are not evaluated, `else` runs only when no condition is true, and nothing runs
+# with no `else` and no true condition (writes `ab2de7fgh0`). T5-IF-2: `return` in `if`,
+# `elseif`, and `else` suites returns that value, and `main` returning from a nested suite sets
+# the exit status (exit 7, empty stdout). T5-IF-3: a statement after `return` in a suite.
+# T5-IF-4: `MissingReturn` only when the path without `return` runs (at the function name).
+philios_cli_stdout_test(t5_if_1_first_true_suite FIXTURE t5_if_1_first_true_suite.phil
+    STATUS 0 KIND empty STDOUT_HEX 61623264653766676830)
+philios_cli_test(t5_if_2_return_from_suites FIXTURE t5_if_2_return_from_suites.phil
+    STATUS 7 KIND empty)
+philios_cli_test(t5_if_3_statement_after_return FIXTURE t5_if_3_statement_after_return.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 4 COLUMN 9 MESSAGE "statement after return")
+philios_cli_test(t5_if_4_missing_return FIXTURE t5_if_4_missing_return.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 1 COLUMN 10 MESSAGE "function ended without return")
+philios_cli_test(t5_if_4_path_returns FIXTURE t5_if_4_path_returns.phil
+    STATUS 3 KIND empty)
+# T5-CONST-1 `if` parts (OQ-7): written in an `if` suite and again after it passes validation
+# and raises `ConstantReassignment` at the second target only when both writes run; when only
+# the second runs, the program completes (writes `Integer`); written in both the `if` and `else`
+# suites and again after them is the declaration error at the third target.
+philios_cli_test(t5_const_1_if_both_writes_run FIXTURE t5_const_1_if_both_writes_run.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 5 COLUMN 5 MESSAGE "cannot assign to constant")
+philios_cli_stdout_test(t5_const_1_if_one_write_runs FIXTURE t5_const_1_if_one_write_runs.phil
+    STATUS 0 KIND empty STDOUT_HEX 496e7465676572)
+philios_cli_test(t5_const_1_if_else_then_after FIXTURE t5_const_1_if_else_then_after.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 7 COLUMN 5 MESSAGE "cannot assign to constant")
+
+# Plan 0005 task 5 (sections 4.4, 4.5, 4.7, 4.11, 5.2, 5.3, 5.4, 6.2): `while`.
+# T5-PARSE-3 `while` rows: no condition at the end of the line (`invalid expression` at the
+# newline) and before the `:` (`invalid expression` at the `:`), no `:` (M1 at the newline), a
+# statement after the `:` (M4 at `pass`), no indented block, and `while` at module level.
+philios_cli_test(t5_parse_3_while_no_condition FIXTURE t5_parse_3_while_no_condition.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 10 MESSAGE "invalid expression")
+philios_cli_test(t5_parse_3_while_colon_no_condition
+    FIXTURE t5_parse_3_while_colon_no_condition.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 10 MESSAGE "invalid expression")
+philios_cli_test(t5_parse_3_while_no_colon FIXTURE t5_parse_3_while_no_colon.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 12 MESSAGE "expected : after condition")
+philios_cli_test(t5_parse_3_while_same_line FIXTURE t5_parse_3_while_same_line.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 14 MESSAGE "expected newline after :")
+philios_cli_test(t5_parse_3_while_no_indented_block FIXTURE t5_parse_3_while_no_indented_block.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 5 MESSAGE "expected indented block")
+philios_cli_test(t5_parse_3_while_module_level FIXTURE t5_parse_3_while_module_level.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 1 COLUMN 1 MESSAGE "invalid module item")
+# T5-NEST-1 `while` part (MODE while_nesting) and the mix (MODE mixed_nesting, suites cycling
+# `if true:`, `while true:`, and `bound:`): 255 nested suites in `main` parse and run (exit 7);
+# 256 fail with `nesting exceeds parser limit` at the `Indent` of the suite that would open level
+# 257, which is located at the `return` on line 258, column 1029.
+philios_cli_test(t5_nest_1_while_255 MODE while_nesting NESTING 255 EXIT_VALUE 7
+    STATUS 7 KIND empty)
+philios_cli_test(t5_nest_1_while_256 MODE while_nesting NESTING 256 EXIT_VALUE 7
+    STATUS 65 KIND located
+    CLASS syntax LINE 258 COLUMN 1029 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t5_nest_1_mixed_255 MODE mixed_nesting NESTING 255 EXIT_VALUE 7
+    STATUS 7 KIND empty)
+philios_cli_test(t5_nest_1_mixed_256 MODE mixed_nesting NESTING 256 EXIT_VALUE 7
+    STATUS 65 KIND located
+    CLASS syntax LINE 258 COLUMN 1029 MESSAGE "nesting exceeds parser limit")
+# T5-NEST-11 (MODE deep_unwind_return and deep_unwind_error): `deep(): String` holds 255 suites
+# cycling `if true:`, `while true:`, and `bound:`. Returning a block-local `String` from the
+# innermost suite writes `deep` (exit 0); `let i: Integer = o` with `o: Object` holding `"a"` is
+# `AssignmentType` at the `o` on line 258, column 1042 (exit 70, empty stdout).
+philios_cli_stdout_test(t5_nest_11_deep_return MODE deep_unwind_return NESTING 255
+    STATUS 0 KIND empty STDOUT_HEX 64656570)
+philios_cli_test(t5_nest_11_deep_runtime_error MODE deep_unwind_error NESTING 255
+    STATUS 70 KIND located
+    CLASS runtime LINE 258 COLUMN 1042 MESSAGE "assignment value type does not match target type")
+# T5-SCOPE-2 `while`: a `let` declared in a `while` suite and used after the loop is
+# `undefined identifier` at the use, exit 65 and empty stdout.
+philios_cli_test(t5_scope_2_while FIXTURE t5_scope_2_while.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 5 COLUMN 12 MESSAGE "undefined identifier")
+# T5-SCOPE-8: a `while` body that declares `let t` and `symbol s` runs 3 iterations; each
+# iteration's symbol differs from the one stored by the iteration before (writes `snsnsn`).
+philios_cli_stdout_test(t5_scope_8_while_fresh_scope FIXTURE t5_scope_8_while_fresh_scope.phil
+    STATUS 0 KIND empty STDOUT_HEX 736e736e736e)
+# T5-COND-1 `while b != false:` runs until the body sets `b` to `false` (writes `aa`). T5-COND-2
+# `while 1:` and T5-COND-3 `while check():` with a `Function` parameter are
+# `condition must be Boolean` at the condition's first byte.
+philios_cli_stdout_test(t5_cond_1_while_not_equal_false
+    FIXTURE t5_cond_1_while_not_equal_false.phil
+    STATUS 0 KIND empty STDOUT_HEX 6161)
+philios_cli_test(t5_cond_2_while_integer FIXTURE t5_cond_2_while_integer.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 11 MESSAGE "condition must be Boolean")
+philios_cli_test(t5_cond_3_while_function_call FIXTURE t5_cond_3_while_function_call.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 11 MESSAGE "condition must be Boolean")
+# T5-COND-5: the condition `next(i)` writes `c` each time it is evaluated and the body writes
+# `b`; three iterations show four evaluations (writes `cbcbcbc`).
+philios_cli_stdout_test(t5_cond_5_condition_count FIXTURE t5_cond_5_condition_count.phil
+    STATUS 0 KIND empty STDOUT_HEX 63626362636263)
+# T5-WHILE-1: `while false:` runs 0 times, a counter loop runs 3 times (writes `aaa`), and
+# `return` inside `while true:` ends the loop and the function (exit 5).
+philios_cli_stdout_test(t5_while_1 FIXTURE t5_while_1.phil
+    STATUS 5 KIND empty STDOUT_HEX 616161)
+# T5-CONST-1 `while` part (OQ-7): a nullable constant written in a `while` body passes
+# validation and raises `ConstantReassignment` at the target on the second iteration; the body's
+# earlier output stays written (writes `aa`).
+philios_cli_stdout_test(t5_const_1_while_second_iteration
+    FIXTURE t5_const_1_while_second_iteration.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 6 COLUMN 9 MESSAGE "cannot assign to constant" STDOUT_HEX 6161)
+
+# Plan 0005 task 7: the ternary expression `if c then a else b` (§4.9, §4.13).
+# T5-PARSE-5 (§5.0 M7, M8): a missing `then` is M7 at the token where it is expected; a missing
+# `else` is M8 at the end of the line or at an `elseif`; a missing part is `invalid expression`
+# where the part is expected; an ungrouped ternary used as an operand is `invalid expression` at
+# its `if`; a statement `if c then f() else g()` is M1 at `then`; a stray `then` gets the
+# enclosing rule's existing message.
+philios_cli_test(t5_parse_5_missing_then FIXTURE t5_parse_5_missing_then.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 17 MESSAGE "expected then in conditional expression")
+philios_cli_test(t5_parse_5_missing_else FIXTURE t5_parse_5_missing_else.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 23 MESSAGE "expected else in conditional expression")
+philios_cli_test(t5_parse_5_elseif FIXTURE t5_parse_5_elseif.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 24 MESSAGE "expected else in conditional expression")
+philios_cli_test(t5_parse_5_missing_branch FIXTURE t5_parse_5_missing_branch.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 22 MESSAGE "invalid expression")
+philios_cli_test(t5_parse_5_operand FIXTURE t5_parse_5_operand.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 16 MESSAGE "invalid expression")
+philios_cli_test(t5_parse_5_not_operand FIXTURE t5_parse_5_not_operand.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 13 MESSAGE "invalid expression")
+philios_cli_test(t5_parse_5_statement FIXTURE t5_parse_5_statement.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 7 COLUMN 10 MESSAGE "expected : after condition")
+philios_cli_test(t5_parse_5_stray_then FIXTURE t5_parse_5_stray_then.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 14 MESSAGE "expected newline after return")
+# T5-NEST-2 (generated by MODE ternary_nesting): 255 right-nested ternaries on one line parse,
+# validate, and run (exit 7); 256 fail with `nesting exceeds parser limit` at the `if` that would
+# open level 257, on line 2 at column 12 + 255 * 21 = 5367.
+philios_cli_test(t5_nest_2_ternary_255 MODE ternary_nesting NESTING 255 EXIT_VALUE 7
+    STATUS 7 KIND empty)
+philios_cli_test(t5_nest_2_ternary_256 MODE ternary_nesting NESTING 256 EXIT_VALUE 7
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 5367 MESSAGE "nesting exceeds parser limit")
+# T5-TERN-1: each ternary writes its selected branch, and right-associative chains select the
+# right branch for each combination of conditions (writes `ababcb`).
+philios_cli_stdout_test(t5_tern_1_selects FIXTURE t5_tern_1_selects.phil
+    STATUS 0 KIND empty STDOUT_HEX 616261626362)
+# T5-TERN-2 (D7): only the selected branch is evaluated, so `g` (which writes `g`) is never
+# called, and the condition `check()` (which writes `c`) is evaluated once (writes `xxcx`).
+philios_cli_stdout_test(t5_tern_2_short_circuit FIXTURE t5_tern_2_short_circuit.phil
+    STATUS 0 KIND empty STDOUT_HEX 78786378)
+# T5-TERN-3 (D6): `if c then 1 else 2` is `Integer`, so a `String` target is `type mismatch` at
+# the `if`.
+philios_cli_test(t5_tern_3_type_mismatch FIXTURE t5_tern_3_type_mismatch.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 21 MESSAGE "type mismatch")
+# T5-TERN-3 and T5-TERN-4 (D4): `let i: Integer = if c then 1 else "a"` passes validation and runs
+# when `c` is `true` (exit 1); when `c` is `false`, the selected value fails the existing check of
+# the context that uses it: `AssignmentType` at the `if`, `ReturnType` at the `return`,
+# `ArgumentType` at the argument's `if`, and `OperandType` at the grouped operand's `if`.
+philios_cli_test(t5_tern_4_assignment_selected FIXTURE t5_tern_4_assignment_selected.phil
+    STATUS 1 KIND empty)
+philios_cli_test(t5_tern_4_assignment_type FIXTURE t5_tern_4_assignment_type.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 3 COLUMN 22 MESSAGE "assignment value type does not match target type")
+philios_cli_test(t5_tern_4_return_type FIXTURE t5_tern_4_return_type.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 5 MESSAGE "return value type does not match declaration")
+philios_cli_test(t5_tern_4_argument_type FIXTURE t5_tern_4_argument_type.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 5 COLUMN 15 MESSAGE "argument type does not match parameter type")
+philios_cli_test(t5_tern_4_operand_type FIXTURE t5_tern_4_operand_type.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 3 COLUMN 17 MESSAGE "operand type does not match operator")
+# T5-TERN-5 (OQ-8): `if c then null else 1` is `?Object`, so a `?Object` target passes
+# validation and holds `null` when `c` is `true` (writes `null`). A branch that calls a
+# `Function` parameter makes the ternary dynamic, so `let n: Integer = if c then g() else 1`
+# passes validation and is checked at runtime: `g()` returns a `String`, which is
+# `AssignmentType` at the `if`.
+philios_cli_stdout_test(t5_tern_5_nullable_object FIXTURE t5_tern_5_nullable_object.phil
+    STATUS 0 KIND empty STDOUT_HEX 6e756c6c)
+philios_cli_test(t5_tern_5_dynamic_branch FIXTURE t5_tern_5_dynamic_branch.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 4 COLUMN 22 MESSAGE "assignment value type does not match target type")
+# T5-TERN-6: `echo(if c then 1 else 2)` is the runtime error `ArgumentType` at the `if`;
+# `echo` writes the selected string and `typeof` reports the selected runtime class (writes
+# `bStringInteger`).
+philios_cli_test(t5_tern_6_echo_integer FIXTURE t5_tern_6_echo_integer.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 3 COLUMN 10 MESSAGE "argument type does not match parameter type")
+philios_cli_stdout_test(t5_tern_6_echo_and_typeof FIXTURE t5_tern_6_echo_and_typeof.phil
+    STATUS 0 KIND empty STDOUT_HEX 62537472696e67496e7465676572)
+# T5-TERN-7: a ternary as a grouped and an ungrouped condition, a call argument, a return value,
+# an initializer, an assignment's right-hand side, and inside a group (writes `ccasing`).
+philios_cli_stdout_test(t5_tern_7_every_position FIXTURE t5_tern_7_every_position.phil
+    STATUS 0 KIND empty STDOUT_HEX 63636173696e67)
+# T5-COND-1 ternary part: `if (if b then true else false):` takes the expected branch
+# (writes `tf`).
+philios_cli_stdout_test(t5_cond_1_ternary_condition FIXTURE t5_cond_1_ternary_condition.phil
+    STATUS 0 KIND empty STDOUT_HEX 7466)
+# T5-COND-2 and T5-COND-3 ternary parts: a non-`Boolean` condition is `condition must be Boolean`
+# at the condition's first byte. A grouped ternary condition is located at its `if` (groups are
+# transparent), and a ternary's own condition `n` or `check()` is located at its first byte.
+philios_cli_test(t5_cond_2_ternary_branch FIXTURE t5_cond_2_ternary_branch.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 9 MESSAGE "condition must be Boolean")
+philios_cli_test(t5_cond_2_ternary_integer FIXTURE t5_cond_2_ternary_integer.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 15 MESSAGE "condition must be Boolean")
+philios_cli_test(t5_cond_3_ternary_function_call FIXTURE t5_cond_3_ternary_function_call.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 15 MESSAGE "condition must be Boolean")
+# T5-MOD-1 `N` part (OQ-9): with `const FLAG: Boolean = true`,
+# `const N: Integer = if FLAG then 1 else 2` is valid and holds 1 (exit 1).
+philios_cli_test(t5_mod_1_ternary_constant FIXTURE t5_mod_1_ternary_constant.phil
+    STATUS 1 KIND empty)
+
+# Plan 0005 task 12: casts (section 4.10; OQ-2, OQ-3, OQ-4, OQ-9; D11, D12).
+# T5-CAST-1 (CH7): `echo((String) 42)` writes `42`.
+philios_cli_stdout_test(t5_cast_1_echo FIXTURE t5_cast_1_echo.phil
+    STATUS 0 KIND empty STDOUT_HEX 3432)
+# T5-CAST-2 (OQ-3): `Float` to `String` gives the shortest positional text, with no exponent
+# (writes `0.0 -1.5 0.30000000000000004 1000000000000000000000.0`).
+philios_cli_stdout_test(t5_cast_2_float_text FIXTURE t5_cast_2_float_text.phil
+    STATUS 0 KIND empty
+    STDOUT_HEX "302e30202d312e3520302e333030303030303030303030303030303420\
+313030303030303030303030303030303030303030302e30")
+# T5-CAST-4 (D12): same-type casts return the operand; `(Function) f == f` and
+# `(Symbol) t == t` are `true` (writes `51.5aBooleanTT`).
+philios_cli_stdout_test(t5_cast_4_identity FIXTURE t5_cast_4_identity.phil
+    STATUS 0 KIND empty STDOUT_HEX 35312e3561426f6f6c65616e5454)
+# T5-CAST-5 (D11): each invalid example of section 4.10 passes validation and is the runtime
+# error `CastType` at the operand's first byte (`    let o: Object = ` is 20 bytes). A symbol is
+# cast through a `Symbol` variable, because a bare symbol operand is a declaration error. The
+# module-level case fails while loading, so `main` never runs.
+philios_cli_test(t5_cast_5_integer_from_float FIXTURE t5_cast_5_integer_from_float.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 31 MESSAGE "value cannot be cast to Integer")
+philios_cli_test(t5_cast_5_integer_from_string FIXTURE t5_cast_5_integer_from_string.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 31 MESSAGE "value cannot be cast to Integer")
+philios_cli_test(t5_cast_5_float_from_string FIXTURE t5_cast_5_float_from_string.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 29 MESSAGE "value cannot be cast to Float")
+philios_cli_test(t5_cast_5_string_from_boolean FIXTURE t5_cast_5_string_from_boolean.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 30 MESSAGE "value cannot be cast to String")
+philios_cli_test(t5_cast_5_boolean_from_integer FIXTURE t5_cast_5_boolean_from_integer.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 31 MESSAGE "value cannot be cast to Boolean")
+philios_cli_test(t5_cast_5_string_from_null FIXTURE t5_cast_5_string_from_null.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 2 COLUMN 30 MESSAGE "value cannot be cast to String")
+philios_cli_test(t5_cast_5_integer_from_function FIXTURE t5_cast_5_integer_from_function.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 4 COLUMN 31 MESSAGE "value cannot be cast to Integer")
+philios_cli_test(t5_cast_5_float_from_symbol FIXTURE t5_cast_5_float_from_symbol.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 4 COLUMN 29 MESSAGE "value cannot be cast to Float")
+philios_cli_test(t5_cast_5_module_initializer FIXTURE t5_cast_5_module_initializer.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 1 COLUMN 29 MESSAGE "value cannot be cast to Integer")
+# T5-CAST-6: `let s: String = (String) n` runs with no runtime check (writes `7`);
+# `let i: Integer = (String) n` is `type mismatch` at the `(`; a bare symbol operand is
+# `symbol not allowed here` at the name.
+philios_cli_stdout_test(t5_cast_6_static_type FIXTURE t5_cast_6_static_type.phil
+    STATUS 0 KIND empty STDOUT_HEX 37)
+philios_cli_test(t5_cast_6_type_mismatch FIXTURE t5_cast_6_type_mismatch.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 22 MESSAGE "type mismatch")
+philios_cli_test(t5_cast_6_bare_symbol FIXTURE t5_cast_6_bare_symbol.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 30 MESSAGE "symbol not allowed here")
+# T5-CAST-7 (OQ-2): `(String) i + 1` is `operand of + must be Integer or Float` at the `(`;
+# `(String) (i + 1)` with `i` holding 0 gives `1` and `(String) (Float) 2 ** 3` gives `8.0`
+# (writes `18.0`); `2 ** (Float) x` is `invalid expression` at the `(`.
+philios_cli_test(t5_cast_7_plus_operand FIXTURE t5_cast_7_plus_operand.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 21 MESSAGE "operand of + must be Integer or Float")
+philios_cli_stdout_test(t5_cast_7_values FIXTURE t5_cast_7_values.phil
+    STATUS 0 KIND empty STDOUT_HEX 31382e30)
+philios_cli_test(t5_cast_7_exponent FIXTURE t5_cast_7_exponent.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 26 MESSAGE "invalid expression")
+# T5-CAST-9 (OQ-4): `(?Integer) x` is `invalid cast type` at the `?`, and `(Object) x` at
+# `Object`.
+philios_cli_test(t5_cast_9_nullable FIXTURE t5_cast_9_nullable.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 22 MESSAGE "invalid cast type")
+philios_cli_test(t5_cast_9_object FIXTURE t5_cast_9_object.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 22 MESSAGE "invalid cast type")
+# Task 12 developer decision: `(ImmutableObject) x` and `(UnsignedInteger) x` are
+# `invalid cast type` at the type word, like `(Object) x`.
+philios_cli_test(t5_cast_9_immutable_object FIXTURE t5_cast_9_immutable_object.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 22 MESSAGE "invalid cast type")
+philios_cli_test(t5_cast_9_unsigned_integer FIXTURE t5_cast_9_unsigned_integer.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 22 MESSAGE "invalid cast type")
+# T5-CAST-10 (developer decision, 2026-12-26): `(NullObject) x` accepts any operand and gives
+# `null`; a side-effecting operand runs once (writes `TTgT`); a bare symbol operand is
+# `symbol not allowed here` at the name (`    let n: ?Integer = (NullObject) ` is 35 bytes).
+philios_cli_stdout_test(t5_cast_10_null_result FIXTURE t5_cast_10_null_result.phil
+    STATUS 0 KIND empty STDOUT_HEX 54546754)
+philios_cli_test(t5_cast_10_bare_symbol FIXTURE t5_cast_10_bare_symbol.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 36 MESSAGE "symbol not allowed here")
+# T5-CAST-11 (developer decision, 2026-12-26): the static type of `(NullObject) x` is `null`;
+# `let n: ?Integer = (NullObject) 1` holds `null` (`typeof(n)` writes `null`), and
+# `let i: Integer = (NullObject) 1` is `type mismatch` at the `(`.
+philios_cli_stdout_test(t5_cast_11_nullable FIXTURE t5_cast_11_nullable.phil
+    STATUS 0 KIND empty STDOUT_HEX 6e756c6c)
+philios_cli_test(t5_cast_11_type_mismatch FIXTURE t5_cast_11_type_mismatch.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 22 MESSAGE "type mismatch")
+# T5-PARSE-7 representative cases: `return (Integer)` at end of line is `invalid expression` at
+# the newline; `(Integer x` is `expected ) after cast type` at the `x`; `(String) x` alone on a
+# line is `invalid statement` at the `(`; `(null)` and `(1)` are still groups (exit 1).
+philios_cli_test(t5_parse_7_no_operand FIXTURE t5_parse_7_no_operand.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 21 MESSAGE "invalid expression")
+philios_cli_test(t5_parse_7_missing_close FIXTURE t5_parse_7_missing_close.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 30 MESSAGE "expected ) after cast type")
+philios_cli_test(t5_parse_7_statement FIXTURE t5_parse_7_statement.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 5 MESSAGE "invalid statement")
+philios_cli_test(t5_parse_7_null_group FIXTURE t5_parse_7_null_group.phil
+    STATUS 1 KIND empty)
+# T5-NEST-3 (generated by MODE cast_nesting): 255 casts before an operand in `main` parse,
+# validate, and run (exit 7); 256 casts, and a line of 100,000, fail with
+# `nesting exceeds parser limit` at the `(` of the cast that would open level 257, on line 2 at
+# column 12 + 255 * 10 = 2562.
+philios_cli_test(t5_nest_3_cast_255 MODE cast_nesting NESTING 255 EXIT_VALUE 7
+    STATUS 7 KIND empty)
+philios_cli_test(t5_nest_3_cast_256 MODE cast_nesting NESTING 256 EXIT_VALUE 7
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 2562 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t5_nest_3_cast_100000 MODE cast_nesting NESTING 100000 EXIT_VALUE 7
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 2562 MESSAGE "nesting exceeds parser limit")
+# T5-NEST-10: 255 prefix operators alternating `(Integer)` and `-` (128 casts and 127
+# negations; block level 1 plus height 255 is 256) evaluate, and `echo((String) r)` writes `-1`.
+philios_cli_stdout_test(t5_nest_10_mixed_eval FIXTURE t5_nest_10_mixed_eval.phil
+    STATUS 0 KIND empty STDOUT_HEX 2d31)
+# T5-MOD-1 `LABEL` part (OQ-9): `const LABEL: String = (String) 42` is valid and holds `"42"`
+# (writes `42`).
+philios_cli_stdout_test(t5_mod_1_label_constant FIXTURE t5_mod_1_label_constant.phil
+    STATUS 0 KIND empty STDOUT_HEX 3432)
+
+# Plan 0005 task 13: comparison operators (sections 4.2, 4.3, 4.17; OQ-13, OQ-14, OQ-15).
+# T5-PARSE-9 (M14): `a < a < a` and `a <= a > a` are `comparison operators cannot be chained`
+# at the second operator (`    let r: Boolean = ` is 21 bytes).
+philios_cli_test(t5_parse_9_chained_less FIXTURE t5_parse_9_chained_less.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 28 MESSAGE "comparison operators cannot be chained")
+philios_cli_test(t5_parse_9_chained_mixed FIXTURE t5_parse_9_chained_mixed.phil
+    STATUS 65 KIND located
+    CLASS syntax LINE 3 COLUMN 29 MESSAGE "comparison operators cannot be chained")
+# T5-CMP-1: each operator on Integer/Integer, Float/Float, and mixed operands takes the expected
+# branches, including a negative literal after `>` (writes `abcde`).
+philios_cli_stdout_test(t5_cmp_1_values FIXTURE t5_cmp_1_values.phil
+    STATUS 0 KIND empty STDOUT_HEX 6162636465)
+# T5-CMP-2 (OQ-14): mixed comparisons are exact, `if` takes a negative literal, and `1 <= 1.0`
+# is true while `1 == 1.0` is false (writes `abcd`).
+philios_cli_stdout_test(t5_cmp_2_exact FIXTURE t5_cmp_2_exact.phil
+    STATUS 0 KIND empty STDOUT_HEX 61626364)
+# T5-CMP-3 (M15): a `String` or a nullable operand is a declaration error at the operand; an
+# `Object` operand holding a `String` is the runtime error `OperandType` at the operand.
+philios_cli_test(t5_cmp_3_string_operand FIXTURE t5_cmp_3_string_operand.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 22 MESSAGE "operand of < must be Integer or Float")
+philios_cli_test(t5_cmp_3_nullable_operand FIXTURE t5_cmp_3_nullable_operand.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 22 MESSAGE "operand of >= must be Integer or Float")
+philios_cli_test(t5_cmp_3_object_runtime FIXTURE t5_cmp_3_object_runtime.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 3 COLUMN 26 MESSAGE "operand type does not match operator")
+# T5-CMP-5: the static type of a comparison is Boolean, so `let s: String = 1 < 2` is
+# `type mismatch` at the expression's first byte.
+philios_cli_test(t5_cmp_5_type_mismatch FIXTURE t5_cmp_5_type_mismatch.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 21 MESSAGE "type mismatch")
+# T5-COND-1 `while n < 5:` part: the loop body runs five times (writes `aaaaa`).
+philios_cli_stdout_test(t5_cond_1_while_less FIXTURE t5_cond_1_while_less.phil
+    STATUS 0 KIND empty STDOUT_HEX 6161616161)
+
+# Plan 0005 task 14: concatenation `.` (sections 4.2, 4.3, 4.13, 4.15, 4.18; OQ-16, OQ-19).
+# T5-CAT-1: `echo("a" . "\n")` writes `a` and a newline.
+philios_cli_stdout_test(t5_cat_1_echo FIXTURE t5_cat_1_echo.phil
+    STATUS 0 KIND empty STDOUT_HEX 610a)
+# T5-CAT-2 (M16): an `Integer`, a nullable operand, or a bare symbol operand is a declaration
+# error at the operand; an `Object` operand holding an `Integer` is the runtime error
+# `OperandType` at the operand.
+philios_cli_test(t5_cat_2_integer_operand FIXTURE t5_cat_2_integer_operand.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 10 MESSAGE "operand of . must be String")
+philios_cli_test(t5_cat_2_nullable_operand FIXTURE t5_cat_2_nullable_operand.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 16 MESSAGE "operand of . must be String")
+philios_cli_test(t5_cat_2_bare_symbol FIXTURE t5_cat_2_bare_symbol.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 3 COLUMN 10 MESSAGE "operand of . must be String")
+philios_cli_test(t5_cat_2_object_runtime FIXTURE t5_cat_2_object_runtime.phil
+    STATUS 70 KIND located
+    CLASS runtime LINE 3 COLUMN 10 MESSAGE "operand type does not match operator")
+# T5-CAT-3: the static type of `.` is String, so `let i: Integer = "a" . "b"` is
+# `type mismatch` at the expression's first byte.
+philios_cli_test(t5_cat_3_type_mismatch FIXTURE t5_cat_3_type_mismatch.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 2 COLUMN 22 MESSAGE "type mismatch")
+# T5-CAT-5: loops build a 1 MiB String by doubling and by appending a 1 KiB chunk; the two are
+# equal (writes `ok`). Run under ASan, this checks the repeated allocations.
+philios_cli_stdout_test(t5_cat_5_one_mebibyte FIXTURE t5_cat_5_one_mebibyte.phil
+    STATUS 0 KIND empty STDOUT_HEX 6f6b)
+# T5-NEST-7 (generated by MODE concat_chain): 255 `.` operators in `main` parse, validate, and
+# run; 256, and a chain of 100,000, fail with `nesting exceeds parser limit` at the `.` that
+# would open level 257, on line 2 at column 25 + 255 * 6 = 1555.
+philios_cli_test(t5_nest_7_concat_255 MODE concat_chain NESTING 255
+    STATUS 0 KIND empty)
+philios_cli_test(t5_nest_7_concat_256 MODE concat_chain NESTING 256
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 1555 MESSAGE "nesting exceeds parser limit")
+philios_cli_test(t5_nest_7_concat_100000 MODE concat_chain NESTING 100000
+    STATUS 65 KIND located
+    CLASS syntax LINE 2 COLUMN 1555 MESSAGE "nesting exceeds parser limit")
+# T5-MOD-2 (OQ-19): module-level `.` and comparison of module constants are valid
+# (writes `Hello, world!`); a pseudo-call operand is still not allowed at `round`; an `Integer`
+# operand of `.` is M16 at the `1`.
+philios_cli_stdout_test(t5_mod_2_greeting FIXTURE t5_mod_2_greeting.phil
+    STATUS 0 KIND empty STDOUT_HEX 48656c6c6f2c20776f726c6421)
+philios_cli_test(t5_mod_2_round FIXTURE t5_mod_2_round.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 1 COLUMN 20 MESSAGE "not allowed in a module-level initializer")
+philios_cli_test(t5_mod_2_integer_operand FIXTURE t5_mod_2_integer_operand.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 1 COLUMN 19 MESSAGE "operand of . must be String")
+# T5-FUNC-1: the functional test of section 4.15 writes exactly `1\n2\n3\n4\n5\n`, writes
+# nothing to stderr, and exits 0.
+philios_cli_stdout_test(t5_func_1 FIXTURE t5_func_1.phil
+    STATUS 0 KIND empty STDOUT_HEX 310a320a330a340a350a)
+# T5-FUNC-2 (OQ-2, OQ-16): the draft's line `echo((String) i + 1 . "\n")` is
+# `operand of + must be Integer or Float` at the cast's `(` (line 5, column 14), exit 65, empty
+# stdout.
+philios_cli_test(t5_func_2 FIXTURE t5_func_2.phil
+    STATUS 65 KIND located
+    CLASS declaration LINE 5 COLUMN 14 MESSAGE "operand of + must be Integer or Float")

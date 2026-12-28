@@ -1,0 +1,7 @@
+function main(): Integer:
+    bound:
+        let output: String = "Hello World"
+        echo(output) // Should print "Hello World"
+
+    // `bound` block ends and `output` is deleted.
+    echo(output) // Should throw an error.

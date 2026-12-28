@@ -1,0 +1,3 @@
+function main():
+    let i: Integer = 0
+    let o: Object = (String) i + 1

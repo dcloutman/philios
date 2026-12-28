@@ -1,0 +1,2 @@
+function main():
+    let o: Object = (Integer) 1.5

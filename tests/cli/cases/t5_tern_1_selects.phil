@@ -1,0 +1,9 @@
+function main():
+    echo(if true then "a" else "b")
+    echo(if false then "a" else "b")
+    let p: Boolean = true
+    let q: Boolean = false
+    echo(if p then "a" else if q then "b" else "c")
+    echo(if q then "a" else if p then "b" else "c")
+    echo(if q then "a" else if q then "b" else "c")
+    echo(if p then if q then "a" else "b" else "c")

@@ -1,0 +1,5 @@
+function main(): Integer:
+    let b: Boolean = false
+    while b:
+        let a: Integer = 1
+    return a

@@ -36,6 +36,14 @@ namespace {
            kind == TokenKind::TypeUnsignedInteger;
 }
 
+[[nodiscard]] bool isCastTypeWordToken(TokenKind kind) noexcept {
+    return kind == TokenKind::TypeInteger || kind == TokenKind::TypeString ||
+           kind == TokenKind::TypeFunction || kind == TokenKind::TypeObject ||
+           kind == TokenKind::TypeBoolean || kind == TokenKind::TypeSymbol ||
+           kind == TokenKind::TypeFloat || kind == TokenKind::TypeImmutableObject ||
+           kind == TokenKind::TypeNullObject || kind == TokenKind::TypeUnsignedInteger;
+}
+
 /// Whether @p kind is the keyword of a numeric pseudo-function that has a grammar rule (plan 0004
 /// section 4.7.1). `round_float` and `round_float_banker` join in task 8, `floor` and `ceil` in
 /// task 17, and `intdiv` in task 18; until then they stay reserved words with no rule.
@@ -261,6 +269,121 @@ private:
         return std::make_unique<Block>(statements.front()->location(), std::move(statements));
     }
 
+    /// Parses `suite := NEWLINE block`, the body of a compound statement after its `:`.
+    ///
+    /// - A token other than the end of the line after the `:` is the syntax error
+    ///   `expected newline after :` at that token.
+    /// - The block is parsed by parseBlock, so it reports `expected indented block` and
+    ///   `empty block`, and its `Indent` opens exactly one parser nesting level (level 257 fails
+    ///   with `nesting exceeds parser limit` at that `Indent`).
+    ///
+    /// Pre: the `:` that introduces the suite has been consumed.
+    /// Returns the suite's block; never null.
+    /// Throws SyntaxError as above or from a statement of the block; InternalError;
+    /// std::bad_alloc.
+    [[nodiscard]] std::unique_ptr<Block> parseSuite() {
+        [[maybe_unused]] const Token& newlineAfterColon =
+            expect(TokenKind::Newline, "expected newline after :");
+        return parseBlock();
+    }
+
+    /// Parses `boundStmt := 'bound' ':' suite` into a BoundStmt located at `bound`.
+    ///
+    /// - A token other than `:` after `bound` is the syntax error `expected : after bound` at
+    ///   that token.
+    /// - The suite is parsed by parseSuite.
+    ///
+    /// Pre: peek() is KeywordBound.
+    /// Returns the BoundStmt; never null.
+    /// Throws SyntaxError as above or from parseSuite; InternalError; std::bad_alloc.
+    [[nodiscard]] std::unique_ptr<ASTNode> parseBoundStatement() {
+        const Token& boundKeyword = expect(TokenKind::KeywordBound, "expected bound");
+        [[maybe_unused]] const Token& colon =
+            expect(TokenKind::Colon, "expected : after bound");
+        return std::make_unique<BoundStmt>(boundKeyword.location, parseSuite());
+    }
+
+    /// Parses `ifStmt := 'if' expression ':' suite { 'elseif' expression ':' suite }
+    /// [ 'else' ':' suite ]` into an IfStmt located at `if`.
+    ///
+    /// - A missing condition is the existing `invalid expression` where the condition is
+    ///   expected. A condition not followed by `:` is the syntax error
+    ///   `expected : after condition` at that token.
+    /// - A token other than `:` after `else` (including the `if` of `else if c:`) is the syntax
+    ///   error `expected : after else` at that token.
+    /// - Every suite is parsed by parseSuite.
+    /// - An `elseif` or `else` continues the statement only when it is the token directly after
+    ///   the `Dedent` that closes the `if` suite or an `elseif` suite of this statement, which is
+    ///   at the same indentation as the `if`. After the `else` suite the statement ends.
+    /// - Every condition counts for the block-level-plus-height rule with the block level of the
+    ///   `if` statement, not of a suite.
+    /// - The `elseif` clauses are read in a loop: the native stack used does not depend on their
+    ///   number.
+    ///
+    /// Pre: peek() is KeywordIf at the start of a statement.
+    /// Returns the IfStmt; never null.
+    /// Throws SyntaxError as above, from a condition, or from parseSuite; InternalError;
+    /// std::bad_alloc.
+    [[nodiscard]] std::unique_ptr<ASTNode> parseIfStatement() {
+        const Token& ifKeyword = expect(TokenKind::KeywordIf, "expected if");
+        const std::size_t ifBlockLevel = blockLevel_;
+        std::vector<IfClause> clauses;
+
+        blockLevel_ = ifBlockLevel;
+        std::unique_ptr<ASTNode> firstCondition = parseExpression();
+        [[maybe_unused]] const Token& firstColon =
+            expect(TokenKind::Colon, "expected : after condition");
+        clauses.push_back(IfClause{std::move(firstCondition), parseSuite()});
+
+        while (peek().kind == TokenKind::KeywordElseif) {
+            [[maybe_unused]] const Token& elseifKeyword =
+                expect(TokenKind::KeywordElseif, "expected elseif");
+            blockLevel_ = ifBlockLevel;
+            std::unique_ptr<ASTNode> condition = parseExpression();
+            [[maybe_unused]] const Token& colon =
+                expect(TokenKind::Colon, "expected : after condition");
+            clauses.push_back(IfClause{std::move(condition), parseSuite()});
+        }
+
+        std::unique_ptr<Block> elseBlock;
+        if (peek().kind == TokenKind::KeywordElse) {
+            [[maybe_unused]] const Token& elseKeyword =
+                expect(TokenKind::KeywordElse, "expected else");
+            [[maybe_unused]] const Token& colon =
+                expect(TokenKind::Colon, "expected : after else");
+            elseBlock = parseSuite();
+        }
+
+        return std::make_unique<IfStmt>(ifKeyword.location, std::move(clauses),
+                                        std::move(elseBlock));
+    }
+
+    /// Parses `whileStmt := 'while' expression ':' suite` into a WhileStmt located at `while`.
+    ///
+    /// - A missing condition is the existing `invalid expression` where the condition is
+    ///   expected. A condition not followed by `:` is the syntax error
+    ///   `expected : after condition` at that token.
+    /// - A grouped condition (`while (c):`) is an ordinary group; it gives the same WhileStmt
+    ///   as `while c:` apart from locations.
+    /// - The suite is parsed by parseSuite.
+    /// - The condition counts for the block-level-plus-height rule with the block level of the
+    ///   `while` statement, not of its suite.
+    ///
+    /// Pre: peek() is KeywordWhile at the start of a statement.
+    /// Returns the WhileStmt; never null.
+    /// Throws SyntaxError as above, from the condition, or from parseSuite; InternalError;
+    /// std::bad_alloc.
+    [[nodiscard]] std::unique_ptr<ASTNode> parseWhileStatement() {
+        const Token& whileKeyword = expect(TokenKind::KeywordWhile, "expected while");
+        const std::size_t whileBlockLevel = blockLevel_;
+        blockLevel_ = whileBlockLevel;
+        std::unique_ptr<ASTNode> condition = parseExpression();
+        [[maybe_unused]] const Token& colon =
+            expect(TokenKind::Colon, "expected : after condition");
+        return std::make_unique<WhileStmt>(whileKeyword.location, std::move(condition),
+                                           parseSuite());
+    }
+
     [[nodiscard]] std::unique_ptr<ASTNode> parseStatement() {
         blockLevel_ = nesting_;
         rejectMinusMinus(peek());
@@ -295,6 +418,21 @@ private:
         if (peek().kind == TokenKind::KeywordSymbol) {
             const Token& nameToken = parseSymbolDeclarationName();
             return std::make_unique<SymbolDecl>(nameToken.location, nameToken.text);
+        }
+        if (peek().kind == TokenKind::KeywordBound) {
+            return parseBoundStatement();
+        }
+        if (peek().kind == TokenKind::KeywordIf) {
+            return parseIfStatement();
+        }
+        if (peek().kind == TokenKind::KeywordWhile) {
+            return parseWhileStatement();
+        }
+        if (peek().kind == TokenKind::KeywordElseif) {
+            throw SyntaxError(peek().location, "elseif without if");
+        }
+        if (peek().kind == TokenKind::KeywordElse) {
+            throw SyntaxError(peek().location, "else without if");
         }
 
         // An identifier can start a call, an assignment, or a syntax error at the next token.
@@ -346,7 +484,64 @@ private:
     }
 
     [[nodiscard]] std::unique_ptr<ASTNode> parseExpression() {
+        if (peek().kind == TokenKind::KeywordIf) {
+            return parseConditional().node;
+        }
         return parseEquality().node;
+    }
+
+    /// Parses `conditional := 'if' expression 'then' expression 'else' expression` into a
+    /// ConditionalExpr located at `if`, where an `expression` is expected
+    /// (`expression := conditional | equality`).
+    ///
+    /// Rules to implement:
+    /// - The ternary enters one parser nesting level at its `if` (enterNesting at the `if`, so
+    ///   level 257 fails there with `nesting exceeds parser limit`) and releases it when the
+    ///   `else` branch is complete, also on every error path.
+    /// - Each of the three parts is a full `expression`, so a part may itself be a ternary. The
+    ///   `else` branch extends as far right as the expression does, which makes the ternary
+    ///   right-associative.
+    /// - A token other than `then` where `then` is expected is the syntax error
+    ///   `expected then in conditional expression` at that token.
+    /// - A token other than `else` where `else` is expected, including `elseif` and the end of
+    ///   the line, is the syntax error `expected else in conditional expression` at that token.
+    /// - A missing part (`if c then else 2`, `if c then 1 else` at end of line) is the existing
+    ///   `invalid expression` where the part is expected.
+    /// - The height is 1 plus the largest height of the three parts, checked with
+    ///   checkExpressionHeight at the `if`.
+    ///
+    /// Pre: peek() is KeywordIf, in a position where an `expression` is expected.
+    /// Returns the ConditionalExpr and its height; the node is never null.
+    /// Throws SyntaxError as above or from the parts; InternalError; std::bad_alloc.
+    [[nodiscard]] ParsedExpression parseConditional() {
+        const Token& ifToken = expect(TokenKind::KeywordIf, "expected if");
+        enterNesting(ifToken.location);
+        ParsedExpression condition;
+        ParsedExpression thenBranch;
+        ParsedExpression elseBranch;
+        try {
+            condition = peek().kind == TokenKind::KeywordIf ? parseConditional() : parseEquality();
+            [[maybe_unused]] const Token& thenToken =
+                expect(TokenKind::KeywordThen, "expected then in conditional expression");
+            thenBranch = peek().kind == TokenKind::KeywordIf ? parseConditional() : parseEquality();
+            [[maybe_unused]] const Token& elseToken =
+                expect(TokenKind::KeywordElse, "expected else in conditional expression");
+            elseBranch = peek().kind == TokenKind::KeywordIf ? parseConditional() : parseEquality();
+        } catch (...) {
+            leaveNesting();
+            throw;
+        }
+        leaveNesting();
+
+        const std::size_t expressionHeight =
+            1 + std::max(condition.height, std::max(thenBranch.height, elseBranch.height));
+        checkExpressionHeight(expressionHeight, ifToken.location);
+        return ParsedExpression{
+            std::make_unique<ConditionalExpr>(ifToken.location, std::move(condition.node),
+                                              std::move(thenBranch.node),
+                                              std::move(elseBranch.node)),
+            expressionHeight,
+        };
     }
 
     /// Parses `pseudoCall := ( 'echo' | 'typeof' ) '(' [ args ] ')'` (plan 0002 §3.3; D8, D16,
@@ -380,7 +575,9 @@ private:
         std::size_t maximumArgumentHeight = 0;
         if (peek().kind != TokenKind::RightParen) {
             for (;;) {
-                ParsedExpression argument = parseEquality();
+                ParsedExpression argument = peek().kind == TokenKind::KeywordIf
+                                                ? parseConditional()
+                                                : parseEquality();
                 maximumArgumentHeight = std::max(maximumArgumentHeight, argument.height);
                 arguments.push_back(std::move(argument.node));
                 if (peek().kind == TokenKind::Comma) {
@@ -476,7 +673,9 @@ private:
         std::size_t maximumArgumentHeight = 0;
         if (peek().kind != TokenKind::RightParen) {
             for (;;) {
-                ParsedExpression argument = parseEquality();
+                ParsedExpression argument = peek().kind == TokenKind::KeywordIf
+                                                ? parseConditional()
+                                                : parseEquality();
                 maximumArgumentHeight = std::max(maximumArgumentHeight, argument.height);
                 arguments.push_back(std::move(argument.node));
                 if (peek().kind == TokenKind::Comma) {
@@ -548,7 +747,9 @@ private:
         std::size_t maximumArgumentHeight = 0;
         if (peek().kind != TokenKind::RightParen) {
             for (;;) {
-                ParsedExpression argument = parseEquality();
+                ParsedExpression argument = peek().kind == TokenKind::KeywordIf
+                                                ? parseConditional()
+                                                : parseEquality();
                 maximumArgumentHeight = std::max(maximumArgumentHeight, argument.height);
                 arguments.push_back(std::move(argument.node));
                 if (peek().kind == TokenKind::Comma) {
@@ -733,7 +934,7 @@ private:
     ///
     /// Throws SyntaxError as above and as parseAdditive; InternalError; std::bad_alloc.
     [[nodiscard]] ParsedExpression parseEquality() {
-        ParsedExpression left = parseAdditive();
+        ParsedExpression left = parseComparison();
         if (peek().kind != TokenKind::EqualEqual && peek().kind != TokenKind::BangEqual) {
             return left;
         }
@@ -745,7 +946,7 @@ private:
                 checkExpressionHeight(left.height + 1, operatorToken.location);
                 enterNesting(operatorToken.location);
                 ++openedLevels;
-                ParsedExpression right = parseAdditive();
+                ParsedExpression right = parseComparison();
                 const std::size_t expressionHeight = 1 + std::max(left.height, right.height);
                 checkExpressionHeight(expressionHeight, operatorToken.location);
                 const BinaryOperator op = operatorToken.kind == TokenKind::EqualEqual
@@ -769,10 +970,155 @@ private:
         return left;
     }
 
-    /// Parses `additive := multiplicative { ( '+' | '-' ) multiplicative }` into a
-    /// left-associative chain of BinaryExpr nodes (`Add` or `Subtract`), each located at its left
-    /// operand with operatorLocation at its operator token. A `Minus` token here always follows a
-    /// complete operand, so it is binary subtraction.
+    /// Parses `comparison := additive [ ( '<' | '<=' | '>' | '>=' ) additive ]` into at most one
+    /// BinaryExpr (`Less`, `LessEqual`, `Greater`, or `GreaterEqual`), located at its left operand
+    /// with operatorLocation at its operator token. Comparison binds tighter than equality and
+    /// looser than additive, so `i + 1 < n * 2` is `(i + 1) < (n * 2)` and `a < b == c` is
+    /// `(a < b) == c`. A parenthesized comparison is an ordinary operand, so `(a < b) < c` parses.
+    ///
+    /// Contract:
+    /// - Non-associative: a comparison operator that directly follows a complete comparison is
+    ///   `comparison operators cannot be chained` at that second operator (`a < b < c`,
+    ///   `a <= b > c`).
+    /// - The operator enters one nesting level at its token before its right operand is parsed;
+    ///   the level is released on every path, including the error path. An operator that would
+    ///   open level 257 is `nesting exceeds parser limit` at that operator.
+    /// - Tree height: before the right operand is parsed, a left operand whose height plus one
+    ///   breaks the height rule is `nesting exceeds parser limit` at the operator; after it is
+    ///   parsed, the new node's height (one plus the taller operand) is checked at the operator.
+    /// - An operator with no following operand is `invalid expression` at the token where the
+    ///   operand is expected (the newline, `)`, `,`, or another operator). An ungrouped ternary
+    ///   right operand (`a < if c then 1 else 2`) is `invalid expression` at the `if`.
+    ///
+    /// @return The comparison, or the single additive operand when no comparison operator follows
+    ///         it, with its tree height.
+    /// @throws SyntaxError as above and as parseAdditive; InternalError; std::bad_alloc.
+    [[nodiscard]] ParsedExpression parseComparison() {
+        ParsedExpression left = parseAdditive();
+        if (peek().kind != TokenKind::Less && peek().kind != TokenKind::LessEqual &&
+            peek().kind != TokenKind::Greater && peek().kind != TokenKind::GreaterEqual) {
+            return left;
+        }
+
+        const Token& operatorToken = advance();
+        checkExpressionHeight(left.height + 1, operatorToken.location);
+        enterNesting(operatorToken.location);
+        ParsedExpression right;
+        try {
+            right = parseAdditive();
+        } catch (...) {
+            leaveNesting();
+            throw;
+        }
+        leaveNesting();
+
+        const std::size_t expressionHeight = 1 + std::max(left.height, right.height);
+        checkExpressionHeight(expressionHeight, operatorToken.location);
+
+        BinaryOperator op = BinaryOperator::Less;
+        switch (operatorToken.kind) {
+        case TokenKind::Less:
+            op = BinaryOperator::Less;
+            break;
+        case TokenKind::LessEqual:
+            op = BinaryOperator::LessEqual;
+            break;
+        case TokenKind::Greater:
+            op = BinaryOperator::Greater;
+            break;
+        case TokenKind::GreaterEqual:
+            op = BinaryOperator::GreaterEqual;
+            break;
+        case TokenKind::Identifier:
+        case TokenKind::IntegerLiteral:
+        case TokenKind::FloatLiteral:
+        case TokenKind::StringLiteral:
+        case TokenKind::LeftParen:
+        case TokenKind::RightParen:
+        case TokenKind::Colon:
+        case TokenKind::Comma:
+        case TokenKind::Minus:
+        case TokenKind::MinusMinus:
+        case TokenKind::Plus:
+        case TokenKind::Star:
+        case TokenKind::StarStar:
+        case TokenKind::Slash:
+        case TokenKind::Percent:
+        case TokenKind::Question:
+        case TokenKind::Bang:
+        case TokenKind::Assign:
+        case TokenKind::EqualEqual:
+        case TokenKind::BangEqual:
+        case TokenKind::Dot:
+        case TokenKind::Newline:
+        case TokenKind::Indent:
+        case TokenKind::Dedent:
+        case TokenKind::EndOfInput:
+        case TokenKind::KeywordFunction:
+        case TokenKind::KeywordReturn:
+        case TokenKind::KeywordNull:
+        case TokenKind::KeywordPass:
+        case TokenKind::TypeInteger:
+        case TokenKind::TypeString:
+        case TokenKind::TypeFunction:
+        case TokenKind::TypeObject:
+        case TokenKind::TypeImmutableObject:
+        case TokenKind::TypeNullObject:
+        case TokenKind::TypeUnsignedInteger:
+        case TokenKind::TypeFloat:
+        case TokenKind::KeywordIf:
+        case TokenKind::KeywordElseif:
+        case TokenKind::KeywordElse:
+        case TokenKind::KeywordClass:
+        case TokenKind::KeywordExtends:
+        case TokenKind::KeywordImplements:
+        case TokenKind::KeywordInterface:
+        case TokenKind::KeywordMixin:
+        case TokenKind::KeywordWith:
+        case TokenKind::KeywordExport:
+        case TokenKind::KeywordImport:
+        case TokenKind::KeywordNot:
+        case TokenKind::KeywordGoto:
+        case TokenKind::KeywordIsa:
+        case TokenKind::KeywordEcho:
+        case TokenKind::KeywordTypeof:
+        case TokenKind::KeywordLet:
+        case TokenKind::KeywordConst:
+        case TokenKind::KeywordTrue:
+        case TokenKind::KeywordFalse:
+        case TokenKind::KeywordSymbol:
+        case TokenKind::TypeBoolean:
+        case TokenKind::TypeSymbol:
+        case TokenKind::KeywordRound:
+        case TokenKind::KeywordRoundBanker:
+        case TokenKind::KeywordRoundFloat:
+        case TokenKind::KeywordRoundFloatBanker:
+        case TokenKind::KeywordFloor:
+        case TokenKind::KeywordCeil:
+        case TokenKind::KeywordIntdiv:
+        case TokenKind::KeywordThen:
+        case TokenKind::KeywordWhile:
+        case TokenKind::KeywordBound:
+            throw InternalError("Parser: invalid comparison operator");
+        }
+
+        if (peek().kind == TokenKind::Less || peek().kind == TokenKind::LessEqual ||
+            peek().kind == TokenKind::Greater || peek().kind == TokenKind::GreaterEqual) {
+            throw SyntaxError(peek().location, "comparison operators cannot be chained");
+        }
+
+        return ParsedExpression{
+            std::make_unique<BinaryExpr>(op, operatorToken.location, std::move(left.node),
+                                         std::move(right.node)),
+            expressionHeight,
+        };
+    }
+
+    /// Parses `additive := multiplicative { ( '+' | '-' | '.' ) multiplicative }` into a
+    /// left-associative chain of BinaryExpr nodes (`Add`, `Subtract`, or `Concatenate`), each
+    /// located at its left operand with operatorLocation at its operator token. A `Minus` token
+    /// here always follows a complete operand, so it is binary subtraction. `+`, `-`, and `.`
+    /// share one precedence level, so `"a" . "b" + 1` is `("a" . "b") + 1`.
     ///
     /// Contract:
     /// - Iterative: one loop, never one C++ frame per operator, so a 100,000-operator chain fails
@@ -786,18 +1132,20 @@ private:
     /// - An operator with no following operand is `invalid expression` at the token where the
     ///   operand is expected (the newline, `)`, `,`, or another operator).
     ///
-    /// @return The chain, or the single multiplicative operand when no `+` or `-` follows it, with
-    ///         its tree height.
+    /// @return The chain, or the single multiplicative operand when no `+`, `-`, or `.` follows
+    ///         it, with its tree height.
     /// @throws SyntaxError as above and as parseMultiplicative; InternalError; std::bad_alloc.
     [[nodiscard]] ParsedExpression parseAdditive() {
         ParsedExpression left = parseMultiplicative();
-        if (peek().kind != TokenKind::Plus && peek().kind != TokenKind::Minus) {
+        if (peek().kind != TokenKind::Plus && peek().kind != TokenKind::Minus &&
+            peek().kind != TokenKind::Dot) {
             return left;
         }
 
         std::size_t openedLevels = 0;
         try {
-            while (peek().kind == TokenKind::Plus || peek().kind == TokenKind::Minus) {
+            while (peek().kind == TokenKind::Plus || peek().kind == TokenKind::Minus ||
+                   peek().kind == TokenKind::Dot) {
                 const Token& operatorToken = advance();
                 checkExpressionHeight(left.height + 1, operatorToken.location);
                 enterNesting(operatorToken.location);
@@ -805,9 +1153,20 @@ private:
                 ParsedExpression right = parseMultiplicative();
                 const std::size_t expressionHeight = 1 + std::max(left.height, right.height);
                 checkExpressionHeight(expressionHeight, operatorToken.location);
-                const BinaryOperator op =
-                    operatorToken.kind == TokenKind::Plus ? BinaryOperator::Add
-                                                          : BinaryOperator::Subtract;
+                BinaryOperator op = BinaryOperator::Add;
+                switch (operatorToken.kind) {
+                case TokenKind::Plus:
+                    op = BinaryOperator::Add;
+                    break;
+                case TokenKind::Minus:
+                    op = BinaryOperator::Subtract;
+                    break;
+                case TokenKind::Dot:
+                    op = BinaryOperator::Concatenate;
+                    break;
+                default:
+                    throw InternalError("Parser: invalid additive operator");
+                }
                 left = ParsedExpression{
                     std::make_unique<BinaryExpr>(op, operatorToken.location, std::move(left.node),
                                                  std::move(right.node)),
@@ -887,6 +1246,127 @@ private:
         return left;
     }
 
+    /// Whether the tokens at the current position start a cast (`castStart`): a `(` directly
+    /// followed by a type-word token or by `?`. Every other `(` in operand position opens a group
+    /// as before, so `(null)`, `(1)`, and `(x)` are groups. The predicate only looks ahead; it
+    /// consumes no token and does not judge the cast type: `(?Integer) x` and `(Object) x` start
+    /// a cast that is then rejected with `invalid cast type` at the `?` or the `Object`.
+    ///
+    /// @return `true` when peek() is LeftParen and peek(1) is a type-word token or Question;
+    ///         otherwise `false`.
+    /// @throws Nothing beyond peek().
+    [[nodiscard]] bool isCastStart() const {
+        return peek().kind == TokenKind::LeftParen &&
+               (isCastTypeWordToken(peek(1).kind) || peek(1).kind == TokenKind::Question);
+    }
+
+    /// Parses the cast type token after a cast-start `(` and returns the target type.
+    ///
+    /// Pre: isCastStart() is true and the `(` has been consumed.
+    /// @return The cast target type; TypeName::Null for `NullObject` (plan 0005 section 4.10).
+    /// @throws SyntaxError at `?`, `Object`, or any unsupported type word with
+    ///         `invalid cast type`; InternalError if the token after `(` is not a cast-start
+    ///         token.
+    [[nodiscard]] TypeName parseCastType() {
+        if (peek().kind == TokenKind::Question || peek().kind == TokenKind::TypeObject) {
+            throw SyntaxError(peek().location, "invalid cast type");
+        }
+
+        if (!isCastTypeWordToken(peek().kind)) {
+            throw InternalError("Parser: expected cast type token");
+        }
+
+        const Token& typeToken = advance();
+        switch (typeToken.kind) {
+        case TokenKind::TypeInteger:
+            return TypeName::Integer;
+        case TokenKind::TypeFloat:
+            return TypeName::Float;
+        case TokenKind::TypeString:
+            return TypeName::String;
+        case TokenKind::TypeBoolean:
+            return TypeName::Boolean;
+        case TokenKind::TypeSymbol:
+            return TypeName::Symbol;
+        case TokenKind::TypeFunction:
+            return TypeName::Function;
+        case TokenKind::TypeNullObject:
+            // Plan 0005 section 4.10, `NullObject` cast: the result is `null`, so the target is
+            // the `null` type.
+            return TypeName::Null;
+        case TokenKind::TypeImmutableObject:
+        case TokenKind::TypeUnsignedInteger:
+        case TokenKind::TypeObject:
+            throw SyntaxError(typeToken.location, "invalid cast type");
+        case TokenKind::Identifier:
+        case TokenKind::IntegerLiteral:
+        case TokenKind::FloatLiteral:
+        case TokenKind::StringLiteral:
+        case TokenKind::LeftParen:
+        case TokenKind::RightParen:
+        case TokenKind::Colon:
+        case TokenKind::Comma:
+        case TokenKind::Minus:
+        case TokenKind::MinusMinus:
+        case TokenKind::Plus:
+        case TokenKind::Star:
+        case TokenKind::StarStar:
+        case TokenKind::Slash:
+        case TokenKind::Percent:
+        case TokenKind::Question:
+        case TokenKind::Bang:
+        case TokenKind::Assign:
+        case TokenKind::EqualEqual:
+        case TokenKind::BangEqual:
+        case TokenKind::Less:
+        case TokenKind::LessEqual:
+        case TokenKind::Greater:
+        case TokenKind::GreaterEqual:
+        case TokenKind::Dot:
+        case TokenKind::Newline:
+        case TokenKind::Indent:
+        case TokenKind::Dedent:
+        case TokenKind::EndOfInput:
+        case TokenKind::KeywordFunction:
+        case TokenKind::KeywordReturn:
+        case TokenKind::KeywordNull:
+        case TokenKind::KeywordPass:
+        case TokenKind::KeywordIf:
+        case TokenKind::KeywordElseif:
+        case TokenKind::KeywordElse:
+        case TokenKind::KeywordClass:
+        case TokenKind::KeywordExtends:
+        case TokenKind::KeywordImplements:
+        case TokenKind::KeywordInterface:
+        case TokenKind::KeywordMixin:
+        case TokenKind::KeywordWith:
+        case TokenKind::KeywordExport:
+        case TokenKind::KeywordImport:
+        case TokenKind::KeywordNot:
+        case TokenKind::KeywordGoto:
+        case TokenKind::KeywordIsa:
+        case TokenKind::KeywordEcho:
+        case TokenKind::KeywordTypeof:
+        case TokenKind::KeywordLet:
+        case TokenKind::KeywordConst:
+        case TokenKind::KeywordTrue:
+        case TokenKind::KeywordFalse:
+        case TokenKind::KeywordSymbol:
+        case TokenKind::KeywordRound:
+        case TokenKind::KeywordRoundBanker:
+        case TokenKind::KeywordRoundFloat:
+        case TokenKind::KeywordRoundFloatBanker:
+        case TokenKind::KeywordFloor:
+        case TokenKind::KeywordCeil:
+        case TokenKind::KeywordIntdiv:
+        case TokenKind::KeywordThen:
+        case TokenKind::KeywordWhile:
+        case TokenKind::KeywordBound:
+            throw InternalError("Parser: invalid cast type token");
+        }
+        throw InternalError("Parser: invalid cast type token");
+    }
+
     /// Parses `unary := '!' notOperand | negation | power`, with `notOperand := negation | power`,
     /// `negation := '-' negOperand`, and `negOperand := '!' notOperand | negation | primary`.
     /// Returns a UnaryExpr (`Not` for `!`, `Negate` for a `Minus` token) located at its operator
@@ -922,28 +1402,55 @@ private:
     /// @throws SyntaxError as above and as parsePower and parsePrimary; InternalError;
     ///         std::bad_alloc.
     [[nodiscard]] ParsedExpression parseUnary() {
-        if (peek().kind != TokenKind::Bang && peek().kind != TokenKind::Minus) {
+        if (peek().kind != TokenKind::Bang && peek().kind != TokenKind::Minus &&
+            !isCastStart()) {
             return parsePower();
         }
 
-        std::vector<std::pair<SourceLocation, UnaryOperator>> prefixes;
+        enum class PrefixOperatorKind {
+            Not,
+            Negate,
+            Cast,
+        };
+        struct PrefixOperator {
+            SourceLocation location{};
+            PrefixOperatorKind kind{PrefixOperatorKind::Not};
+            TypeName castType{TypeName::Integer};
+        };
+
+        std::vector<PrefixOperator> prefixes;
         std::size_t openedLevels = 0;
         ParsedExpression operand;
         try {
-            while (peek().kind == TokenKind::Bang || peek().kind == TokenKind::Minus) {
-                const Token& operatorToken = advance();
-                if (operatorToken.kind == TokenKind::Bang && peek().kind == TokenKind::Bang) {
-                    throw SyntaxError(peek().location, "repeated ! is not allowed");
+            while (peek().kind == TokenKind::Bang || peek().kind == TokenKind::Minus ||
+                   isCastStart()) {
+                if (peek().kind == TokenKind::Bang || peek().kind == TokenKind::Minus) {
+                    const Token& operatorToken = advance();
+                    if (operatorToken.kind == TokenKind::Bang &&
+                        peek().kind == TokenKind::Bang) {
+                        throw SyntaxError(peek().location, "repeated ! is not allowed");
+                    }
+                    enterNesting(operatorToken.location);
+                    ++openedLevels;
+                    prefixes.push_back(PrefixOperator{
+                        operatorToken.location,
+                        operatorToken.kind == TokenKind::Bang ? PrefixOperatorKind::Not
+                                                               : PrefixOperatorKind::Negate,
+                    });
+                    continue;
                 }
-                enterNesting(operatorToken.location);
+
+                const Token& leftParen = advance();
+                enterNesting(leftParen.location);
                 ++openedLevels;
-                prefixes.emplace_back(operatorToken.location,
-                                      operatorToken.kind == TokenKind::Bang
-                                          ? UnaryOperator::Not
-                                          : UnaryOperator::Negate);
+                const TypeName castType = parseCastType();
+                [[maybe_unused]] const Token& close =
+                    expect(TokenKind::RightParen, "expected ) after cast type");
+                prefixes.push_back(
+                    PrefixOperator{leftParen.location, PrefixOperatorKind::Cast, castType});
             }
 
-            if (prefixes.back().second == UnaryOperator::Not) {
+            if (prefixes.back().kind != PrefixOperatorKind::Negate) {
                 operand = parsePower();
             } else {
                 const Token& operandToken = peek();
@@ -961,21 +1468,33 @@ private:
                                           "negative literal cannot be the base of **; "
                                           "use parentheses, as in (-2) ** 2");
                     }
-                    throw SyntaxError(prefixes.back().first,
+                    throw SyntaxError(prefixes.back().location,
                                       "unary minus cannot be applied to the base of **; "
                                       "use parentheses, as in -(x ** 2) or (-x) ** 2");
                 }
             }
 
             for (std::size_t index = prefixes.size(); index > 0; --index) {
-                const SourceLocation operatorLocation = prefixes[index - 1].first;
-                const UnaryOperator op = prefixes[index - 1].second;
+                const PrefixOperator& prefix = prefixes[index - 1];
+                const SourceLocation operatorLocation = prefix.location;
                 const std::size_t expressionHeight = operand.height + 1;
                 checkExpressionHeight(expressionHeight, operatorLocation);
-                operand = ParsedExpression{
-                    std::make_unique<UnaryExpr>(operatorLocation, op, std::move(operand.node)),
-                    expressionHeight,
-                };
+                if (prefix.kind == PrefixOperatorKind::Cast) {
+                    operand = ParsedExpression{
+                        std::make_unique<CastExpr>(operatorLocation, prefix.castType,
+                                                   std::move(operand.node)),
+                        expressionHeight,
+                    };
+                } else {
+                    operand = ParsedExpression{
+                        std::make_unique<UnaryExpr>(
+                            operatorLocation,
+                            prefix.kind == PrefixOperatorKind::Not ? UnaryOperator::Not
+                                                                   : UnaryOperator::Negate,
+                            std::move(operand.node)),
+                        expressionHeight,
+                    };
+                }
             }
         } catch (...) {
             for (std::size_t index = 0; index < openedLevels; ++index) {
@@ -1019,6 +1538,9 @@ private:
     [[nodiscard]] ParsedExpression parsePower() {
         const auto parseOperand = [this]() {
             const Token& token = peek();
+            if (token.kind == TokenKind::LeftParen && isCastStart()) {
+                throw SyntaxError(token.location, "invalid expression");
+            }
             rejectMinusMinus(token);
             const bool negativeLiteral =
                 (token.kind == TokenKind::IntegerLiteral ||
@@ -1336,7 +1858,7 @@ private:
         enterNesting(leftParen.location);
         ParsedExpression grouped;
         try {
-            grouped = parseEquality();
+            grouped = peek().kind == TokenKind::KeywordIf ? parseConditional() : parseEquality();
             rejectMinusMinus(peek());
             if (peek().kind != TokenKind::RightParen) {
                 throw SyntaxError(peek().location, "expected ) after expression");

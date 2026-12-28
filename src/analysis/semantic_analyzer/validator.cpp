@@ -9,6 +9,8 @@
 #include <optional>
 #include <set>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace philios {
 namespace {
@@ -28,6 +30,7 @@ constexpr std::string_view kNullableForNonNullable = "nullable value for non-nul
 constexpr std::string_view kConstantNotNull = "constant value must not be null";
 constexpr std::string_view kNotOperandBoolean = "operand of ! must be Boolean";
 constexpr std::string_view kSymbolNotAllowed = "symbol not allowed here";
+constexpr std::string_view kConditionMustBeBoolean = "condition must be Boolean";
 
 struct ModuleNames {
     std::set<std::string_view, std::less<>> all;
@@ -45,16 +48,27 @@ enum class LocalNameKind {
     Symbol,
 };
 
+enum class ConstantAssignmentState {
+    Unassigned,
+    PossiblyAssigned,
+    DefinitelyAssigned,
+};
+
 struct LocalConstantState {
     bool nullable{false};
-    bool assigned{false};
+    ConstantAssignmentState assignmentState{ConstantAssignmentState::Unassigned};
+};
+
+struct BlockScope {
+    std::set<std::string_view, std::less<>> declaredNames;
+    std::set<std::string_view, std::less<>> visibleNames;
 };
 
 struct FunctionContext {
     DeclaredType declaredReturn{TypeName::Null, false};
     bool isMain{false};
     const ModuleNames* moduleNames{nullptr};
-    std::set<std::string_view, std::less<>> allScopeNames;
+    std::vector<BlockScope> scopeStack;
     std::set<std::string_view, std::less<>> visibleNames;
     std::map<std::string_view, LocalNameKind, std::less<>> localKinds;
     std::map<std::string_view, DeclaredType, std::less<>> localTypes;
@@ -167,6 +181,11 @@ enum class CheckMode {
     case NodeKind::BinaryExpr:
     case NodeKind::FloatLiteral:
     case NodeKind::NumericCall:
+    case NodeKind::BoundStmt:
+    case NodeKind::IfStmt:
+    case NodeKind::WhileStmt:
+    case NodeKind::ConditionalExpr:
+    case NodeKind::CastExpr:
         throw InternalError("Validator: invalid module item node kind");
     }
     throw InternalError("Validator: invalid module item node kind");
@@ -199,6 +218,11 @@ enum class CheckMode {
     case NodeKind::BinaryExpr:
     case NodeKind::FloatLiteral:
     case NodeKind::NumericCall:
+    case NodeKind::BoundStmt:
+    case NodeKind::IfStmt:
+    case NodeKind::WhileStmt:
+    case NodeKind::ConditionalExpr:
+    case NodeKind::CastExpr:
         throw InternalError("Validator: invalid module item node kind");
     }
     throw InternalError("Validator: invalid module item node kind");
@@ -255,70 +279,67 @@ void collectModuleNames(const Program& program, ModuleNames& names) {
         case NodeKind::BinaryExpr:
         case NodeKind::FloatLiteral:
         case NodeKind::NumericCall:
+        case NodeKind::BoundStmt:
+        case NodeKind::IfStmt:
+        case NodeKind::WhileStmt:
+        case NodeKind::ConditionalExpr:
+        case NodeKind::CastExpr:
             throw InternalError("Validator: invalid module item node kind");
         }
     }
 }
 
-void checkFunctionScopeName(std::string_view name, SourceLocation location,
-                            std::set<std::string_view, std::less<>>& seen,
-                            const ModuleNames& moduleNames) {
+void checkNameAgainstModuleAndMain(std::string_view name, SourceLocation location,
+                                   const ModuleNames& moduleNames) {
     if (name == "main") {
         throw DeclarationError(location, std::string(kMainName));
-    }
-    if (seen.contains(name)) {
-        throw DeclarationError(location, std::string(kDuplicateDeclaration));
     }
     if (moduleNames.all.contains(name)) {
         throw DeclarationError(location, std::string(kModuleLevelName));
     }
-    seen.insert(name);
 }
 
-void collectFunctionScopeNames(const FunctionDecl& function, const ModuleNames& moduleNames,
-                               FunctionContext& context) {
-    std::set<std::string_view, std::less<>> seen;
-    for (const auto& parameter : function.params()) {
-        if (!parameter) {
-            throw InternalError("Validator: null parameter");
+[[nodiscard]] bool isDeclaredInActiveScopes(std::string_view name,
+                                            const FunctionContext& context) {
+    for (auto scopeIt = context.scopeStack.rbegin(); scopeIt != context.scopeStack.rend();
+         ++scopeIt) {
+        if (scopeIt->declaredNames.contains(name)) {
+            return true;
         }
-        checkFunctionScopeName(parameter->name(), parameter->location(), seen, moduleNames);
-        context.allScopeNames.insert(parameter->name());
-        context.visibleNames.insert(parameter->name());
-        context.localKinds.insert({parameter->name(), LocalNameKind::Parameter});
-        context.localTypes.insert({parameter->name(), parameter->type()});
     }
+    return false;
+}
 
-    for (const auto& statement : function.body().statements()) {
+void collectBlockScopeNames(const Block& block, FunctionContext& context, BlockScope& scope) {
+    for (const auto& statement : block.statements()) {
         if (!statement) {
             throw InternalError("Validator: null statement");
         }
 
+        std::optional<std::pair<std::string_view, SourceLocation>> declaration;
         switch (statement->kind()) {
         case NodeKind::LetDecl: {
-            const auto& declaration = static_cast<const LetDecl&>(*statement);
-            checkFunctionScopeName(declaration.name(), declaration.nameLocation(), seen,
-                                   moduleNames);
-            context.allScopeNames.insert(declaration.name());
+            const auto& letDecl = static_cast<const LetDecl&>(*statement);
+            declaration = std::make_pair(letDecl.name(), letDecl.nameLocation());
             break;
         }
         case NodeKind::ConstDecl: {
-            const auto& declaration = static_cast<const ConstDecl&>(*statement);
-            checkFunctionScopeName(declaration.name(), declaration.nameLocation(), seen,
-                                   moduleNames);
-            context.allScopeNames.insert(declaration.name());
+            const auto& constDecl = static_cast<const ConstDecl&>(*statement);
+            declaration = std::make_pair(constDecl.name(), constDecl.nameLocation());
             break;
         }
         case NodeKind::SymbolDecl: {
-            const auto& declaration = static_cast<const SymbolDecl&>(*statement);
-            checkFunctionScopeName(declaration.name(), declaration.location(), seen, moduleNames);
-            context.allScopeNames.insert(declaration.name());
+            const auto& symbolDecl = static_cast<const SymbolDecl&>(*statement);
+            declaration = std::make_pair(symbolDecl.name(), symbolDecl.location());
             break;
         }
         case NodeKind::ReturnStmt:
         case NodeKind::PassStmt:
         case NodeKind::ExprStmt:
         case NodeKind::AssignStmt:
+        case NodeKind::BoundStmt:
+        case NodeKind::IfStmt:
+        case NodeKind::WhileStmt:
             break;
         case NodeKind::FunctionDecl:
         case NodeKind::Param:
@@ -335,8 +356,31 @@ void collectFunctionScopeNames(const FunctionDecl& function, const ModuleNames& 
         case NodeKind::BinaryExpr:
         case NodeKind::FloatLiteral:
         case NodeKind::NumericCall:
+        case NodeKind::ConditionalExpr:
+        case NodeKind::CastExpr:
             throw InternalError("Validator: invalid statement node kind");
         }
+
+        if (!declaration.has_value()) {
+            continue;
+        }
+
+        const std::string_view name = declaration->first;
+        const SourceLocation location = declaration->second;
+        checkNameAgainstModuleAndMain(name, location, *context.moduleNames);
+        if (scope.declaredNames.contains(name) || context.visibleNames.contains(name)) {
+            throw DeclarationError(location, std::string(kDuplicateDeclaration));
+        }
+        scope.declaredNames.insert(name);
+    }
+}
+
+void releaseScope(const BlockScope& scope, FunctionContext& context) {
+    for (const std::string_view name : scope.visibleNames) {
+        context.visibleNames.erase(name);
+        context.localKinds.erase(name);
+        context.localTypes.erase(name);
+        context.localConstants.erase(name);
     }
 }
 
@@ -386,7 +430,7 @@ struct ResolvedIdentifier {
         throw InternalError("Validator: invalid local binding kind");
     }
 
-    if (context.allScopeNames.contains(name)) {
+    if (isDeclaredInActiveScopes(name, context)) {
         throw DeclarationError(identifier.location(), std::string(kUsedBeforeDeclaration));
     }
 
@@ -536,6 +580,11 @@ void checkArithmeticOperand(BinaryOperator op, const StaticType& operandType,
         break;
     case BinaryOperator::Equal:
     case BinaryOperator::NotEqual:
+    case BinaryOperator::Less:
+    case BinaryOperator::LessEqual:
+    case BinaryOperator::Greater:
+    case BinaryOperator::GreaterEqual:
+    case BinaryOperator::Concatenate:
         throw InternalError("Validator: invalid arithmetic operator");
     }
 
@@ -549,6 +598,68 @@ void checkArithmeticOperand(BinaryOperator op, const StaticType& operandType,
         break;
     }
 
+    const std::uint8_t operandMask = declaredTypeMask(operandType.declared);
+    if ((operandMask & static_cast<std::uint8_t>(~acceptedMask)) == 0) {
+        return;
+    }
+    if ((operandMask & acceptedMask) == 0 || operandType.declared.nullable) {
+        throw DeclarationError(operandLocation, message);
+    }
+}
+
+/// Checks one operand of the comparison operator @p op against the operator's accepted classes:
+/// `Integer` and `Float` for `<`, `<=`, `>`, and `>=`.
+///
+/// A dynamic operand and an operand whose static type is wider than the accepted set but not
+/// nullable (`Object`) are left to the runtime check. An operand whose static type is disjoint
+/// from the accepted set, is nullable, or is a bare symbol name is rejected.
+///
+/// @param op A comparison operator (`Less`, `LessEqual`, `Greater`, or `GreaterEqual`).
+/// @param operandType The operand's static type.
+/// @param operandLocation The operand's first byte, where a violation is reported.
+/// @throws DeclarationError at @p operandLocation with `operand of <op> must be Integer or
+///         Float` (`<op>` is the operator's text); InternalError if @p op is not a comparison
+///         operator; std::bad_alloc.
+void checkComparisonOperand(BinaryOperator op, const StaticType& operandType,
+                            SourceLocation operandLocation) {
+    std::string message;
+    switch (op) {
+    case BinaryOperator::Less:
+        message = "operand of < must be Integer or Float";
+        break;
+    case BinaryOperator::LessEqual:
+        message = "operand of <= must be Integer or Float";
+        break;
+    case BinaryOperator::Greater:
+        message = "operand of > must be Integer or Float";
+        break;
+    case BinaryOperator::GreaterEqual:
+        message = "operand of >= must be Integer or Float";
+        break;
+    case BinaryOperator::Add:
+    case BinaryOperator::Subtract:
+    case BinaryOperator::Multiply:
+    case BinaryOperator::Divide:
+    case BinaryOperator::Remainder:
+    case BinaryOperator::Power:
+    case BinaryOperator::Equal:
+    case BinaryOperator::NotEqual:
+    case BinaryOperator::Concatenate:
+        throw InternalError("Validator: invalid comparison operator");
+    }
+
+    switch (operandType.kind) {
+    case StaticTypeKind::Dynamic:
+    case StaticTypeKind::IntegerOrFloat:
+        return;
+    case StaticTypeKind::SymbolName:
+        throw DeclarationError(operandLocation, message);
+    case StaticTypeKind::Declared:
+        break;
+    }
+
+    const std::uint8_t acceptedMask = static_cast<std::uint8_t>(runtimeTypeMask(TypeName::Integer) |
+                                                                 runtimeTypeMask(TypeName::Float));
     const std::uint8_t operandMask = declaredTypeMask(operandType.declared);
     if ((operandMask & static_cast<std::uint8_t>(~acceptedMask)) == 0) {
         return;
@@ -585,6 +696,11 @@ void checkArithmeticOperand(BinaryOperator op, const StaticType& operandType,
         break;
     case BinaryOperator::Equal:
     case BinaryOperator::NotEqual:
+    case BinaryOperator::Less:
+    case BinaryOperator::LessEqual:
+    case BinaryOperator::Greater:
+    case BinaryOperator::GreaterEqual:
+    case BinaryOperator::Concatenate:
         throw InternalError("Validator: invalid arithmetic operator");
     }
 
@@ -668,6 +784,92 @@ void checkNegateOperand(const StaticType& operandType, SourceLocation operandLoc
     return StaticType{StaticTypeKind::IntegerOrFloat, DeclaredType{TypeName::Null, false}};
 }
 
+[[nodiscard]] bool mayBeNull(const StaticType& type) noexcept {
+    if (type.kind != StaticTypeKind::Declared) {
+        return false;
+    }
+    return type.declared.nullable || type.declared.base == TypeName::Null;
+}
+
+/// Reports whether two static types are the same static type: the same kind and, for declared
+/// types, the same declared type (base and nullability).
+///
+/// @param lhs The first static type.
+/// @param rhs The second static type.
+/// @return `true` when @p lhs and @p rhs are the same static type.
+/// @throws Nothing.
+[[nodiscard]] bool isSameStaticType(const StaticType& lhs, const StaticType& rhs) noexcept {
+    if (lhs.kind != rhs.kind) {
+        return false;
+    }
+    return lhs.kind != StaticTypeKind::Declared || lhs.declared == rhs.declared;
+}
+
+/// The static type of a ternary from the static types of its branches (plan 0005 §4.9, D6,
+/// OQ-8), applied in this order: (i) a *dynamic* branch makes the ternary *dynamic*; (ii) two
+/// identical nullable types `?T` give `?T`; (iii) differing types where either is `null` or
+/// nullable give `?Object`; (iv) two identical remaining types give that type; (v) otherwise
+/// `Object`.
+///
+/// @param thenType The static type of the `then` branch.
+/// @param elseType The static type of the `else` branch.
+/// @return The ternary's static type.
+/// @throws Nothing.
+[[nodiscard]] StaticType mergeTernaryBranchTypes(const StaticType& thenType,
+                                                 const StaticType& elseType) {
+    if (thenType.kind == StaticTypeKind::Dynamic || elseType.kind == StaticTypeKind::Dynamic) {
+        return staticTypeDynamic();
+    }
+
+    const bool sameType = isSameStaticType(thenType, elseType);
+    if (sameType && thenType.kind == StaticTypeKind::Declared && thenType.declared.nullable) {
+        return thenType;
+    }
+
+    if (!sameType && (mayBeNull(thenType) || mayBeNull(elseType))) {
+        return staticTypeFromDeclared(DeclaredType{TypeName::Object, true});
+    }
+
+    if (sameType) {
+        return thenType;
+    }
+
+    return staticTypeFromDeclared(DeclaredType{TypeName::Object, false});
+}
+
+/// Checks one operand of `.` against its accepted class, `String`.
+///
+/// A dynamic operand and an operand whose static type is wider than `String` but not nullable
+/// (`Object`) are left to runtime checks. An operand whose static type is disjoint from
+/// `String`, is nullable, or is a bare symbol name is rejected.
+///
+/// @param operandType The operand's static type.
+/// @param operandLocation The operand's first byte, where a violation is reported.
+/// @throws DeclarationError at @p operandLocation with `operand of . must be String`;
+///         std::bad_alloc.
+void checkConcatenationOperand(const StaticType& operandType, SourceLocation operandLocation) {
+    constexpr std::string_view message = "operand of . must be String";
+    const std::uint8_t acceptedMask = runtimeTypeMask(TypeName::String);
+
+    switch (operandType.kind) {
+    case StaticTypeKind::Dynamic:
+        return;
+    case StaticTypeKind::IntegerOrFloat:
+    case StaticTypeKind::SymbolName:
+        throw DeclarationError(operandLocation, std::string(message));
+    case StaticTypeKind::Declared:
+        break;
+    }
+
+    const std::uint8_t operandMask = declaredTypeMask(operandType.declared);
+    if ((operandMask & static_cast<std::uint8_t>(~acceptedMask)) == 0) {
+        return;
+    }
+    if ((operandMask & acceptedMask) == 0 || operandType.declared.nullable) {
+        throw DeclarationError(operandLocation, std::string(message));
+    }
+}
+
 [[nodiscard]] StaticType validateCallInFunction(const CallExpr& call, FunctionContext& context) {
     const ResolvedIdentifier callee =
         resolveIdentifierInFunction(call.callee(), context, false);
@@ -733,6 +935,26 @@ StaticType validateExpressionInFunction(const ASTNode& expression,
         }
         throw InternalError("Validator: invalid numeric function");
     }
+    case NodeKind::ConditionalExpr: {
+        const auto& conditional = static_cast<const ConditionalExpr&>(expression);
+        const StaticType conditionType =
+            validateExpressionInFunction(conditional.condition(), context, false);
+        if (conditionType.kind != StaticTypeKind::Declared ||
+            conditionType.declared != DeclaredType{TypeName::Boolean, false}) {
+            throw DeclarationError(conditional.condition().location(),
+                                   std::string(kConditionMustBeBoolean));
+        }
+        const StaticType thenType =
+            validateExpressionInFunction(conditional.thenBranch(), context, false);
+        const StaticType elseType =
+            validateExpressionInFunction(conditional.elseBranch(), context, false);
+        return mergeTernaryBranchTypes(thenType, elseType);
+    }
+    case NodeKind::CastExpr: {
+        const auto& cast = static_cast<const CastExpr&>(expression);
+        validateExpressionInFunction(cast.operand(), context, false);
+        return staticTypeFromDeclared(DeclaredType{cast.targetType(), false});
+    }
     case NodeKind::UnaryExpr: {
         const auto& unary = static_cast<const UnaryExpr&>(expression);
         switch (unary.op()) {
@@ -759,6 +981,17 @@ StaticType validateExpressionInFunction(const ASTNode& expression,
             validateExpressionInFunction(binary.left(), context, true);
             validateExpressionInFunction(binary.right(), context, true);
             return staticTypeFromDeclared(DeclaredType{TypeName::Boolean, false});
+        case BinaryOperator::Less:
+        case BinaryOperator::LessEqual:
+        case BinaryOperator::Greater:
+        case BinaryOperator::GreaterEqual: {
+            const StaticType leftType = validateExpressionInFunction(binary.left(), context, true);
+            checkComparisonOperand(binary.op(), leftType, binary.left().location());
+            const StaticType rightType =
+                validateExpressionInFunction(binary.right(), context, true);
+            checkComparisonOperand(binary.op(), rightType, binary.right().location());
+            return staticTypeFromDeclared(DeclaredType{TypeName::Boolean, false});
+        }
         case BinaryOperator::Add:
         case BinaryOperator::Subtract:
         case BinaryOperator::Multiply:
@@ -771,6 +1004,14 @@ StaticType validateExpressionInFunction(const ASTNode& expression,
                 validateExpressionInFunction(binary.right(), context, true);
             checkArithmeticOperand(binary.op(), rightType, binary.right().location());
             return arithmeticResultType(binary.op(), leftType, rightType);
+        }
+        case BinaryOperator::Concatenate: {
+            const StaticType leftType = validateExpressionInFunction(binary.left(), context, true);
+            checkConcatenationOperand(leftType, binary.left().location());
+            const StaticType rightType =
+                validateExpressionInFunction(binary.right(), context, true);
+            checkConcatenationOperand(rightType, binary.right().location());
+            return staticTypeFromDeclared(DeclaredType{TypeName::String, false});
         }
         }
         throw InternalError("Validator: invalid binary operator");
@@ -785,6 +1026,9 @@ StaticType validateExpressionInFunction(const ASTNode& expression,
     case NodeKind::ConstDecl:
     case NodeKind::SymbolDecl:
     case NodeKind::AssignStmt:
+    case NodeKind::BoundStmt:
+    case NodeKind::IfStmt:
+    case NodeKind::WhileStmt:
         throw InternalError("Validator: invalid expression node kind");
     }
     throw InternalError("Validator: invalid expression node kind");
@@ -795,6 +1039,8 @@ struct AssignmentCheck {
     CheckMode mode{CheckMode::General};
     bool allowBareSymbol{false};
 };
+
+void validateStatements(const Block& block, FunctionContext& context);
 
 [[nodiscard]] AssignmentCheck validateAssignTarget(const AssignStmt& assign,
                                                    FunctionContext& context) {
@@ -828,14 +1074,15 @@ struct AssignmentCheck {
             if (constant == context.localConstants.end()) {
                 throw InternalError("Validator: missing local constant state");
             }
-            if (!constant->second.nullable || constant->second.assigned) {
+            if (!constant->second.nullable ||
+                constant->second.assignmentState == ConstantAssignmentState::DefinitelyAssigned) {
                 throw DeclarationError(assign.location(), std::string(kCannotAssignConstant));
             }
             const auto type = context.localTypes.find(name);
             if (type == context.localTypes.end()) {
                 throw InternalError("Validator: missing local declared type");
             }
-            constant->second.assigned = true;
+            constant->second.assignmentState = ConstantAssignmentState::DefinitelyAssigned;
             return AssignmentCheck{type->second, CheckMode::ConstantWrite,
                                    type->second.base == TypeName::Symbol};
         }
@@ -843,7 +1090,7 @@ struct AssignmentCheck {
         throw InternalError("Validator: invalid local binding kind");
     }
 
-    if (context.allScopeNames.contains(name)) {
+    if (isDeclaredInActiveScopes(name, context)) {
         throw DeclarationError(assign.location(), std::string(kUsedBeforeDeclaration));
     }
     if (context.moduleNames->constants.contains(name)) {
@@ -856,7 +1103,193 @@ struct AssignmentCheck {
     throw DeclarationError(assign.location(), std::string(kUndefinedIdentifier));
 }
 
+void validateConditionInFunction(const ASTNode& condition, FunctionContext& context) {
+    const StaticType conditionType = validateExpressionInFunction(condition, context, false);
+    if (conditionType.kind == StaticTypeKind::Declared &&
+        conditionType.declared == DeclaredType{TypeName::Boolean, false}) {
+        return;
+    }
+    throw DeclarationError(condition.location(), std::string(kConditionMustBeBoolean));
+}
+
+[[nodiscard]] bool blockContainsWriteToConstant(const Block& block, std::string_view constantName) {
+    for (const std::unique_ptr<ASTNode>& statement : block.statements()) {
+        if (!statement) {
+            throw InternalError("Validator: null statement in while body");
+        }
+        switch (statement->kind()) {
+        case NodeKind::AssignStmt: {
+            const auto& assign = static_cast<const AssignStmt&>(*statement);
+            if (assign.name() == constantName) {
+                return true;
+            }
+            break;
+        }
+        case NodeKind::BoundStmt: {
+            const auto& bound = static_cast<const BoundStmt&>(*statement);
+            if (blockContainsWriteToConstant(bound.block(), constantName)) {
+                return true;
+            }
+            break;
+        }
+        case NodeKind::IfStmt: {
+            const auto& ifStmt = static_cast<const IfStmt&>(*statement);
+            for (const IfClause& clause : ifStmt.clauses()) {
+                if (clause.block == nullptr) {
+                    throw InternalError("Validator: IfStmt has null clause block");
+                }
+                if (blockContainsWriteToConstant(*clause.block, constantName)) {
+                    return true;
+                }
+            }
+            if (ifStmt.elseBlock() != nullptr &&
+                blockContainsWriteToConstant(*ifStmt.elseBlock(), constantName)) {
+                return true;
+            }
+            break;
+        }
+        case NodeKind::WhileStmt: {
+            const auto& whileStmt = static_cast<const WhileStmt&>(*statement);
+            if (blockContainsWriteToConstant(whileStmt.block(), constantName)) {
+                return true;
+            }
+            break;
+        }
+        case NodeKind::ReturnStmt:
+        case NodeKind::PassStmt:
+        case NodeKind::ExprStmt:
+        case NodeKind::LetDecl:
+        case NodeKind::ConstDecl:
+        case NodeKind::SymbolDecl:
+            break;
+        case NodeKind::FunctionDecl:
+        case NodeKind::Param:
+        case NodeKind::Block:
+        case NodeKind::CallExpr:
+        case NodeKind::IntegerLiteral:
+        case NodeKind::StringLiteral:
+        case NodeKind::NullLiteral:
+        case NodeKind::Identifier:
+        case NodeKind::EchoCall:
+        case NodeKind::TypeofCall:
+        case NodeKind::BooleanLiteral:
+        case NodeKind::UnaryExpr:
+        case NodeKind::BinaryExpr:
+        case NodeKind::FloatLiteral:
+        case NodeKind::NumericCall:
+        case NodeKind::ConditionalExpr:
+        case NodeKind::CastExpr:
+            throw InternalError("Validator: invalid statement node kind in while body");
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] ConstantAssignmentState mergeIfStateForConstant(
+    ConstantAssignmentState beforeState,
+    const std::vector<std::map<std::string_view, LocalConstantState, std::less<>>>& branchStates,
+    bool hasElse, std::string_view name) {
+    if (beforeState == ConstantAssignmentState::DefinitelyAssigned) {
+        return ConstantAssignmentState::DefinitelyAssigned;
+    }
+
+    // Plan §4.11: a suite that leaves the constant possibly assigned (for example, through a
+    // nested `if` without `else`) can still assign it, so "any suite can assign" tests for
+    // "not unassigned", while "every suite definitely assigns" tests for definitely assigned.
+    bool anySuiteCanAssign = false;
+    bool everySuiteDefinitelyAssigns = hasElse && !branchStates.empty();
+    for (const auto& branchStateMap : branchStates) {
+        const auto branchState = branchStateMap.find(name);
+        if (branchState == branchStateMap.end()) {
+            throw InternalError("Validator: missing local constant state after if suite");
+        }
+        const bool canAssign =
+            branchState->second.assignmentState != ConstantAssignmentState::Unassigned;
+        const bool definitelyAssigned =
+            branchState->second.assignmentState == ConstantAssignmentState::DefinitelyAssigned;
+        anySuiteCanAssign = anySuiteCanAssign || canAssign;
+        everySuiteDefinitelyAssigns = everySuiteDefinitelyAssigns && definitelyAssigned;
+    }
+
+    if (everySuiteDefinitelyAssigns) {
+        return ConstantAssignmentState::DefinitelyAssigned;
+    }
+    if (beforeState == ConstantAssignmentState::PossiblyAssigned || anySuiteCanAssign) {
+        return ConstantAssignmentState::PossiblyAssigned;
+    }
+    return ConstantAssignmentState::Unassigned;
+}
+
+void validateIfStatement(const IfStmt& ifStmt, FunctionContext& context) {
+    const std::map<std::string_view, LocalConstantState, std::less<>> constantsBeforeIf =
+        context.localConstants;
+    std::vector<std::map<std::string_view, LocalConstantState, std::less<>>> branchStates;
+    branchStates.reserve(ifStmt.clauses().size() + (ifStmt.elseBlock() != nullptr ? 1U : 0U));
+
+    for (const IfClause& clause : ifStmt.clauses()) {
+        if (clause.condition == nullptr || clause.block == nullptr) {
+            throw InternalError("Validator: IfStmt has null clause member");
+        }
+        context.localConstants = constantsBeforeIf;
+        validateConditionInFunction(*clause.condition, context);
+        validateStatements(*clause.block, context);
+        branchStates.push_back(context.localConstants);
+    }
+
+    if (ifStmt.elseBlock() != nullptr) {
+        context.localConstants = constantsBeforeIf;
+        validateStatements(*ifStmt.elseBlock(), context);
+        branchStates.push_back(context.localConstants);
+    }
+
+    context.localConstants = constantsBeforeIf;
+    for (auto& [name, constantState] : context.localConstants) {
+        if (!constantState.nullable) {
+            continue;
+        }
+        constantState.assignmentState = mergeIfStateForConstant(
+            constantState.assignmentState, branchStates, ifStmt.elseBlock() != nullptr, name);
+    }
+}
+
+void validateWhileStatement(const WhileStmt& whileStmt, FunctionContext& context) {
+    validateConditionInFunction(whileStmt.condition(), context);
+
+    const std::map<std::string_view, LocalConstantState, std::less<>> constantsBeforeLoop =
+        context.localConstants;
+    std::map<std::string_view, LocalConstantState, std::less<>> constantsAtBodyStart =
+        constantsBeforeLoop;
+
+    for (auto& [name, constantState] : constantsAtBodyStart) {
+        if (!constantState.nullable ||
+            constantState.assignmentState == ConstantAssignmentState::DefinitelyAssigned) {
+            continue;
+        }
+        if (blockContainsWriteToConstant(whileStmt.block(), name)) {
+            constantState.assignmentState = ConstantAssignmentState::PossiblyAssigned;
+        }
+    }
+
+    context.localConstants = constantsAtBodyStart;
+    validateStatements(whileStmt.block(), context);
+
+    context.localConstants = constantsBeforeLoop;
+    for (auto& [name, constantState] : context.localConstants) {
+        if (!constantState.nullable ||
+            constantState.assignmentState == ConstantAssignmentState::DefinitelyAssigned) {
+            continue;
+        }
+        if (blockContainsWriteToConstant(whileStmt.block(), name)) {
+            constantState.assignmentState = ConstantAssignmentState::PossiblyAssigned;
+        }
+    }
+}
+
 void validateStatements(const Block& block, FunctionContext& context) {
+    BlockScope scope;
+    collectBlockScopeNames(block, context, scope);
+    context.scopeStack.push_back(std::move(scope));
+
     bool sawReturn = false;
     for (const auto& statement : block.statements()) {
         if (!statement) {
@@ -909,6 +1342,7 @@ void validateStatements(const Block& block, FunctionContext& context) {
             context.visibleNames.insert(declaration.name());
             context.localKinds.insert({declaration.name(), LocalNameKind::Variable});
             context.localTypes.insert({declaration.name(), declaration.type()});
+            context.scopeStack.back().visibleNames.insert(declaration.name());
             break;
         }
         case NodeKind::ConstDecl: {
@@ -939,14 +1373,18 @@ void validateStatements(const Block& block, FunctionContext& context) {
                 {declaration.name(),
                  LocalConstantState{declaration.type().nullable,
                                     declaration.initializer() != nullptr &&
-                                        declaration.initializer()->kind() !=
-                                            NodeKind::NullLiteral}});
+                                            declaration.initializer()->kind() !=
+                                                NodeKind::NullLiteral
+                                        ? ConstantAssignmentState::DefinitelyAssigned
+                                        : ConstantAssignmentState::Unassigned}});
+            context.scopeStack.back().visibleNames.insert(declaration.name());
             break;
         }
         case NodeKind::SymbolDecl: {
             const auto& declaration = static_cast<const SymbolDecl&>(*statement);
             context.visibleNames.insert(declaration.name());
             context.localKinds.insert({declaration.name(), LocalNameKind::Symbol});
+            context.scopeStack.back().visibleNames.insert(declaration.name());
             break;
         }
         case NodeKind::AssignStmt: {
@@ -956,6 +1394,21 @@ void validateStatements(const Block& block, FunctionContext& context) {
                 validateExpressionInFunction(assign.value(), context, assignment.allowBareSymbol),
                 assign.value().location(), assignment.targetType, assignment.mode,
                 assignment.allowBareSymbol);
+            break;
+        }
+        case NodeKind::BoundStmt: {
+            const auto& bound = static_cast<const BoundStmt&>(*statement);
+            validateStatements(bound.block(), context);
+            break;
+        }
+        case NodeKind::IfStmt: {
+            const auto& ifStmt = static_cast<const IfStmt&>(*statement);
+            validateIfStatement(ifStmt, context);
+            break;
+        }
+        case NodeKind::WhileStmt: {
+            const auto& whileStmt = static_cast<const WhileStmt&>(*statement);
+            validateWhileStatement(whileStmt, context);
             break;
         }
         case NodeKind::FunctionDecl:
@@ -973,9 +1426,14 @@ void validateStatements(const Block& block, FunctionContext& context) {
         case NodeKind::BinaryExpr:
         case NodeKind::FloatLiteral:
         case NodeKind::NumericCall:
+        case NodeKind::ConditionalExpr:
+        case NodeKind::CastExpr:
             throw InternalError("Validator: invalid statement node kind");
         }
     }
+
+    releaseScope(context.scopeStack.back(), context);
+    context.scopeStack.pop_back();
 }
 
 void validateFunction(const FunctionDecl& function, const ModuleNames& moduleNames) {
@@ -998,7 +1456,21 @@ void validateFunction(const FunctionDecl& function, const ModuleNames& moduleNam
     context.isMain = isMain;
     context.moduleNames = &moduleNames;
 
-    collectFunctionScopeNames(function, moduleNames, context);
+    std::set<std::string_view, std::less<>> seenParameters;
+    for (const auto& parameter : function.params()) {
+        if (!parameter) {
+            throw InternalError("Validator: null parameter");
+        }
+        checkNameAgainstModuleAndMain(parameter->name(), parameter->location(), moduleNames);
+        if (seenParameters.contains(parameter->name())) {
+            throw DeclarationError(parameter->location(), std::string(kDuplicateDeclaration));
+        }
+        seenParameters.insert(parameter->name());
+        context.visibleNames.insert(parameter->name());
+        context.localKinds.insert({parameter->name(), LocalNameKind::Parameter});
+        context.localTypes.insert({parameter->name(), parameter->type()});
+    }
+
     validateStatements(function.body(), context);
 }
 
@@ -1080,6 +1552,18 @@ StaticType validateModuleInitializerExpression(
             validateModuleInitializerExpression(binary.right(), moduleNames, visibleModuleValues,
                                                 true);
             return staticTypeFromDeclared(DeclaredType{TypeName::Boolean, false});
+        case BinaryOperator::Less:
+        case BinaryOperator::LessEqual:
+        case BinaryOperator::Greater:
+        case BinaryOperator::GreaterEqual: {
+            const StaticType leftType = validateModuleInitializerExpression(
+                binary.left(), moduleNames, visibleModuleValues, true);
+            checkComparisonOperand(binary.op(), leftType, binary.left().location());
+            const StaticType rightType = validateModuleInitializerExpression(
+                binary.right(), moduleNames, visibleModuleValues, true);
+            checkComparisonOperand(binary.op(), rightType, binary.right().location());
+            return staticTypeFromDeclared(DeclaredType{TypeName::Boolean, false});
+        }
         case BinaryOperator::Add:
         case BinaryOperator::Subtract:
         case BinaryOperator::Multiply:
@@ -1094,8 +1578,38 @@ StaticType validateModuleInitializerExpression(
             checkArithmeticOperand(binary.op(), rightType, binary.right().location());
             return arithmeticResultType(binary.op(), leftType, rightType);
         }
+        case BinaryOperator::Concatenate: {
+            const StaticType leftType = validateModuleInitializerExpression(
+                binary.left(), moduleNames, visibleModuleValues, true);
+            checkConcatenationOperand(leftType, binary.left().location());
+            const StaticType rightType = validateModuleInitializerExpression(
+                binary.right(), moduleNames, visibleModuleValues, true);
+            checkConcatenationOperand(rightType, binary.right().location());
+            return staticTypeFromDeclared(DeclaredType{TypeName::String, false});
+        }
         }
         throw InternalError("Validator: invalid binary operator");
+    }
+    case NodeKind::ConditionalExpr: {
+        const auto& conditional = static_cast<const ConditionalExpr&>(expression);
+        const StaticType conditionType = validateModuleInitializerExpression(
+            conditional.condition(), moduleNames, visibleModuleValues, false);
+        if (conditionType.kind != StaticTypeKind::Declared ||
+            conditionType.declared != DeclaredType{TypeName::Boolean, false}) {
+            throw DeclarationError(conditional.condition().location(),
+                                   std::string(kConditionMustBeBoolean));
+        }
+        const StaticType thenType = validateModuleInitializerExpression(
+            conditional.thenBranch(), moduleNames, visibleModuleValues, false);
+        const StaticType elseType = validateModuleInitializerExpression(
+            conditional.elseBranch(), moduleNames, visibleModuleValues, false);
+        return mergeTernaryBranchTypes(thenType, elseType);
+    }
+    case NodeKind::CastExpr: {
+        const auto& cast = static_cast<const CastExpr&>(expression);
+        validateModuleInitializerExpression(cast.operand(), moduleNames, visibleModuleValues,
+                                            false);
+        return staticTypeFromDeclared(DeclaredType{cast.targetType(), false});
     }
     case NodeKind::CallExpr:
     case NodeKind::EchoCall:
@@ -1112,6 +1626,9 @@ StaticType validateModuleInitializerExpression(
     case NodeKind::ConstDecl:
     case NodeKind::SymbolDecl:
     case NodeKind::AssignStmt:
+    case NodeKind::BoundStmt:
+    case NodeKind::IfStmt:
+    case NodeKind::WhileStmt:
         throw InternalError("Validator: invalid module initializer expression node kind");
     }
     throw InternalError("Validator: invalid module initializer expression node kind");
@@ -1189,6 +1706,11 @@ void validateProgram(const Program& program) {
         case NodeKind::BinaryExpr:
         case NodeKind::FloatLiteral:
         case NodeKind::NumericCall:
+        case NodeKind::BoundStmt:
+        case NodeKind::IfStmt:
+        case NodeKind::WhileStmt:
+        case NodeKind::ConditionalExpr:
+        case NodeKind::CastExpr:
             throw InternalError("Validator: invalid module item node kind");
         }
     }

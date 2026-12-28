@@ -1,0 +1,8 @@
+function main():
+    let b: Boolean = true
+    let i: Integer = 0
+    while b != false:
+        echo("a")
+        i = i + 1
+        if i == 2:
+            b = false

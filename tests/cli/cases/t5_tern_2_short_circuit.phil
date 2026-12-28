@@ -1,0 +1,10 @@
+function g(): String:
+    echo("g")
+    return "g"
+function check(): Boolean:
+    echo("c")
+    return true
+function main():
+    echo(if true then "x" else g())
+    echo(if false then g() else "x")
+    echo(if check() then "x" else "y")

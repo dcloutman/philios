@@ -1,0 +1,31 @@
+function yes(label: String): Boolean:
+    echo(label)
+    return true
+function no(label: String): Boolean:
+    echo(label)
+    return false
+function main():
+    if no("a"):
+        echo("1")
+    elseif yes("b"):
+        echo("2")
+    elseif yes("c"):
+        echo("3")
+    else:
+        echo("4")
+    if no("d"):
+        echo("5")
+    elseif no("e"):
+        echo("6")
+    else:
+        echo("7")
+    if no("f"):
+        echo("8")
+    elseif no("g"):
+        echo("9")
+    if yes("h"):
+        echo("0")
+    elseif yes("i"):
+        echo("x")
+    else:
+        echo("y")

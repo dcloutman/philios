@@ -1,0 +1,4 @@
+function main():
+    let n: Integer = 1
+    if n:
+        echo("x")

@@ -1,0 +1,4 @@
+function while(): Integer:
+    return 1
+function main():
+    return 0

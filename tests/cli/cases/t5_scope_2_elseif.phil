@@ -1,0 +1,6 @@
+function main(): Integer:
+    if false:
+        pass
+    elseif true:
+        let a: Integer = 1
+    return a

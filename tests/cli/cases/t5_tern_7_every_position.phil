@@ -1,0 +1,20 @@
+function id(s: String): String:
+    return s
+function pick(c: Boolean): String:
+    return if c then "r" else "s"
+function main():
+    let t: Boolean = true
+    let f: Boolean = false
+    if (if t then f else t):
+        echo("x")
+    else:
+        echo("c")
+    if if f then f else t:
+        echo("c")
+    echo(id(if t then "a" else "b"))
+    echo(pick(f))
+    let v: String = if f then "x" else "i"
+    echo(v)
+    v = if t then "n" else "x"
+    echo(v)
+    echo((if f then "x" else "g"))

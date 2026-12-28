@@ -1,0 +1,5 @@
+function main():
+    bound:
+        let x: Integer = 1
+        bound:
+            let x: Integer = 2

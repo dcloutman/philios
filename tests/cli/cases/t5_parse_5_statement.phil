@@ -1,0 +1,7 @@
+function f(): null:
+    pass
+function g(): null:
+    pass
+function main():
+    let c: Boolean = true
+    if c then f() else g()

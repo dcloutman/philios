@@ -1,0 +1,2 @@
+function main():
+    let r: Boolean = "a" < 1

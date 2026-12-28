@@ -1,0 +1,4 @@
+function main(): Integer:
+    if true:
+        let a: Integer = "x"     // line 3: type mismatch
+        let b: Integer = 1

@@ -1,0 +1,7 @@
+function f(n: Integer): Integer:
+    if n == 0:
+        return 1
+    elseif n == 1:
+        return 2
+function main(): Integer:
+    return f(0) + f(1)

@@ -1,0 +1,6 @@
+function main(): Integer:
+    // Counts to 5.
+    let i: Integer = 0
+    while i < 5:
+        echo((String) (i + 1) . "\n")
+        i = i + 1

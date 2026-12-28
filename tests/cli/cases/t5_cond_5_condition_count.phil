@@ -1,0 +1,8 @@
+function next(i: Integer): Boolean:
+    echo("c")
+    return i != 3
+function main():
+    let i: Integer = 0
+    while next(i):
+        echo("b")
+        i = i + 1

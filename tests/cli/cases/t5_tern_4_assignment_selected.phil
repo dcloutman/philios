@@ -1,0 +1,4 @@
+function main():
+    let c: Boolean = true
+    let i: Integer = if c then 1 else "a"
+    return i

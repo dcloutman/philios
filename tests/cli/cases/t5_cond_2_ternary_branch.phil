@@ -1,0 +1,4 @@
+function main():
+    let b: Boolean = true
+    if (if b then true else 1):
+        pass

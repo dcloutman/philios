@@ -1,0 +1,9 @@
+function main(): Integer:
+    bound:
+        let x: String = "a"
+        echo(x)
+    bound:
+        let x: String = "b"
+        echo(x)
+    let x: Integer = 3
+    return x

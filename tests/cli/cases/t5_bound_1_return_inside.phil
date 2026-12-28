@@ -1,0 +1,7 @@
+function main(): Integer:
+    bound:
+        bound:
+            return 7
+        echo("inner after")
+    echo("outer after")
+    return 0

@@ -1,0 +1,6 @@
+function main():
+    const c: ?Integer
+    if false:
+        c = 1
+    c = 2
+    echo(typeof(c))

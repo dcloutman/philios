@@ -1,0 +1,11 @@
+function main():
+    let b: Boolean = true
+    if (if b then true else false):
+        echo("t")
+    else:
+        echo("f")
+    let d: Boolean = false
+    if (if d then true else false):
+        echo("t")
+    else:
+        echo("f")

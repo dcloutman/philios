@@ -1,0 +1,4 @@
+function pick(c: Boolean): Integer:
+    return if c then 1 else "a"
+function main():
+    return pick(false)

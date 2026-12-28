@@ -1,0 +1,3 @@
+function main():
+    if null:
+        echo("x")

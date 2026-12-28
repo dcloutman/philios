@@ -54,6 +54,17 @@ enum class TokenKind {
                     ///< assignment statement only (plan 0003 §4.2.3).
     EqualEqual,     ///< `==`, one token by maximal munch (plan 0003 §4.2.3).
     BangEqual,      ///< `!=`, one token by maximal munch (plan 0003 §4.2.3).
+    Less,           ///< `<` not immediately followed by `=`; the less-than comparison operator.
+                    ///< `< =` is Less followed by Assign.
+    LessEqual,      ///< `<=`, one token by maximal munch; the less-than-or-equal comparison
+                    ///< operator.
+    Greater,        ///< `>` not immediately followed by `=`; the greater-than comparison
+                    ///< operator.
+    GreaterEqual,   ///< `>=`, one token by maximal munch; the greater-than-or-equal comparison
+                    ///< operator.
+    Dot,            ///< `.` that is not part of a FloatLiteral; the string concatenation
+                    ///< operator. A digit run directly followed by `.` always starts a
+                    ///< FloatLiteral instead, so `1.5.2` is FloatLiteral, Dot, IntegerLiteral.
     Newline,        ///< End of a logical line.
     Indent,         ///< Indentation increased by one level (4 spaces).
     Dedent,         ///< Indentation decreased by one level.
@@ -120,6 +131,11 @@ enum class TokenKind {
     // Reserved by plan 0004 Part 4 (§4.10, CH5). Begins the `Integer` floor-division pseudo-call;
     // a bare word or a word in a name position is a syntax error at the word.
     KeywordIntdiv, ///< `intdiv`
+
+    // Control-flow reserved words. A word in a name position is a syntax error at the word.
+    KeywordThen,  ///< `then`; separates a ternary's condition from its first branch.
+    KeywordWhile, ///< `while`; begins a `while` loop.
+    KeywordBound, ///< `bound`; begins a `bound` block.
 };
 
 /// @brief One token.

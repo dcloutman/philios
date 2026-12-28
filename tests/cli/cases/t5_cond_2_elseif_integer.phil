@@ -1,0 +1,6 @@
+function main():
+    let n: Integer = 1
+    if false:
+        echo("x")
+    elseif n:
+        echo("y")

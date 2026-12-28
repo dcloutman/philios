@@ -1,0 +1,12 @@
+function main():
+    let previous: Object = "none"
+    let i: Integer = 0
+    while i != 3:
+        let t: Integer = i
+        symbol s
+        echo("s")
+        if previous != s:
+            echo("n")
+        let current: Symbol = s
+        previous = current
+        i = i + 1

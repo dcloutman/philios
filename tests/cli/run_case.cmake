@@ -110,6 +110,42 @@
 #                                      `_after` form puts the chain after the group (plan 0004
 #                                      T4-GRP-N-3); the return is on line 5 and the first `(` at
 #                                      column 12
+#                      bound_nesting   `main`'s body is NESTING `bound` suites, each nested in the
+#                                      one before it, around `return EXIT_VALUE` (plan 0005
+#                                      T5-NEST-1); suite k is on line k + 1 at indentation 4k, so
+#                                      the `return` line is line NESTING + 2 at column
+#                                      4 (NESTING + 1) + 1
+#                      if_nesting      as bound_nesting, with `if true:` suites (plan 0005
+#                                      T5-NEST-1)
+#                      elseif_chain    `main` declares `b` (`false`), then `if b:` with a `pass`
+#                                      suite, then as many `elseif b:` clauses with a `pass` suite
+#                                      as fit in SIZE bytes, then `elseif true:` with
+#                                      `return EXIT_VALUE` and a final `return 0` (plan 0005
+#                                      T5-NEST-5); the file has at most SIZE bytes, and fewer than
+#                                      one more clause below it
+#                      while_nesting   as bound_nesting, with `while true:` suites (plan 0005
+#                                      T5-NEST-1)
+#                      mixed_nesting   as bound_nesting, with suites that cycle `if true:`,
+#                                      `while true:`, and `bound:` from the outermost inward
+#                                      (plan 0005 T5-NEST-1)
+#                      deep_unwind_return, deep_unwind_error
+#                                      `deep(): String` holds NESTING suites cycling as
+#                                      mixed_nesting, and `main` is `echo(deep())` (plan 0005
+#                                      T5-NEST-11); the innermost lines are lines NESTING + 2 and
+#                                      NESTING + 3 at column 4 (NESTING + 1) + 1: the `_return`
+#                                      form declares `s` (`"deep"`) and returns it, and the
+#                                      `_error` form declares `o: Object` (`"a"`) and then
+#                                      `i: Integer = o`
+#                      ternary_nesting `main` is `return` followed by NESTING right-nested
+#                                      `if false then 0 else ` prefixes and EXIT_VALUE, all on
+#                                      line 2 (plan 0005 T5-NEST-2); ternary k starts at column
+#                                      12 + 21 (k - 1)
+#                      cast_nesting    `main` is `return` followed by NESTING `(Integer) `
+#                                      prefixes and EXIT_VALUE, all on line 2 (plan 0005
+#                                      T5-NEST-3); cast k starts at column 12 + 10 (k - 1)
+#                      concat_chain    `main` is `let s: String = "a"` followed by NESTING
+#                                      ` . "a"`, all on line 2 (plan 0005 T5-NEST-7); `.` k is at
+#                                      column 25 + 6 (k - 1)
 #   FIXTURE          Source fixture for the file-based modes.
 #   FIXTURE_DIR      Absolute path of the source directory for MODE copy_folder. It is only read,
 #                    never modified, and must be an existing directory. The driver fails before
@@ -498,6 +534,120 @@ elseif(MODE STREQUAL "negate_deep_calls")
   file(WRITE "${main_file}"
        "function f(x: Integer): Integer:\n    return x\nfunction main():\n"
        "    let a: Integer = 0\n    return -${opens}a${closes}${chain_tail}\n")
+elseif(MODE STREQUAL "bound_nesting")
+  # Plan 0005 T5-NEST-1: `main`'s body is level 1 and each `bound` suite adds one level at its
+  # `Indent`.
+  set(program "function main():\n")
+  foreach(level RANGE 1 ${NESTING})
+    math(EXPR width "4 * ${level}")
+    string(REPEAT " " ${width} padding)
+    string(APPEND program "${padding}bound:\n")
+  endforeach()
+  math(EXPR width "4 * (${NESTING} + 1)")
+  string(REPEAT " " ${width} padding)
+  string(APPEND program "${padding}return ${EXIT_VALUE}\n")
+  file(WRITE "${main_file}" "${program}")
+elseif(MODE STREQUAL "if_nesting")
+  # Plan 0005 T5-NEST-1: as bound_nesting, with `if true:` suites.
+  set(program "function main():\n")
+  foreach(level RANGE 1 ${NESTING})
+    math(EXPR width "4 * ${level}")
+    string(REPEAT " " ${width} padding)
+    string(APPEND program "${padding}if true:\n")
+  endforeach()
+  math(EXPR width "4 * (${NESTING} + 1)")
+  string(REPEAT " " ${width} padding)
+  string(APPEND program "${padding}return ${EXIT_VALUE}\n")
+  file(WRITE "${main_file}" "${program}")
+elseif(MODE STREQUAL "while_nesting")
+  # Plan 0005 T5-NEST-1: as bound_nesting, with `while true:` suites.
+  set(program "function main():\n")
+  foreach(level RANGE 1 ${NESTING})
+    math(EXPR width "4 * ${level}")
+    string(REPEAT " " ${width} padding)
+    string(APPEND program "${padding}while true:\n")
+  endforeach()
+  math(EXPR width "4 * (${NESTING} + 1)")
+  string(REPEAT " " ${width} padding)
+  string(APPEND program "${padding}return ${EXIT_VALUE}\n")
+  file(WRITE "${main_file}" "${program}")
+elseif(MODE STREQUAL "mixed_nesting")
+  # Plan 0005 T5-NEST-1: as bound_nesting, with suites that cycle `if true:`, `while true:`, and
+  # `bound:` from the outermost inward.
+  set(program "function main():\n")
+  foreach(level RANGE 1 ${NESTING})
+    math(EXPR width "4 * ${level}")
+    string(REPEAT " " ${width} padding)
+    math(EXPR cycle "${level} % 3")
+    if(cycle EQUAL 1)
+      string(APPEND program "${padding}if true:\n")
+    elseif(cycle EQUAL 2)
+      string(APPEND program "${padding}while true:\n")
+    else()
+      string(APPEND program "${padding}bound:\n")
+    endif()
+  endforeach()
+  math(EXPR width "4 * (${NESTING} + 1)")
+  string(REPEAT " " ${width} padding)
+  string(APPEND program "${padding}return ${EXIT_VALUE}\n")
+  file(WRITE "${main_file}" "${program}")
+elseif(MODE MATCHES "^deep_unwind_(return|error)$")
+  # Plan 0005 T5-NEST-11: `deep(): String` holds NESTING suites that cycle `if true:`,
+  # `while true:`, and `bound:`; `main` writes `deep()`. The innermost lines are lines
+  # NESTING + 2 and NESTING + 3 at column 4 (NESTING + 1) + 1.
+  set(program "function deep(): String:\n")
+  foreach(level RANGE 1 ${NESTING})
+    math(EXPR width "4 * ${level}")
+    string(REPEAT " " ${width} padding)
+    math(EXPR cycle "${level} % 3")
+    if(cycle EQUAL 1)
+      string(APPEND program "${padding}if true:\n")
+    elseif(cycle EQUAL 2)
+      string(APPEND program "${padding}while true:\n")
+    else()
+      string(APPEND program "${padding}bound:\n")
+    endif()
+  endforeach()
+  math(EXPR width "4 * (${NESTING} + 1)")
+  string(REPEAT " " ${width} padding)
+  if(MODE STREQUAL "deep_unwind_return")
+    string(APPEND program "${padding}let s: String = \"deep\"\n${padding}return s\n")
+  else()
+    string(APPEND program "${padding}let o: Object = \"a\"\n${padding}let i: Integer = o\n")
+  endif()
+  string(APPEND program "function main():\n    echo(deep())\n")
+  file(WRITE "${main_file}" "${program}")
+elseif(MODE STREQUAL "ternary_nesting")
+  # Plan 0005 T5-NEST-2: NESTING right-nested ternaries on one line; each one enters one parser
+  # nesting level at its `if`.
+  string(REPEAT "if false then 0 else " ${NESTING} prefixes)
+  file(WRITE "${main_file}" "function main():\n    return ${prefixes}${EXIT_VALUE}\n")
+elseif(MODE STREQUAL "cast_nesting")
+  # Plan 0005 T5-NEST-3: NESTING casts on one line; each one enters one parser nesting level at
+  # its `(`.
+  string(REPEAT "(Integer) " ${NESTING} prefixes)
+  file(WRITE "${main_file}" "function main():\n    return ${prefixes}${EXIT_VALUE}\n")
+elseif(MODE STREQUAL "concat_chain")
+  # Plan 0005 T5-NEST-7: a left-nested chain of NESTING `.` operators on one line; each one
+  # enters one parser nesting level at its `.`.
+  string(REPEAT " . \"a\"" ${NESTING} operators)
+  file(WRITE "${main_file}" "function main():\n    let s: String = \"a\"${operators}\n")
+elseif(MODE STREQUAL "elseif_chain")
+  # Plan 0005 T5-NEST-5: the longest `elseif` list that fits in SIZE bytes.
+  set(head "function main(): Integer:\n    let b: Boolean = false\n    if b:\n        pass\n")
+  set(clause "    elseif b:\n        pass\n")
+  set(tail "    elseif true:\n        return ${EXIT_VALUE}\n    return 0\n")
+  string(LENGTH "${head}" head_length)
+  string(LENGTH "${clause}" clause_length)
+  string(LENGTH "${tail}" tail_length)
+  math(EXPR clause_count "(${SIZE} - ${head_length} - ${tail_length}) / ${clause_length}")
+  string(REPEAT "${clause}" ${clause_count} clauses)
+  file(WRITE "${main_file}" "${head}${clauses}${tail}")
+  file(SIZE "${main_file}" written_size)
+  math(EXPR slack "${SIZE} - ${written_size}")
+  if(slack LESS 0 OR NOT slack LESS clause_length)
+    message(FATAL_ERROR "run_case.cmake: generated ${written_size} bytes for SIZE ${SIZE}")
+  endif()
 else()
   message(FATAL_ERROR "run_case.cmake: unknown MODE '${MODE}'")
 endif()
@@ -508,6 +658,12 @@ string(CONCAT generated_mode_regex
        "|call_chain|eval_depth|pseudo_nesting|group_nesting|group_nesting_module|group_open"
        "|chain_(plus|minus|star|power)(_module)?|deep_left_calls|deep_left_star|nested_chains"
        "|group_alternating|group_deep_calls(_double|_after)?"
+       "|bound_nesting"
+       "|if_nesting|elseif_chain"
+       "|while_nesting|mixed_nesting|deep_unwind_(return|error)"
+       "|ternary_nesting"
+       "|cast_nesting"
+       "|concat_chain"
        "|negate_chain(_module)?|minus_run|negate_deep_calls)$")
 if(MODE MATCHES "${generated_mode_regex}")
   set(run_timeout 90)
@@ -676,6 +832,31 @@ if(MODE MATCHES "^(chain_(plus|minus|star)(_module)?|deep_left_calls|deep_left_s
 endif()
 # Plan 0004 task 14: the generated `**` chain inputs are removed the same way.
 if(MODE MATCHES "^chain_power(_module)?$")
+  file(REMOVE_RECURSE "${WORK_DIR}")
+endif()
+# Plan 0005 task 3: the generated nested `bound` inputs are removed the same way.
+if(MODE STREQUAL "bound_nesting")
+  file(REMOVE_RECURSE "${WORK_DIR}")
+endif()
+# Plan 0005 task 4: the generated nested `if` and `elseif` chain inputs are removed the same way.
+if(MODE MATCHES "^(if_nesting|elseif_chain)$")
+  file(REMOVE_RECURSE "${WORK_DIR}")
+endif()
+# Plan 0005 task 5: the generated nested `while`, mixed, and deep-unwind inputs are removed the
+# same way.
+if(MODE MATCHES "^(while_nesting|mixed_nesting|deep_unwind_(return|error))$")
+  file(REMOVE_RECURSE "${WORK_DIR}")
+endif()
+# Plan 0005 task 7: the generated nested ternary inputs are removed the same way.
+if(MODE STREQUAL "ternary_nesting")
+  file(REMOVE_RECURSE "${WORK_DIR}")
+endif()
+# Plan 0005 task 12: the generated cast-run inputs are removed the same way.
+if(MODE STREQUAL "cast_nesting")
+  file(REMOVE_RECURSE "${WORK_DIR}")
+endif()
+# Plan 0005 task 14: the generated `.` chain inputs are removed the same way.
+if(MODE STREQUAL "concat_chain")
   file(REMOVE_RECURSE "${WORK_DIR}")
 endif()
 # Plan 0004 task 15: the generated unary-minus inputs are removed the same way.

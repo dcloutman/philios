@@ -59,6 +59,50 @@
 // (`type mismatch` for `let f: Float = intdiv(1, 2)`), its arguments are name-checked but
 // type-checked only at runtime, and it is not allowed in a module-level initializer (the static
 // parts of T4-IDIV-4).
+//
+// Plan 0005 task 3 (sections 4.4, 4.8, 4.11, 4.12, 5.3): block scopes of `bound` suites.
+// T5-SCOPE-3 (visibility in nested suites), the static part of T5-BOUND-1 (`undefined identifier`
+// after the suite, including the draft's example of T5-SCOPE-1), T5-SCOPE-4, -5, and -6
+// (parameter, function-scope `let`, enclosing block, sibling suites, re-declaration after an
+// ended suite), the OQ-18 check order on a `bound` suite, the static part of T5-SCOPE-7, the
+// `bound` part of T5-CONST-1, and a statement after `return` in a `bound` suite.
+//
+// Plan 0005 task 4 (sections 4.4, 4.5, 4.6, 4.11, 4.12, 5.3, 6.1): `if`, `elseif`, and `else`.
+// T5-COND-1 (valid conditions), T5-COND-2 and T5-COND-3 (`if` and `elseif` conditions whose
+// static type is not `Boolean` are `condition must be Boolean` at the condition's first byte; a
+// bare symbol is `symbol not allowed here`), T5-SCOPE-2 (`if`, `elseif`, `else`), T5-SCOPE-10,
+// T5-NEST-5 (validate 100,000 `elseif` clauses), the `if` parts of T5-CONST-1 (unassigned,
+// possibly assigned, and definitely assigned nullable constants), and T5-IF-3.
+//
+// Plan 0005 task 5 (sections 4.4, 4.5, 4.7, 4.11, 4.12, 5.3): `while`. The `while` parts of
+// T5-COND-1, T5-COND-2 (`while 1:`), T5-COND-3 (`while check():`), and T5-SCOPE-2; the static
+// part of T5-SCOPE-8; the `while` part of T5-CONST-1 (the section 4.11 loop rule); and a
+// statement after `return` in a `while` suite.
+//
+// Plan 0005 task 7 (sections 4.5, 4.9, 4.13, 5.3): the ternary. T5-TERN-3 (same-type and `Object`
+// static types), T5-TERN-5 (`?Object`, a shared `?T`, `null`, and *dynamic* static types; the
+// dynamic ternary as a condition; a bare symbol branch), the ternary cases of T5-COND-1,
+// T5-COND-2, and T5-COND-3, T5-NEST-2 (validate 255 nested ternaries), and module-level
+// ternaries (the `N` constant of T5-MOD-1, and the existing module-level rules inside a
+// ternary).
+//
+// Plan 0005 task 12 (sections 4.10, 4.13, 5.3): casts. T5-CAST-6 (the static type of a cast is
+// its cast type, no rejection because of the type pair, the operand checked like any
+// expression, and a bare symbol operand), T5-CAST-7 (`(String) i + 1` is
+// `operand of + must be Integer or Float` at the `(`), a cast as a condition, and module-level
+// casts (the `LABEL` constant of T5-MOD-1, and the existing module-level rules inside a cast).
+//
+// Plan 0005 task 13 (sections 4.13, 4.17, 5.0, 5.3): comparisons. T5-CMP-3 declaration cases
+// (M15 at an operand that can never be an `Integer` or `Float`, is nullable, or is a bare symbol,
+// with each operator's spelling), `Object` and dynamic operands left to runtime, T5-CMP-5 (the
+// static type of a comparison is `Boolean`, and `while i < 5:` is a valid condition), and
+// module-level comparisons whose operands are module constants (with the existing module-level
+// rules inside a comparison).
+//
+// Plan 0005 task 14 (sections 4.13, 4.18, 5.0, 5.3): concatenation. T5-CAT-2 declaration cases
+// (M16 at an operand that can never be a `String` or is nullable; a bare symbol operand), `Object`
+// and dynamic operands left to runtime, T5-CAT-3 (the static type of `.` is `String`), and the
+// T5-MOD-2 declaration cases (`.` in a module-level initializer).
 
 #include "analysis/semantic_analyzer/validator.hpp"
 #include "common/errors.hpp"
@@ -1466,6 +1510,9 @@ struct OperandCase {
         case NodeKind::UnaryExpr:
             children = {&static_cast<const UnaryExpr&>(*entry.node).operand()};
             break;
+        case NodeKind::CastExpr:
+            children = {&static_cast<const CastExpr&>(*entry.node).operand()};
+            break;
         case NodeKind::CallExpr:
             for (const auto& argument : static_cast<const CallExpr&>(*entry.node).arguments()) {
                 children.push_back(argument.get());
@@ -2409,6 +2456,1615 @@ TEST_CASE("T4-IDIV-4 names inside intdiv arguments are validated") {
     SECTION("a bare symbol is not allowed as an argument") {
         checkDeclarationError("function main():\n    symbol s\n    return intdiv(s, 1)\n",
                               SourceLocation{3, 19}, kSymbolNotAllowed);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 3: block scopes of `bound` suites (sections 4.4, 4.8, 4.11, 4.12, 5.3).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// Plan 0001 rule, applied to every block by plan 0005 section 4.12.
+constexpr std::string_view kStatementAfterReturn = "statement after return";
+
+} // namespace
+
+TEST_CASE("T5-SCOPE-3 a name declared in a bound suite is visible in nested suites") {
+    SECTION("a let used and assigned in a nested suite") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    bound:\n"
+                                       "        let a: Integer = 1\n"
+                                       "        bound:\n"
+                                       "            let b: Integer = a\n"
+                                       "            bound:\n"
+                                       "                a = b\n"
+                                       "        a = 2\n"));
+    }
+    SECTION("a const and a symbol used in a nested suite") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    bound:\n"
+                                       "        const c: Integer = 1\n"
+                                       "        symbol s\n"
+                                       "        bound:\n"
+                                       "            let o: Symbol = s\n"
+                                       "            let i: Integer = c\n"));
+    }
+    SECTION("function-scope names and parameters are visible in a suite") {
+        CHECK_NOTHROW(parseAndValidate("function f(p: Integer): Integer:\n"
+                                       "    let x: Integer = p\n"
+                                       "    bound:\n"
+                                       "        let y: Integer = x\n"
+                                       "        return y\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("a name is not visible before its declaration in the suite") {
+        checkDeclarationError("function main():\n"
+                              "    bound:\n"
+                              "        echo(s)\n"
+                              "        let s: String = \"a\"\n",
+                              SourceLocation{3, 14}, kUsedBeforeDeclaration);
+    }
+}
+
+TEST_CASE("T5-BOUND-1 a name declared in a bound suite is not visible after it") {
+    SECTION("a use in the enclosing block after the suite") {
+        checkDeclarationError("function main(): Integer:\n"
+                              "    bound:\n"
+                              "        let a: Integer = 1\n"
+                              "    return a\n",
+                              SourceLocation{4, 12}, kUndefinedIdentifier);
+    }
+    SECTION("an assignment in the enclosing block after the suite") {
+        checkDeclarationError("function main():\n"
+                              "    bound:\n"
+                              "        let a: Integer = 1\n"
+                              "    a = 2\n",
+                              SourceLocation{4, 5}, kUndefinedIdentifier);
+    }
+    SECTION("a use in a sibling suite") {
+        checkDeclarationError("function main():\n"
+                              "    bound:\n"
+                              "        let a: Integer = 1\n"
+                              "    bound:\n"
+                              "        let b: Integer = a\n",
+                              SourceLocation{5, 26}, kUndefinedIdentifier);
+    }
+    SECTION("the draft's example") {
+        checkDeclarationError("function main(): Integer:\n"
+                              "    bound:\n"
+                              "        let output: String = \"Hello World\"\n"
+                              "        echo(output) // Should print \"Hello World\"\n"
+                              "\n"
+                              "    // `bound` block ends and `output` is deleted.\n"
+                              "    echo(output) // Should throw an error.\n",
+                              SourceLocation{7, 10}, kUndefinedIdentifier);
+    }
+}
+
+TEST_CASE("T5-SCOPE-4 a duplicate in one bound suite fails at the second name") {
+    SECTION("let/let") {
+        checkDeclarationError("function main():\n"
+                              "    bound:\n"
+                              "        let a: Integer = 1\n"
+                              "        let a: Integer = 2\n",
+                              SourceLocation{4, 13}, kDuplicateDeclaration);
+    }
+    SECTION("let/const") {
+        checkDeclarationError("function main():\n"
+                              "    bound:\n"
+                              "        let a: Integer = 1\n"
+                              "        const a: Integer = 2\n",
+                              SourceLocation{4, 15}, kDuplicateDeclaration);
+    }
+    SECTION("let/symbol") {
+        checkDeclarationError("function main():\n"
+                              "    bound:\n"
+                              "        let a: Integer = 1\n"
+                              "        symbol a\n",
+                              SourceLocation{4, 16}, kDuplicateDeclaration);
+    }
+    SECTION("in a nested suite") {
+        checkDeclarationError("function main():\n"
+                              "    bound:\n"
+                              "        bound:\n"
+                              "            symbol a\n"
+                              "            let a: Integer = 1\n",
+                              SourceLocation{5, 17}, kDuplicateDeclaration);
+    }
+}
+
+TEST_CASE("T5-SCOPE-5 a bound-suite name that matches a module-level name is rejected") {
+    SECTION("a module function") {
+        checkDeclarationError("function helper(): null:\n    pass\n"
+                              "function main():\n"
+                              "    bound:\n"
+                              "        let helper: Integer = 1\n",
+                              SourceLocation{5, 13}, kModuleLevelName);
+    }
+    SECTION("a module constant declared after the function") {
+        checkDeclarationError("function main():\n"
+                              "    bound:\n"
+                              "        const LIMIT: Integer = 2\n"
+                              "const LIMIT: Integer = 1\n",
+                              SourceLocation{3, 15}, kModuleLevelName);
+    }
+    SECTION("a module symbol, in a nested suite") {
+        checkDeclarationError("symbol tag\n"
+                              "function main():\n"
+                              "    bound:\n"
+                              "        bound:\n"
+                              "            symbol tag\n",
+                              SourceLocation{5, 20}, kModuleLevelName);
+    }
+}
+
+TEST_CASE("T5-SCOPE-6 a bound-suite name may not hide a visible enclosing name (OQ-6)") {
+    SECTION("a parameter") {
+        checkDeclarationError("function f(p: Integer): null:\n"
+                              "    bound:\n"
+                              "        let p: Integer = 1\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{3, 13}, kDuplicateDeclaration);
+    }
+    SECTION("a function-scope let declared before the suite") {
+        checkDeclarationError("function main():\n"
+                              "    let x: Integer = 1\n"
+                              "    bound:\n"
+                              "        let x: String = \"a\"\n",
+                              SourceLocation{4, 13}, kDuplicateDeclaration);
+    }
+    SECTION("a name in an enclosing block") {
+        checkDeclarationError("function main():\n"
+                              "    bound:\n"
+                              "        let x: Integer = 1\n"
+                              "        bound:\n"
+                              "            symbol x\n",
+                              SourceLocation{5, 20}, kDuplicateDeclaration);
+    }
+    SECTION("a name in a block two levels out") {
+        checkDeclarationError("function main():\n"
+                              "    bound:\n"
+                              "        const x: Integer = 1\n"
+                              "        bound:\n"
+                              "            bound:\n"
+                              "                let x: Integer = 2\n",
+                              SourceLocation{6, 21}, kDuplicateDeclaration);
+    }
+    SECTION("sibling suites may declare the same name") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    bound:\n"
+                                       "        let x: Integer = 1\n"
+                                       "    bound:\n"
+                                       "        let x: String = \"a\"\n"
+                                       "    bound:\n"
+                                       "        symbol x\n"));
+    }
+    SECTION("nested siblings may declare the same name") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    bound:\n"
+                                       "        bound:\n"
+                                       "            let x: Integer = 1\n"
+                                       "        bound:\n"
+                                       "            let x: Integer = 2\n"));
+    }
+    SECTION("a name may be declared again after its suite has ended") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    bound:\n"
+                                       "        let x: Integer = 1\n"
+                                       "    let x: String = \"a\"\n"));
+    }
+}
+
+TEST_CASE("OQ-18 the names of a bound suite are checked before its statements") {
+    const std::string prefix = "function main(): Integer:\n"
+                               "    bound:\n"
+                               "        let a: Integer = \"x\"\n"
+                               "        let b: Integer = 1\n";
+    SECTION("the duplicate is reported, not the earlier type mismatch") {
+        checkDeclarationError(prefix + "        let b: Integer = 2\n", SourceLocation{5, 13},
+                              kDuplicateDeclaration);
+    }
+    SECTION("without the duplicate, the type mismatch is reported") {
+        checkDeclarationError(prefix, SourceLocation{3, 26}, kTypeMismatch);
+    }
+    SECTION("a nested suite's names are checked when the validator reaches it") {
+        checkDeclarationError("function main(): Integer:\n"
+                              "    bound:\n"
+                              "        let a: Integer = \"x\"\n"
+                              "        bound:\n"
+                              "            let b: Integer = 1\n"
+                              "            let b: Integer = 2\n",
+                              SourceLocation{3, 26}, kTypeMismatch);
+    }
+}
+
+TEST_CASE("T5-SCOPE-7 a bound suite may assign an enclosing let and a parameter") {
+    CHECK_NOTHROW(parseAndValidate("function f(p: Integer): Integer:\n"
+                                   "    let x: Integer = 1\n"
+                                   "    bound:\n"
+                                   "        bound:\n"
+                                   "            x = 2\n"
+                                   "            p = 3\n"
+                                   "    return x\n" +
+                                   std::string(kTrailingMain)));
+    SECTION("the static type of the enclosing target still applies") {
+        checkDeclarationError("function main():\n"
+                              "    let x: Integer = 1\n"
+                              "    bound:\n"
+                              "        x = \"a\"\n",
+                              SourceLocation{4, 13}, kTypeMismatch);
+    }
+    SECTION("an enclosing non-nullable constant is still a constant") {
+        checkDeclarationError("function main():\n"
+                              "    const k: Integer = 1\n"
+                              "    bound:\n"
+                              "        k = 2\n",
+                              SourceLocation{4, 9}, kCannotAssignConstant);
+    }
+}
+
+TEST_CASE("T5-CONST-1 bound part: writes in a bound suite count like straight-line code") {
+    SECTION("written once in the suite and again after it") {
+        checkDeclarationError("function main():\n"
+                              "    const c: ?Integer\n"
+                              "    bound:\n"
+                              "        c = 1\n"
+                              "    c = 2\n",
+                              SourceLocation{5, 5}, kCannotAssignConstant);
+    }
+    SECTION("written in two sibling suites") {
+        checkDeclarationError("function main():\n"
+                              "    const c: ?Integer\n"
+                              "    bound:\n"
+                              "        c = 1\n"
+                              "    bound:\n"
+                              "        c = 2\n",
+                              SourceLocation{6, 9}, kCannotAssignConstant);
+    }
+    SECTION("written once in a nested suite only") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    const c: ?Integer\n"
+                                       "    bound:\n"
+                                       "        bound:\n"
+                                       "            c = 1\n"));
+    }
+}
+
+TEST_CASE("Plan 0005 section 4.12 a statement after return in a bound suite is rejected") {
+    SECTION("in the suite") {
+        checkDeclarationError("function main():\n"
+                              "    bound:\n"
+                              "        return 0\n"
+                              "        pass\n",
+                              SourceLocation{4, 9}, kStatementAfterReturn);
+    }
+    SECTION("in a nested suite") {
+        checkDeclarationError("function main():\n"
+                              "    bound:\n"
+                              "        bound:\n"
+                              "            return 0\n"
+                              "            let a: Integer = 1\n",
+                              SourceLocation{5, 13}, kStatementAfterReturn);
+    }
+    SECTION("a statement after a suite that returns is not this error") {
+        // There is no static return-path analysis: the suite is not itself a `return`.
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    bound:\n"
+                                       "        return 0\n"
+                                       "    pass\n"));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 4: `if`, `elseif`, and `else` (sections 4.4, 4.5, 4.6, 4.11, 4.12, 5.3, 6.1).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// Plan 0005 section 5.3 M11.
+constexpr std::string_view kConditionMustBeBoolean = "condition must be Boolean";
+
+/// `main`'s first eight lines: declarations of every kind of condition operand used below. The
+/// statement after it is on line 9.
+constexpr std::string_view kConditionOperands = "function main():\n"
+                                                "    let n: Integer = 1\n"
+                                                "    let q: ?Boolean = true\n"
+                                                "    let o: Object = true\n"
+                                                "    symbol s\n"
+                                                "    let y: Symbol = s\n"
+                                                "    let f: Float = 1.5\n"
+                                                "    let t: String = \"a\"\n";
+
+/// A condition, as source text, whose static type is not `Boolean`.
+struct BadConditionCase {
+    std::string_view name;
+    std::string_view condition;
+};
+
+/// T5-COND-2: conditions after kConditionOperands that are `condition must be Boolean`.
+constexpr std::array<BadConditionCase, 11> kBadConditions{{
+    {"Integer variable", "n"},
+    {"?Boolean variable", "q"},
+    {"Object variable holding true", "o"},
+    {"null", "null"},
+    {"String literal \"true\"", "\"true\""},
+    {"Symbol variable", "y"},
+    {"Float variable", "f"},
+    {"String variable", "t"},
+    {"Integer literal", "1"},
+    {"Integer arithmetic", "n + 1"},
+    {"negated Integer", "-n"},
+}};
+
+/// One `elseif b:` clause with a `pass` suite, at the indentation of an `if` in `main`.
+constexpr std::string_view kValidatorElseifClause = "    elseif b:\n        pass\n";
+
+} // namespace
+
+TEST_CASE("T5-COND-1 Boolean conditions of if and elseif are valid") {
+    SECTION("the section 4.5 examples") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    let b: Boolean = true\n"
+                                       "    let n: Integer = 1\n"
+                                       "    if b:\n"
+                                       "        pass\n"
+                                       "    if !b:\n"
+                                       "        pass\n"
+                                       "    elseif n == 1:\n"
+                                       "        pass\n"
+                                       "    elseif (n == 1):\n"
+                                       "        pass\n"
+                                       "    elseif b != false:\n"
+                                       "        pass\n"
+                                       "    else:\n"
+                                       "        pass\n"));
+    }
+    SECTION("literals, constants, parameters, and calls of Boolean functions") {
+        CHECK_NOTHROW(parseAndValidate("const FLAG: Boolean = true\n"
+                                       "function yes(): Boolean:\n"
+                                       "    return true\n"
+                                       "function f(p: Boolean): null:\n"
+                                       "    if true:\n"
+                                       "        pass\n"
+                                       "    elseif FLAG:\n"
+                                       "        pass\n"
+                                       "    elseif p:\n"
+                                       "        pass\n"
+                                       "    elseif yes():\n"
+                                       "        pass\n" +
+                                       std::string(kTrailingMain)));
+    }
+}
+
+TEST_CASE("T5-COND-2 an if or elseif condition that is not Boolean fails at its first byte") {
+    for (const BadConditionCase& badCase : kBadConditions) {
+        INFO(badCase.name);
+        DYNAMIC_SECTION("if " << badCase.name) {
+            checkDeclarationError(std::string(kConditionOperands) + "    if " +
+                                      std::string(badCase.condition) + ":\n        pass\n",
+                                  SourceLocation{9, 8}, kConditionMustBeBoolean);
+        }
+        DYNAMIC_SECTION("elseif " << badCase.name) {
+            checkDeclarationError(std::string(kConditionOperands) +
+                                      "    if true:\n        pass\n    elseif " +
+                                      std::string(badCase.condition) + ":\n        pass\n",
+                                  SourceLocation{11, 12}, kConditionMustBeBoolean);
+        }
+    }
+    SECTION("a bare symbol condition is symbol not allowed here") {
+        checkDeclarationError(std::string(kConditionOperands) + "    if s:\n        pass\n",
+                              SourceLocation{9, 8}, kSymbolNotAllowed);
+        checkDeclarationError(std::string(kConditionOperands) +
+                                  "    if true:\n        pass\n    elseif s:\n        pass\n",
+                              SourceLocation{11, 12}, kSymbolNotAllowed);
+    }
+}
+
+TEST_CASE("T5-COND-3 a condition that calls a Function parameter is not Boolean") {
+    SECTION("if check():") {
+        checkDeclarationError("function f(check: Function): null:\n"
+                              "    if check():\n"
+                              "        pass\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{2, 8}, kConditionMustBeBoolean);
+    }
+    SECTION("elseif check():") {
+        checkDeclarationError("function f(check: Function): null:\n"
+                              "    if true:\n"
+                              "        pass\n"
+                              "    elseif check():\n"
+                              "        pass\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{4, 12}, kConditionMustBeBoolean);
+    }
+}
+
+TEST_CASE("T5-SCOPE-2 a name declared in an if, elseif, or else suite is not visible after it") {
+    SECTION("if suite") {
+        checkDeclarationError("function main(): Integer:\n"
+                              "    if true:\n"
+                              "        let a: Integer = 1\n"
+                              "    return a\n",
+                              SourceLocation{4, 12}, kUndefinedIdentifier);
+    }
+    SECTION("elseif suite") {
+        checkDeclarationError("function main(): Integer:\n"
+                              "    if false:\n"
+                              "        pass\n"
+                              "    elseif true:\n"
+                              "        let a: Integer = 1\n"
+                              "    return a\n",
+                              SourceLocation{6, 12}, kUndefinedIdentifier);
+    }
+    SECTION("else suite") {
+        checkDeclarationError("function main(): Integer:\n"
+                              "    if false:\n"
+                              "        pass\n"
+                              "    else:\n"
+                              "        let a: Integer = 1\n"
+                              "    return a\n",
+                              SourceLocation{6, 12}, kUndefinedIdentifier);
+    }
+    SECTION("an elseif condition does not see the if suite's names") {
+        checkDeclarationError("function main():\n"
+                              "    if true:\n"
+                              "        let a: Boolean = true\n"
+                              "    elseif a:\n"
+                              "        pass\n",
+                              SourceLocation{4, 12}, kUndefinedIdentifier);
+    }
+    SECTION("an else suite does not see the if suite's names") {
+        checkDeclarationError("function main():\n"
+                              "    if true:\n"
+                              "        let a: Integer = 1\n"
+                              "    else:\n"
+                              "        a = 2\n",
+                              SourceLocation{5, 9}, kUndefinedIdentifier);
+    }
+    SECTION("the if, elseif, and else suites may declare the same name") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    if true:\n"
+                                       "        let x: Integer = 1\n"
+                                       "    elseif false:\n"
+                                       "        let x: String = \"a\"\n"
+                                       "    else:\n"
+                                       "        symbol x\n"
+                                       "    let x: Boolean = true\n"));
+    }
+    SECTION("a suite name may not hide a function-scope let (OQ-6)") {
+        checkDeclarationError("function main():\n"
+                              "    let x: Integer = 1\n"
+                              "    if true:\n"
+                              "        let x: String = \"a\"\n",
+                              SourceLocation{4, 13}, kDuplicateDeclaration);
+    }
+}
+
+TEST_CASE("T5-SCOPE-10 the names of an if suite are checked before its statements") {
+    const std::string prefix = "function main(): Integer:\n"
+                               "    if true:\n"
+                               "        let a: Integer = \"x\"\n"
+                               "        let b: Integer = 1\n";
+    SECTION("the duplicate is reported, not the earlier type mismatch") {
+        checkDeclarationError(prefix + "        let b: Integer = 2\n", SourceLocation{5, 13},
+                              kDuplicateDeclaration);
+    }
+    SECTION("without the duplicate, the type mismatch is reported") {
+        checkDeclarationError(prefix, SourceLocation{3, 26}, kTypeMismatch);
+    }
+}
+
+TEST_CASE("T5-NEST-5 validate: an if with 100,000 elseif clauses") {
+    constexpr std::size_t kElseifCount = 100'000;
+    const std::string prefix = "function main():\n    let b: Boolean = false\n    if b:\n"
+                               "        pass\n";
+    SECTION("every condition Boolean, with an else") {
+        std::string source = prefix;
+        source.reserve(prefix.size() + kElseifCount * kValidatorElseifClause.size() + 32);
+        for (std::size_t index = 0; index != kElseifCount; ++index) {
+            source += kValidatorElseifClause;
+        }
+        source += "    else:\n        pass\n";
+        CHECK_NOTHROW(parseAndValidate(source));
+    }
+    SECTION("the last condition is not Boolean") {
+        std::string source = prefix;
+        source.reserve(prefix.size() + kElseifCount * kValidatorElseifClause.size() + 32);
+        for (std::size_t index = 0; index != kElseifCount - 1; ++index) {
+            source += kValidatorElseifClause;
+        }
+        source += "    elseif 1:\n        pass\n";
+        // Lines 1-4 are the prefix; each good clause takes two lines.
+        checkDeclarationError(source, SourceLocation{4 + 2 * (kElseifCount - 1) + 1, 12},
+                              kConditionMustBeBoolean);
+    }
+}
+
+TEST_CASE("T5-CONST-1 if parts: nullable constants written under if, elseif, and else") {
+    SECTION("written in an if suite and again after it: possibly assigned, valid") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    const c: ?Integer\n"
+                                       "    if true:\n"
+                                       "        c = 1\n"
+                                       "    c = 2\n"));
+    }
+    SECTION("written in an else suite only and again after it: valid") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    const c: ?Integer\n"
+                                       "    if true:\n"
+                                       "        pass\n"
+                                       "    else:\n"
+                                       "        c = 1\n"
+                                       "    c = 2\n"));
+    }
+    SECTION("written in an if and an elseif suite with no else, then after: valid") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    const c: ?Integer\n"
+                                       "    if true:\n"
+                                       "        c = 1\n"
+                                       "    elseif false:\n"
+                                       "        c = 2\n"
+                                       "    c = 3\n"));
+    }
+    SECTION("written in the if and else suites and again after: definitely assigned") {
+        checkDeclarationError("function main():\n"
+                              "    const c: ?Integer\n"
+                              "    if true:\n"
+                              "        c = 1\n"
+                              "    else:\n"
+                              "        c = 2\n"
+                              "    c = 3\n",
+                              SourceLocation{7, 5}, kCannotAssignConstant);
+    }
+    SECTION("written in every suite of if, elseif, and else, then after: definitely assigned") {
+        checkDeclarationError("function main():\n"
+                              "    const c: ?Integer\n"
+                              "    if true:\n"
+                              "        c = 1\n"
+                              "    elseif false:\n"
+                              "        c = 2\n"
+                              "    else:\n"
+                              "        c = 3\n"
+                              "    c = 4\n",
+                              SourceLocation{9, 5}, kCannotAssignConstant);
+    }
+    SECTION("an elseif suite that does not write keeps it possibly assigned") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    const c: ?Integer\n"
+                                       "    if true:\n"
+                                       "        c = 1\n"
+                                       "    elseif false:\n"
+                                       "        pass\n"
+                                       "    else:\n"
+                                       "        c = 3\n"
+                                       "    c = 4\n"));
+    }
+    SECTION("written before the if and again in a suite") {
+        checkDeclarationError("function main():\n"
+                              "    const c: ?Integer\n"
+                              "    c = 1\n"
+                              "    if true:\n"
+                              "        c = 2\n",
+                              SourceLocation{5, 9}, kCannotAssignConstant);
+    }
+    SECTION("written twice in one suite") {
+        checkDeclarationError("function main():\n"
+                              "    const c: ?Integer\n"
+                              "    if true:\n"
+                              "        c = 1\n"
+                              "        c = 2\n",
+                              SourceLocation{5, 9}, kCannotAssignConstant);
+    }
+    SECTION("a nested if and else that both write definitely assign it in the outer suite") {
+        checkDeclarationError("function main():\n"
+                              "    const c: ?Integer\n"
+                              "    if true:\n"
+                              "        if false:\n"
+                              "            c = 1\n"
+                              "        else:\n"
+                              "            c = 2\n"
+                              "    else:\n"
+                              "        c = 3\n"
+                              "    c = 4\n",
+                              SourceLocation{10, 5}, kCannotAssignConstant);
+    }
+    SECTION("a nested if without else only possibly assigns it") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    const c: ?Integer\n"
+                                       "    if true:\n"
+                                       "        if false:\n"
+                                       "            c = 1\n"
+                                       "    else:\n"
+                                       "        c = 3\n"
+                                       "    c = 4\n"));
+    }
+    // Regression (Task 4 review round 1): a suite left possibly assigned by a nested `if`
+    // without `else` is the only suite that can assign the constant.
+    SECTION("the only assigning suite is possibly assigned by a nested if without else") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    const c: ?Integer\n"
+                                       "    if true:\n"
+                                       "        if false:\n"
+                                       "            c = 1\n"
+                                       "    c = 2\n"));
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    const c: ?Integer\n"
+                                       "    if true:\n"
+                                       "        if false:\n"
+                                       "            c = 1\n"
+                                       "    else:\n"
+                                       "        pass\n"
+                                       "    c = 2\n"));
+        checkDeclarationError("function main():\n"
+                              "    const c: ?Integer\n"
+                              "    if true:\n"
+                              "        if false:\n"
+                              "            c = 1\n"
+                              "    else:\n"
+                              "        pass\n"
+                              "    c = 2\n"
+                              "    c = 3\n",
+                              SourceLocation{9, 5}, kCannotAssignConstant);
+    }
+    SECTION("every suite only possibly assigns it: still writable after the if") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    const c: ?Integer\n"
+                                       "    if true:\n"
+                                       "        if false:\n"
+                                       "            c = 1\n"
+                                       "    else:\n"
+                                       "        if true:\n"
+                                       "            c = 2\n"
+                                       "    c = 3\n"));
+    }
+}
+
+TEST_CASE("T5-IF-3 a statement after return in an if, elseif, or else suite is rejected") {
+    SECTION("if suite") {
+        checkDeclarationError("function main():\n"
+                              "    if true:\n"
+                              "        return 0\n"
+                              "        pass\n",
+                              SourceLocation{4, 9}, kStatementAfterReturn);
+    }
+    SECTION("elseif suite") {
+        checkDeclarationError("function main():\n"
+                              "    if false:\n"
+                              "        pass\n"
+                              "    elseif true:\n"
+                              "        return 0\n"
+                              "        echo(\"x\")\n",
+                              SourceLocation{6, 9}, kStatementAfterReturn);
+    }
+    SECTION("else suite") {
+        checkDeclarationError("function main():\n"
+                              "    if false:\n"
+                              "        pass\n"
+                              "    else:\n"
+                              "        return 0\n"
+                              "        let a: Integer = 1\n",
+                              SourceLocation{6, 9}, kStatementAfterReturn);
+    }
+    SECTION("a statement after an if whose suites all return is not this error") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    if true:\n"
+                                       "        return 0\n"
+                                       "    else:\n"
+                                       "        return 1\n"
+                                       "    pass\n"));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 5: `while` (sections 4.4, 4.5, 4.7, 4.11, 5.3).
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("T5-COND-1 while part: Boolean while conditions are valid") {
+    CHECK_NOTHROW(parseAndValidate("const FLAG: Boolean = false\n"
+                                   "function yes(): Boolean:\n"
+                                   "    return false\n"
+                                   "function f(p: Boolean): null:\n"
+                                   "    let b: Boolean = false\n"
+                                   "    let n: Integer = 1\n"
+                                   "    while b != false:\n"
+                                   "        pass\n"
+                                   "    while b:\n"
+                                   "        pass\n"
+                                   "    while (n == 2):\n"
+                                   "        pass\n"
+                                   "    while !true:\n"
+                                   "        pass\n"
+                                   "    while FLAG:\n"
+                                   "        pass\n"
+                                   "    while p:\n"
+                                   "        pass\n"
+                                   "    while yes():\n"
+                                   "        pass\n" +
+                                   std::string(kTrailingMain)));
+}
+
+TEST_CASE("T5-COND-2 while part: a while condition that is not Boolean fails at its first byte") {
+    SECTION("while 1:") {
+        checkDeclarationError("function main():\n"
+                              "    while 1:\n"
+                              "        pass\n",
+                              SourceLocation{2, 11}, kConditionMustBeBoolean);
+    }
+    for (const BadConditionCase& badCase : kBadConditions) {
+        DYNAMIC_SECTION("while " << badCase.name) {
+            checkDeclarationError(std::string(kConditionOperands) + "    while " +
+                                      std::string(badCase.condition) + ":\n        pass\n",
+                                  SourceLocation{9, 11}, kConditionMustBeBoolean);
+        }
+    }
+    SECTION("a bare symbol condition is symbol not allowed here") {
+        checkDeclarationError(std::string(kConditionOperands) + "    while s:\n        pass\n",
+                              SourceLocation{9, 11}, kSymbolNotAllowed);
+    }
+}
+
+TEST_CASE("T5-COND-3 while part: while check(): with a Function parameter is not Boolean") {
+    checkDeclarationError("function f(check: Function): null:\n"
+                          "    while check():\n"
+                          "        pass\n" +
+                              std::string(kTrailingMain),
+                          SourceLocation{2, 11}, kConditionMustBeBoolean);
+}
+
+TEST_CASE("T5-SCOPE-2 while part: a name declared in a while suite is not visible after it") {
+    SECTION("used after the loop") {
+        checkDeclarationError("function main(): Integer:\n"
+                              "    let b: Boolean = false\n"
+                              "    while b:\n"
+                              "        let a: Integer = 1\n"
+                              "    return a\n",
+                              SourceLocation{5, 12}, kUndefinedIdentifier);
+    }
+    SECTION("the condition does not see the body's names") {
+        checkDeclarationError("function main():\n"
+                              "    while a:\n"
+                              "        let a: Boolean = false\n",
+                              SourceLocation{2, 11}, kUndefinedIdentifier);
+    }
+    SECTION("the name may be declared again after the loop") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    while false:\n"
+                                       "        let a: Integer = 1\n"
+                                       "    let a: String = \"a\"\n"));
+    }
+    SECTION("a body name may not hide a function-scope let (OQ-6)") {
+        checkDeclarationError("function main():\n"
+                              "    let x: Integer = 1\n"
+                              "    while false:\n"
+                              "        let x: String = \"a\"\n",
+                              SourceLocation{4, 13}, kDuplicateDeclaration);
+    }
+}
+
+TEST_CASE("T5-SCOPE-8 validate: a while body declares a let and a symbol once per iteration") {
+    CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                   "    let i: Integer = 0\n"
+                                   "    while i != 3:\n"
+                                   "        let t: Integer = i\n"
+                                   "        symbol s\n"
+                                   "        i = i + 1\n"));
+}
+
+TEST_CASE("T5-CONST-1 while part: a write in a while body passes validation") {
+    SECTION("written once in the body, which can run more than once") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    const c: ?Integer\n"
+                                       "    let i: Integer = 0\n"
+                                       "    while i != 2:\n"
+                                       "        c = i\n"
+                                       "        i = i + 1\n"));
+    }
+    SECTION("written in the body and again after the loop: possibly assigned, valid") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    const c: ?Integer\n"
+                                       "    while false:\n"
+                                       "        c = 1\n"
+                                       "    c = 2\n"));
+    }
+    SECTION("written in a nested if in the body: valid") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    const c: ?Integer\n"
+                                       "    while false:\n"
+                                       "        if true:\n"
+                                       "            c = 1\n"));
+    }
+    SECTION("definitely assigned before the loop and written in the body") {
+        checkDeclarationError("function main():\n"
+                              "    const c: ?Integer\n"
+                              "    c = 1\n"
+                              "    while false:\n"
+                              "        c = 2\n",
+                              SourceLocation{5, 9}, kCannotAssignConstant);
+    }
+}
+
+TEST_CASE("Plan 0005 section 4.12 a statement after return in a while suite is rejected") {
+    checkDeclarationError("function main():\n"
+                          "    while true:\n"
+                          "        return 0\n"
+                          "        pass\n",
+                          SourceLocation{4, 9}, kStatementAfterReturn);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 7: the ternary (sections 4.5, 4.9, 4.13, 5.3).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// The header of a function whose parameters are used by the ternary cases below: a Boolean
+/// `c`, two `?String` values `s` and `t`, and a Function `g`. Its first statement is on line 2.
+constexpr std::string_view kTernaryParameters =
+    "function f(c: Boolean, s: ?String, t: ?String, g: Function): null:\n";
+
+/// Requires that @p line, the only statement of kTernaryParameters's function, passes
+/// validation.
+void checkTernaryLineValid(std::string_view line) {
+    INFO("line: " << line);
+    CHECK_NOTHROW(parseAndValidate(std::string(kTernaryParameters) + "    " + std::string(line) +
+                                   "\n" + std::string(kTrailingMain)));
+}
+
+/// Requires that @p line, the only statement of kTernaryParameters's function, is the
+/// declaration error @p message at line 2, column @p column.
+void checkTernaryLineError(std::string_view line, std::size_t column, std::string_view message) {
+    checkDeclarationError(std::string(kTernaryParameters) + "    " + std::string(line) + "\n" +
+                              std::string(kTrailingMain),
+                          SourceLocation{2, column}, message);
+}
+
+} // namespace
+
+TEST_CASE("T5-TERN-3 a ternary has its branches' shared static type, otherwise Object") {
+    SECTION("if c then 1 else 2 is Integer, so a String target is a type mismatch at the if") {
+        // `    let x: String = ` is 20 bytes: the `if` is at column 21.
+        checkTernaryLineError("let x: String = if c then 1 else 2", 21, kTypeMismatch);
+        checkTernaryLineValid("let x: Integer = if c then 1 else 2");
+    }
+    SECTION("if c then 1 else \"a\" is Object, so an Integer target passes validation") {
+        checkTernaryLineValid("let x: Integer = if c then 1 else \"a\"");
+        checkTernaryLineValid("let x: String = if c then 1 else \"a\"");
+    }
+    SECTION("if c then 1 else 2.0 is Object") {
+        checkTernaryLineValid("let x: Integer = if c then 1 else 2.0");
+        checkTernaryLineValid("let x: Float = if c then 1 else 2.0");
+    }
+    SECTION("both branches Integer or Float: the ternary is Integer or Float") {
+        checkTernaryLineValid("let x: Integer = if c then 2 ** 3 else 3 ** 2");
+        checkTernaryLineError("let x: String = if c then 2 ** 3 else 3 ** 2", 21,
+                              kTypeMismatch);
+    }
+    SECTION("an Integer or Float branch and an Integer branch differ: the ternary is Object") {
+        checkTernaryLineValid("let x: String = if c then 2 ** 3 else 1");
+    }
+    SECTION("a ternary branch that is itself a ternary") {
+        checkTernaryLineError("let x: String = if c then 1 else if c then 2 else 3", 21,
+                              kTypeMismatch);
+        checkTernaryLineValid("let x: Integer = if c then 1 else if c then 2 else \"a\"");
+    }
+}
+
+TEST_CASE("T5-TERN-5 null, nullable, and dynamic branches (OQ-8)") {
+    SECTION("if c then null else 1 is ?Object") {
+        checkTernaryLineValid("let x: ?Object = if c then null else 1");
+        // `    let x: Object = ` is 20 bytes.
+        checkTernaryLineError("let x: Object = if c then null else 1", 21,
+                              kNullableForNonNullable);
+        // `    let x: Integer = ` is 21 bytes.
+        checkTernaryLineError("let x: Integer = if c then null else 1", 22,
+                              kNullableForNonNullable);
+    }
+    SECTION("if c then s else t with s: ?String and t: ?String is ?String") {
+        checkTernaryLineValid("let x: ?String = if c then s else t");
+        checkTernaryLineError("let x: String = if c then s else t", 21, kNullableForNonNullable);
+        checkTernaryLineError("let x: Integer = if c then s else t", 22, kTypeMismatch);
+    }
+    SECTION("if c then s else 1 is ?Object") {
+        checkTernaryLineValid("let x: ?Integer = if c then s else 1");
+        checkTernaryLineError("let x: Integer = if c then s else 1", 22,
+                              kNullableForNonNullable);
+        checkTernaryLineError("let x: String = if c then s else 1", 21, kNullableForNonNullable);
+    }
+    SECTION("if c then s else \"a\" (?String and String differ) is ?Object") {
+        checkTernaryLineError("let x: Integer = if c then s else \"a\"", 22,
+                              kNullableForNonNullable);
+    }
+    SECTION("if c then s else null is ?Object") {
+        checkTernaryLineValid("let x: ?Integer = if c then s else null");
+        checkTernaryLineError("let x: String = if c then s else null", 21,
+                              kNullableForNonNullable);
+    }
+    SECTION("if c then null else null is null") {
+        checkTernaryLineValid("let x: ?Integer = if c then null else null");
+        // `    let x: null = ` is 18 bytes.
+        checkTernaryLineValid("let x: null = if c then null else null");
+        checkTernaryLineError("let x: Integer = if c then null else null", 22, kTypeMismatch);
+    }
+    SECTION("a branch that calls a Function parameter makes the ternary dynamic") {
+        checkTernaryLineValid("let x: Integer = if c then g() else 1");
+        checkTernaryLineValid("let x: Integer = if c then 1 else g()");
+        // Object would be disjoint from null; dynamic is checked at runtime.
+        checkTernaryLineValid("let x: null = if c then g() else 1");
+        checkTernaryLineValid("let x: String = if c then g() else 1");
+    }
+    SECTION("the dynamic ternary as a condition is condition must be Boolean") {
+        checkDeclarationError(std::string(kTernaryParameters) +
+                                  "    if if c then g() else 1:\n        pass\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{2, 8}, kConditionMustBeBoolean);
+        // Groups are transparent (plan 0004 DQ-15): the condition is located at the inner `if`.
+        checkDeclarationError(std::string(kTernaryParameters) +
+                                  "    if (if c then g() else true):\n        pass\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{2, 9}, kConditionMustBeBoolean);
+    }
+    SECTION("a bare symbol branch is symbol not allowed here at the name") {
+        checkDeclarationError(std::string(kTernaryParameters) +
+                                  "    symbol y\n"
+                                  "    let x: Object = if c then y else 1\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{3, 31}, kSymbolNotAllowed);
+        checkDeclarationError(std::string(kTernaryParameters) +
+                                  "    symbol y\n"
+                                  "    let x: Object = if c then 1 else y\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{3, 38}, kSymbolNotAllowed);
+    }
+}
+
+TEST_CASE("T5-COND-1 ternary part: a Boolean ternary is a valid condition") {
+    CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                   "    let b: Boolean = true\n"
+                                   "    if (if b then true else false):\n"
+                                   "        pass\n"
+                                   "    while if b then false else false:\n"
+                                   "        pass\n"
+                                   "    let n: Integer = if b then 1 else 2\n"));
+}
+
+TEST_CASE(
+    "T5-COND-2 ternary part: a ternary condition that is not Boolean fails at its first byte") {
+    SECTION("if (if b then true else 1): is condition must be Boolean at the inner if") {
+        // Groups are transparent (plan 0004 DQ-15): the condition is located at the inner `if`.
+        checkDeclarationError("function main():\n"
+                              "    let b: Boolean = true\n"
+                              "    if (if b then true else 1):\n"
+                              "        pass\n",
+                              SourceLocation{3, 9}, kConditionMustBeBoolean);
+    }
+    SECTION("the ternary condition n in if n then 1 else 2 fails at the n") {
+        // `    return if ` is 14 bytes.
+        checkDeclarationError("function main():\n"
+                              "    let n: Integer = 1\n"
+                              "    return if n then 1 else 2\n",
+                              SourceLocation{3, 15}, kConditionMustBeBoolean);
+    }
+    for (const BadConditionCase& badCase : kBadConditions) {
+        DYNAMIC_SECTION("ternary condition " << badCase.name) {
+            // `    return if ` is 14 bytes.
+            checkDeclarationError(std::string(kConditionOperands) + "    return if " +
+                                      std::string(badCase.condition) + " then 1 else 2\n",
+                                  SourceLocation{9, 15}, kConditionMustBeBoolean);
+        }
+    }
+    SECTION("a bare symbol ternary condition is symbol not allowed here") {
+        checkDeclarationError(std::string(kConditionOperands) +
+                                  "    return if s then 1 else 2\n",
+                              SourceLocation{9, 15}, kSymbolNotAllowed);
+    }
+}
+
+TEST_CASE("T5-COND-3 ternary part: a ternary condition that calls a Function parameter") {
+    checkDeclarationError("function f(check: Function): Integer:\n"
+                          "    return if check() then 1 else 2\n" +
+                              std::string(kTrailingMain),
+                          SourceLocation{2, 15}, kConditionMustBeBoolean);
+}
+
+TEST_CASE("T5-NEST-2 validate: 255 right-nested ternaries in a return in main") {
+    CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                   "    let c: Boolean = false\n"
+                                   "    return " +
+                                   repeatedText("if c then 1 else ", 255) + "0\n"));
+}
+
+TEST_CASE("T5-MOD-1 module-level ternaries follow the module-level initializer rules") {
+    SECTION("const N: Integer = if FLAG then 1 else 2 is valid") {
+        CHECK_NOTHROW(parseAndValidate("const FLAG: Boolean = true\n"
+                                       "const N: Integer = if FLAG then 1 else 2\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("the static type and the condition rule apply") {
+        checkDeclarationError("const FLAG: Boolean = true\n"
+                              "const S: String = if FLAG then 1 else 2\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{2, 19}, kTypeMismatch);
+        checkDeclarationError("const N: Integer = if 1 then 1 else 2\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{1, 23}, kConditionMustBeBoolean);
+    }
+    SECTION("a call inside a module-level ternary is not allowed") {
+        // `const N: Integer = if FLAG then ` is 32 bytes.
+        checkDeclarationError("const FLAG: Boolean = true\n"
+                              "const N: Integer = if FLAG then one() else 2\n"
+                              "function one(): Integer:\n"
+                              "    return 1\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{2, 33}, kNotAllowedInModuleInitializer);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 12: casts (sections 4.10, 4.13, 5.3).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// The header of a function whose parameters are used by the cast cases below, one of each
+/// class. Its first statement is on line 2.
+constexpr std::string_view kCastParameters =
+    "function f(n: Integer, x: Float, s: String, b: Boolean, g: Function, t: Symbol, "
+    "o: Object): null:\n";
+
+/// Requires that @p lines (each indented and ending with a newline), the body of
+/// kCastParameters's function, pass validation.
+void checkCastBodyValid(std::string_view lines) {
+    INFO("body:\n" << lines);
+    CHECK_NOTHROW(parseAndValidate(std::string(kCastParameters) + std::string(lines) +
+                                   std::string(kTrailingMain)));
+}
+
+/// Requires that @p line, the only statement of kCastParameters's function, passes validation.
+void checkCastLineValid(std::string_view line) {
+    checkCastBodyValid("    " + std::string(line) + "\n");
+}
+
+/// Requires that @p line, the only statement of kCastParameters's function, is the declaration
+/// error @p message at line 2, column @p column.
+void checkCastLineError(std::string_view line, std::size_t column, std::string_view message) {
+    checkDeclarationError(std::string(kCastParameters) + "    " + std::string(line) + "\n" +
+                              std::string(kTrailingMain),
+                          SourceLocation{2, column}, message);
+}
+
+} // namespace
+
+TEST_CASE("T5-CAST-6 a cast's static type is its cast type") {
+    SECTION("let s: String = (String) n is valid with no runtime check") {
+        checkCastLineValid("let v: String = (String) n");
+    }
+    SECTION("let i: Integer = (String) n is a type mismatch at the (") {
+        // `    let v: Integer = ` is 21 bytes.
+        checkCastLineError("let v: Integer = (String) n", 22, kTypeMismatch);
+    }
+    SECTION("every cast type gives its own static type") {
+        checkCastLineValid("let v: Integer = (Integer) o");
+        checkCastLineValid("let v: Float = (Float) n");
+        checkCastLineValid("let v: String = (String) x");
+        checkCastLineValid("let v: Boolean = (Boolean) o");
+        checkCastLineValid("let v: Symbol = (Symbol) t");
+        checkCastLineValid("let v: Function = (Function) g");
+        checkCastLineValid("let v: ?Integer = (Integer) s");
+        checkCastLineValid("let v: Object = (String) n");
+        // `    let v: Float = ` is 19 bytes.
+        checkCastLineError("let v: Float = (Integer) x", 20, kTypeMismatch);
+        // `    let v: Boolean = ` is 21 bytes.
+        checkCastLineError("let v: Boolean = (Function) g", 22, kTypeMismatch);
+    }
+    SECTION("the validator does not reject a cast because of its type pair (D11)") {
+        checkCastLineValid("let v: Integer = (Integer) \"a\"");
+        checkCastLineValid("let v: Integer = (Integer) 1.5");
+        checkCastLineValid("let v: Float = (Float) \"1.0\"");
+        checkCastLineValid("let v: String = (String) true");
+        checkCastLineValid("let v: Boolean = (Boolean) 1");
+        checkCastLineValid("let v: String = (String) null");
+        checkCastLineValid("let v: Integer = (Integer) g");
+        checkCastLineValid("let v: Float = (Float) t");
+        checkCastLineValid("let v: Integer = (Integer) (Boolean) (Function) s");
+    }
+    SECTION("the operand is checked like any other expression") {
+        // `    let v: String = (String) ` is 29 bytes.
+        checkCastLineError("let v: String = (String) missing", 30, kUndefinedIdentifier);
+        checkCastLineError("let v: String = (String) main", 30, kMainName);
+        checkCastLineError("let v: String = (String) !n", 31, kNotOperandBoolean);
+        checkCastLineError("let v: String = (String) (1 + \"a\")", 35, kPlusOperand);
+    }
+    SECTION("a bare symbol operand is symbol not allowed here at the name") {
+        checkDeclarationError(std::string(kCastParameters) +
+                                  "    symbol y\n"
+                                  "    let v: Object = (String) y\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{3, 30}, kSymbolNotAllowed);
+        checkDeclarationError(std::string(kCastParameters) +
+                                  "    symbol y\n"
+                                  "    let v: Symbol = (Symbol) y\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{3, 30}, kSymbolNotAllowed);
+    }
+    SECTION("a variable holding a symbol is a valid operand") {
+        checkCastBodyValid("    symbol y\n"
+                           "    let w: Symbol = y\n"
+                           "    let v: Symbol = (Symbol) w\n");
+    }
+}
+
+TEST_CASE("T5-CAST-7 a cast binds tighter than the binary operators (OQ-2)") {
+    SECTION("(String) i + 1 is operand of + must be Integer or Float at the (") {
+        // `    let v: Object = ` is 20 bytes.
+        checkCastLineError("let v: Object = (String) n + 1", 21, kPlusOperand);
+    }
+    SECTION("(String) (i + 1) converts the sum and is a String") {
+        checkCastLineValid("let v: String = (String) (n + 1)");
+    }
+    SECTION("(Float) 2 ** 3 is a Float") {
+        checkCastLineValid("let v: Float = (Float) 2 ** 3");
+        // `    let v: Integer = ` is 21 bytes.
+        checkCastLineError("let v: Integer = (Float) 2 ** 3", 22, kTypeMismatch);
+    }
+    SECTION("-(Float) n and (Float) -n are Float") {
+        checkCastLineValid("let v: Float = -(Float) n");
+        checkCastLineValid("let v: Float = (Float) -n");
+    }
+    SECTION("!(Boolean) o and (Boolean) !b are Boolean") {
+        checkCastLineValid("let v: Boolean = !(Boolean) o");
+        checkCastLineValid("let v: Boolean = (Boolean) !b");
+    }
+}
+
+TEST_CASE("T5-CAST-10 validate: (NullObject) accepts any operand (developer decision)") {
+    SECTION("an operand of any static type passes validation") {
+        checkCastLineValid("let v: ?Integer = (NullObject) 1");
+        checkCastLineValid("let v: ?Integer = (NullObject) \"a\"");
+        checkCastLineValid("let v: ?Integer = (NullObject) n");
+        checkCastLineValid("let v: ?Integer = (NullObject) x");
+        checkCastLineValid("let v: ?Integer = (NullObject) s");
+        checkCastLineValid("let v: ?Integer = (NullObject) b");
+        checkCastLineValid("let v: ?Integer = (NullObject) g");
+        checkCastLineValid("let v: ?Integer = (NullObject) t");
+        checkCastLineValid("let v: ?Integer = (NullObject) o");
+        checkCastLineValid("let v: ?Integer = (NullObject) null");
+        checkCastLineValid("let v: ?Integer = (NullObject) (Integer) s");
+        checkCastBodyValid("    let w: ?String = null\n"
+                           "    let v: ?Integer = (NullObject) w\n");
+        checkCastLineValid("let v: Boolean = (NullObject) 1 == null");
+    }
+    SECTION("the operand is checked like any other expression") {
+        // `    let v: ?Integer = (NullObject) ` is 35 bytes.
+        checkCastLineError("let v: ?Integer = (NullObject) missing", 36, kUndefinedIdentifier);
+        checkCastLineError("let v: ?Integer = (NullObject) main", 36, kMainName);
+        checkCastLineError("let v: ?Integer = (NullObject) !n", 37, kNotOperandBoolean);
+    }
+    SECTION("a bare symbol operand is symbol not allowed here at the name") {
+        checkDeclarationError(std::string(kCastParameters) +
+                                  "    symbol y\n"
+                                  "    let v: ?Integer = (NullObject) y\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{3, 36}, kSymbolNotAllowed);
+    }
+}
+
+TEST_CASE("T5-CAST-11 validate: the static type of (NullObject) x is null (developer decision)") {
+    SECTION("an expected type that accepts null is valid") {
+        checkCastLineValid("let v: ?Integer = (NullObject) 1");
+        checkCastLineValid("let v: ?Object = (NullObject) 1");
+    }
+    SECTION("a non-nullable expected type is a type mismatch at the (") {
+        // `    let v: Integer = ` is 21 bytes.
+        checkCastLineError("let v: Integer = (NullObject) 1", 22, kTypeMismatch);
+        // `    let v: Object = ` is 20 bytes.
+        checkCastLineError("let v: Object = (NullObject) 1", 21, kTypeMismatch);
+    }
+    SECTION("as an operand or a condition, it is checked like the null literal") {
+        // `    let v: Object = ` is 20 bytes.
+        checkCastLineError("let v: Object = (NullObject) n + 1", 21, kPlusOperand);
+        checkCastLineError("let v: Object = null + 1", 21, kPlusOperand);
+        // `    if ` is 7 bytes: the cast's `(` is at column 8.
+        checkDeclarationError(std::string(kCastParameters) +
+                                  "    if (NullObject) b:\n        pass\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{2, 8}, kConditionMustBeBoolean);
+    }
+}
+
+TEST_CASE("Plan 0005 a cast as a condition is checked by its static type") {
+    checkCastBodyValid("    if (Boolean) o:\n"
+                       "        pass\n"
+                       "    while (Boolean) b:\n"
+                       "        pass\n");
+    // `    if ` is 7 bytes: the cast's `(` is at column 8.
+    checkDeclarationError(std::string(kCastParameters) + "    if (Integer) n:\n        pass\n" +
+                              std::string(kTrailingMain),
+                          SourceLocation{2, 8}, kConditionMustBeBoolean);
+}
+
+TEST_CASE("T5-MOD-1 module-level casts follow the module-level initializer rules") {
+    SECTION("const LABEL: String = (String) 42 is valid") {
+        CHECK_NOTHROW(parseAndValidate("const LABEL: String = (String) 42\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("a pair that fails at runtime passes validation") {
+        CHECK_NOTHROW(parseAndValidate("const X: Object = (Integer) \"1\"\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("a cast of a constant declared earlier is valid") {
+        CHECK_NOTHROW(parseAndValidate("const N: Integer = 42\n"
+                                       "const LABEL: String = (String) N\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("the static type applies") {
+        checkDeclarationError("const S: Integer = (String) 42\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 20}, kTypeMismatch);
+    }
+    SECTION("a call inside a module-level cast is not allowed") {
+        // `const N: Integer = (Integer) ` is 29 bytes.
+        checkDeclarationError("const N: Integer = (Integer) one()\n"
+                              "function one(): Integer:\n"
+                              "    return 1\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{1, 30}, kNotAllowedInModuleInitializer);
+    }
+    SECTION("a bare symbol operand is symbol not allowed here") {
+        // `const X: Object = (String) ` is 27 bytes.
+        checkDeclarationError("symbol y\n"
+                              "const X: Object = (String) y\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{2, 28}, kSymbolNotAllowed);
+    }
+}
+
+TEST_CASE("Plan 0005 each cast contributes one expression-height level") {
+    // Each cast is one AST level above its operand (plan 0005 section 4.16), like unary `-`.
+    SECTION("casts mixed with unary operators and a group") {
+        const std::string source = "function t(n: Integer, s: String): Object:\n"
+                                   "    return (Integer) (Boolean) (Function) s\n"
+                                   "function u(n: Integer): Object:\n"
+                                   "    return -(Float) -n\n"
+                                   "function v(n: Integer): Object:\n"
+                                   "    return (String) (n + 1)\n" +
+                                   std::string(kTrailingMain);
+        const Program program = parseSource(source);
+        CHECK_NOTHROW(validateProgram(program));
+        CHECK(expressionHeight(returnedExpression(program, "t")) == 3);
+        CHECK(expressionHeight(returnedExpression(program, "u")) == 3);
+        CHECK(expressionHeight(returnedExpression(program, "v")) == 2);
+    }
+    SECTION("255 casts in a function body have height 255") {
+        const std::string source = "function t(n: Integer): Integer:\n    return " +
+                                   repeatedText("(Integer) ", 255) + "n\n" +
+                                   std::string(kTrailingMain);
+        const Program program = parseSource(source);
+        CHECK_NOTHROW(validateProgram(program));
+        CHECK(expressionHeight(returnedExpression(program, "t")) == 255);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 13: comparisons (sections 4.13, 4.17, 5.0 M15, 5.3).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// Plan 0005 section 5.0 M15, for each comparison operator.
+constexpr std::string_view kLessOperand = "operand of < must be Integer or Float";
+constexpr std::string_view kLessEqualOperand = "operand of <= must be Integer or Float";
+constexpr std::string_view kGreaterOperand = "operand of > must be Integer or Float";
+constexpr std::string_view kGreaterEqualOperand = "operand of >= must be Integer or Float";
+
+/// The header of a function whose parameters are used by the comparison cases below. Its first
+/// statement is on line 2.
+constexpr std::string_view kComparisonParameters =
+    "function c(i: Integer, x: Float, o: Object, g: Function, q: ?Integer): null:\n";
+
+/// Requires that @p lines (each indented and ending with a newline), the body of
+/// kComparisonParameters's function, pass validation.
+void checkComparisonBodyValid(std::string_view lines) {
+    INFO("body:\n" << lines);
+    CHECK_NOTHROW(parseAndValidate(std::string(kComparisonParameters) + std::string(lines) +
+                                   std::string(kTrailingMain)));
+}
+
+/// Requires that @p line, the only statement of kComparisonParameters's function, is the
+/// declaration error @p message at line 2, column @p column.
+void checkComparisonLineError(std::string_view line, std::size_t column,
+                              std::string_view message) {
+    checkDeclarationError(std::string(kComparisonParameters) + "    " + std::string(line) + "\n" +
+                              std::string(kTrailingMain),
+                          SourceLocation{2, column}, message);
+}
+
+} // namespace
+
+TEST_CASE("T5-CMP-3 a disjoint, nullable, or bare-symbol comparison operand fails at the operand") {
+    // Lines 1-4; the statement under test is on line 5, its expression at column 21.
+    const std::string prefix =
+        "function f(): null:\n    pass\n"
+        "function t(q: ?Integer, n: ?Float, a: Boolean, o: ?Object): Integer:\n"
+        "    symbol s\n";
+    const auto cases = std::to_array<OperandCase>({
+        {"\"a\" < 1", 21, kLessOperand},
+        {"true < 1", 21, kLessOperand},
+        {"null < 1", 21, kLessOperand},
+        {"q < 1", 21, kLessOperand},
+        {"1 < s", 25, kLessOperand},
+        {"s < 1", 21, kLessOperand},
+        {"\"a\" <= 1", 21, kLessEqualOperand},
+        {"1 <= n", 26, kLessEqualOperand},
+        {"1 <= null", 26, kLessEqualOperand},
+        {"\"a\" > 1", 21, kGreaterOperand},
+        {"a > 1.5", 21, kGreaterOperand},
+        {"f > 1", 21, kGreaterOperand},
+        {"\"a\" >= 1", 21, kGreaterEqualOperand},
+        {"1 >= \"a\"", 26, kGreaterEqualOperand},
+        {"o >= 1", 21, kGreaterEqualOperand},
+        {"(1 < 2) < 3", 22, kLessOperand},
+        {"1 + 2 < \"a\"", 29, kLessOperand},
+        {"1 < (2 > \"a\")", 30, kGreaterOperand},
+    });
+    for (const OperandCase& operandCase : cases) {
+        DYNAMIC_SECTION(operandCase.expression) {
+            checkDeclarationError(prefix + "    let r: Object = " +
+                                      std::string(operandCase.expression) + "\n    return 0\n" +
+                                      std::string(kTrailingMain),
+                                  SourceLocation{5, operandCase.column}, operandCase.message);
+        }
+    }
+    SECTION("the same error in main and in a return value") {
+        checkDeclarationError("function main():\n    return \"a\" < 1\n", SourceLocation{2, 12},
+                              kLessOperand);
+        checkDeclarationError("function main():\n    return 1 >= true\n", SourceLocation{2, 17},
+                              kGreaterEqualOperand);
+    }
+    SECTION("the same error in a condition") {
+        // `    if ` is 7 bytes.
+        checkDeclarationError("function main():\n    if \"a\" < 1:\n        pass\n",
+                              SourceLocation{2, 8}, kLessOperand);
+    }
+}
+
+TEST_CASE("T5-CMP-3 Object, dynamic, Integer, and Float operands are left to runtime") {
+    checkComparisonBodyValid("    let a: Boolean = o < 1\n"
+                             "    let b: Boolean = 1.5 >= o\n"
+                             "    let d: Boolean = g() <= 1\n"
+                             "    let e: Boolean = o > o\n"
+                             "    let h: Boolean = i < x\n"
+                             "    let k: Boolean = x >= i\n"
+                             "    let m: Boolean = i + 1 <= x * 2\n"
+                             "    let n: Boolean = -9223372036854775808 < 9223372036854775807\n");
+}
+
+TEST_CASE("T5-CMP-5 the static type of a comparison is Boolean") {
+    SECTION("let b: Boolean = 1 < 2 is valid") {
+        checkComparisonBodyValid("    let b: Boolean = 1 < 2\n");
+    }
+    SECTION("a comparison is valid against Boolean, ?Boolean, Object, and ?Object") {
+        checkComparisonBodyValid("    let a: Boolean = i <= x\n"
+                                 "    let b: ?Boolean = i > 0\n"
+                                 "    let d: Object = x >= 1.5\n"
+                                 "    let e: ?Object = o < 2\n"
+                                 "    let h: Boolean = i < x == true\n");
+    }
+    SECTION("let s: String = 1 < 2 is a type mismatch at the expression's first byte") {
+        // `    let s: String = ` is 20 bytes.
+        checkComparisonLineError("let s: String = 1 < 2", 21, kTypeMismatch);
+        // `    let v: Integer = ` is 21 bytes.
+        checkComparisonLineError("let v: Integer = i >= x", 22, kTypeMismatch);
+    }
+    SECTION("while i < 5: is a valid condition") {
+        checkComparisonBodyValid("    let n: Integer = 0\n"
+                                 "    while n < 5:\n"
+                                 "        n = n + 1\n");
+    }
+    SECTION("comparisons are valid conditions of if, elseif, and a ternary") {
+        checkComparisonBodyValid("    if i >= 1:\n"
+                                 "        pass\n"
+                                 "    elseif x <= 1.5:\n"
+                                 "        pass\n"
+                                 "    let v: Integer = if o > 2 then 1 else 2\n");
+    }
+    SECTION("a Boolean function may return a comparison") {
+        CHECK_NOTHROW(parseAndValidate("function lt(a: Integer, b: Float): Boolean:\n"
+                                       "    return a < b\n" +
+                                       std::string(kTrailingMain)));
+    }
+}
+
+TEST_CASE("Plan 0005 module-level comparisons whose operands are module constants") {
+    SECTION("const BIG: Boolean = LIMIT > 100 is valid after const LIMIT: Integer = 200") {
+        CHECK_NOTHROW(parseAndValidate("const LIMIT: Integer = 200\n"
+                                       "const BIG: Boolean = LIMIT > 100\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("every operator, with Integer and Float constants and arithmetic operands") {
+        CHECK_NOTHROW(parseAndValidate("const LIMIT: Integer = 200\n"
+                                       "const HALF: Float = 0.5\n"
+                                       "const A: Boolean = LIMIT < HALF\n"
+                                       "const B: Boolean = HALF <= LIMIT\n"
+                                       "const C: Boolean = LIMIT + 1 > LIMIT * 2\n"
+                                       "const D: Boolean = 1 >= 1.0\n"
+                                       "const E: Object = LIMIT < 1\n"
+                                       "const F: Boolean = (LIMIT < 1) == false\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("const S: String = 1 < 2 is a type mismatch at the expression's first byte") {
+        checkDeclarationError("const S: String = 1 < 2\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 19}, kTypeMismatch);
+    }
+    SECTION("an operand error at module level is M15 at the operand") {
+        // `const X: Boolean = ` is 19 bytes.
+        checkDeclarationError("const X: Boolean = \"a\" < 1\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 20}, kLessOperand);
+        checkDeclarationError("symbol s\nconst Y: Boolean = 1 > s\n" + std::string(kTrailingMain),
+                              SourceLocation{2, 24}, kGreaterOperand);
+    }
+    SECTION("const Z: Boolean = A < 1 before A is declared is used before declaration") {
+        checkDeclarationError("const Z: Boolean = A < 1\nconst A: Integer = 1\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{1, 20}, kUsedBeforeDeclaration);
+    }
+    SECTION("a pseudo-call or call operand is still not allowed in a module-level comparison") {
+        checkDeclarationError("const C: Boolean = round(1.5) > 1\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 20}, kNotAllowedInModuleInitializer);
+        // `const Q: Boolean = 1 < ` is 23 bytes.
+        checkDeclarationError("function f(): Integer:\n    return 1\n"
+                              "const Q: Boolean = 1 < f()\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{3, 24}, kNotAllowedInModuleInitializer);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 14: concatenation (sections 4.13, 4.18, 5.0 M16, 5.3).
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+/// Plan 0005 section 5.0 M16.
+constexpr std::string_view kConcatOperand = "operand of . must be String";
+
+/// Lines 1-4 of the T5-CAT-2 sources; the statement under test is on line 5, as
+/// `    let r: Object = <expression>`, with its expression at column 21.
+constexpr std::string_view kConcatenationPrefix =
+    "function f(): null:\n    pass\n"
+    "function t(q: ?String, n: ?Integer, a: Boolean, o: ?Object, x: Float): Integer:\n"
+    "    symbol s\n";
+
+/// kConcatenationPrefix, then `    let r: Object = ` and @p expression on line 5, then the rest of
+/// the function and a trailing `main`.
+[[nodiscard]] std::string concatenationLine(std::string_view expression) {
+    return std::string(kConcatenationPrefix) + "    let r: Object = " + std::string(expression) +
+           "\n    return 0\n" + std::string(kTrailingMain);
+}
+
+} // namespace
+
+TEST_CASE("T5-CAT-2 a disjoint or nullable . operand is M16 at the operand") {
+    const auto cases = std::to_array<OperandCase>({
+        {"1 . \"a\"", 21, kConcatOperand},
+        {"\"a\" . 1.0", 27, kConcatOperand},
+        {"\"a\" . null", 27, kConcatOperand},
+        {"\"a\" . true", 27, kConcatOperand},
+        {"q . \"a\"", 21, kConcatOperand},
+        {"\"a\" . q", 27, kConcatOperand},
+        {"n . \"a\"", 21, kConcatOperand},
+        {"o . \"a\"", 21, kConcatOperand},
+        {"a . \"a\"", 21, kConcatOperand},
+        {"f . \"a\"", 21, kConcatOperand},
+        {"x . \"a\"", 21, kConcatOperand},
+        {"(\"a\" . \"b\") . 1", 35, kConcatOperand},
+        {"\"a\" . (1 < 2)", 28, kConcatOperand},
+    });
+    for (const OperandCase& operandCase : cases) {
+        DYNAMIC_SECTION(operandCase.expression) {
+            checkDeclarationError(concatenationLine(operandCase.expression),
+                                  SourceLocation{5, operandCase.column}, operandCase.message);
+        }
+    }
+    SECTION("the left operand is checked first") {
+        checkDeclarationError(concatenationLine("1 . 2"), SourceLocation{5, 21}, kConcatOperand);
+    }
+    SECTION("the same error in main and in a return value") {
+        checkDeclarationError("function main():\n    return 1 . \"a\"\n", SourceLocation{2, 12},
+                              kConcatOperand);
+    }
+}
+
+TEST_CASE("T5-CAT-2 a bare symbol . operand is M16 at the name") {
+    struct SymbolCase {
+        std::string_view expression;
+        std::size_t column;
+    };
+    const auto cases = std::to_array<SymbolCase>({
+        {"s . \"a\"", 21},
+        {"\"a\" . s", 27},
+    });
+    for (const SymbolCase& symbolCase : cases) {
+        DYNAMIC_SECTION(symbolCase.expression) {
+            checkDeclarationError(concatenationLine(symbolCase.expression),
+                                  SourceLocation{5, symbolCase.column}, kConcatOperand);
+        }
+    }
+}
+
+TEST_CASE("T5-CAT-2 Object, dynamic, and String operands are left to runtime or valid") {
+    CHECK_NOTHROW(parseAndValidate("function name(): String:\n    return \"n\"\n"
+                                   "function c(o: Object, g: Function, u: String): null:\n"
+                                   "    let a: String = o . \"x\"\n"
+                                   "    let b: String = \"x\" . o\n"
+                                   "    let d: String = g() . u\n"
+                                   "    let e: String = u . g()\n"
+                                   "    let h: String = o . o\n"
+                                   "    let k: String = u . (String) 1\n"
+                                   "    let m: String = name() . u . \"\"\n"
+                                   "    let p: String = (if true then \"a\" else \"b\") . u\n" +
+                                   std::string(kTrailingMain)));
+}
+
+TEST_CASE("T5-CAT-3 the static type of . is String") {
+    SECTION("let s: String = \"a\" . \"b\" is valid") {
+        CHECK_NOTHROW(parseAndValidate("function main():\n"
+                                       "    let s: String = \"a\" . \"b\"\n"
+                                       "    let t: ?String = s . \"c\"\n"
+                                       "    let o: Object = s . s\n"
+                                       "    echo(s . \"\\n\")\n"));
+    }
+    SECTION("let i: Integer = \"a\" . \"b\" is a type mismatch at the expression's first byte") {
+        // `    let i: Integer = ` is 21 bytes.
+        checkDeclarationError("function main():\n    let i: Integer = \"a\" . \"b\"\n",
+                              SourceLocation{2, 22}, kTypeMismatch);
+    }
+    SECTION("\"a\" . \"b\" + 1 is an operand error of + at the expression's first byte") {
+        checkDeclarationError("function main():\n    let r: Object = \"a\" . \"b\" + 1\n",
+                              SourceLocation{2, 21}, kPlusOperand);
+    }
+    SECTION("a String function may return a concatenation") {
+        CHECK_NOTHROW(parseAndValidate("function greet(n: String): String:\n"
+                                       "    return \"Hello, \" . n\n" +
+                                       std::string(kTrailingMain)));
+    }
+}
+
+TEST_CASE("T5-MOD-2 . in module-level initializers") {
+    SECTION("GREETING and BIG are valid after const LIMIT: Integer = 200") {
+        CHECK_NOTHROW(parseAndValidate("const LIMIT: Integer = 200\n"
+                                       "const GREETING: String = \"Hello, \" . \"world\"\n"
+                                       "const BIG: Boolean = LIMIT > 100\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("module constants as . operands are valid") {
+        CHECK_NOTHROW(parseAndValidate("const A: String = \"x\"\n"
+                                       "const B: String = A . A . (String) 1\n" +
+                                       std::string(kTrailingMain)));
+    }
+    SECTION("const D: String = 1 . \"a\" is M16 at the 1") {
+        // `const D: String = ` is 18 bytes.
+        checkDeclarationError("const D: String = 1 . \"a\"\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 19}, kConcatOperand);
+    }
+    SECTION("const E: Integer = \"a\" . \"b\" is a type mismatch") {
+        checkDeclarationError("const E: Integer = \"a\" . \"b\"\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 20}, kTypeMismatch);
+    }
+    SECTION("const C: Boolean = round(1.5) > 1 is still not allowed at round") {
+        checkDeclarationError("const C: Boolean = round(1.5) > 1\n" + std::string(kTrailingMain),
+                              SourceLocation{1, 20}, kNotAllowedInModuleInitializer);
+    }
+    SECTION("a call operand of . is not allowed in a module-level initializer") {
+        // `const Q: String = "a" . ` is 24 bytes.
+        checkDeclarationError("function f(): String:\n    return \"b\"\n"
+                              "const Q: String = \"a\" . f()\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{3, 25}, kNotAllowedInModuleInitializer);
+    }
+    SECTION("a constant used before its declaration is used before declaration") {
+        checkDeclarationError("const Z: String = A . \"b\"\nconst A: String = \"a\"\n" +
+                                  std::string(kTrailingMain),
+                              SourceLocation{1, 19}, kUsedBeforeDeclaration);
     }
 }
 

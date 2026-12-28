@@ -1,0 +1,5 @@
+function main():
+    if true:
+        pass
+    else if true:
+        pass

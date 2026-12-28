@@ -1,0 +1,8 @@
+function main():
+    echo((String) 0.0)
+    echo(" ")
+    echo((String) -1.5)
+    echo(" ")
+    echo((String) (0.1 + 0.2))
+    echo(" ")
+    echo((String) 1000000000000000000000.0)

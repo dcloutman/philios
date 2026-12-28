@@ -313,9 +313,19 @@ constexpr std::array kPrecisionBoundaryCases{
     PrecisionCase{kSmallestSubnormal, 322, kAway, 0.0},
 };
 
+/// The number of cases in every precision table above.
+constexpr std::size_t kPrecisionCaseCount =
+    kPrecisionF1Cases.size() + kPrecisionF2Cases.size() + kPrecisionF3Cases.size() +
+    kPrecisionF4Cases.size() + kPrecisionF6Cases.size() + kPrecisionF9Cases.size() +
+    kPrecisionBoundaryCases.size();
+
 /// Every precision case above, in one list (used by T4-RND-U-3).
 [[nodiscard]] std::vector<PrecisionCase> allPrecisionCases() {
     std::vector<PrecisionCase> cases;
+    // Plan 0005 task 17 (final review F-9): reserving the total first means no append
+    // reallocates. Without it, GCC 13 at -O3 reports a false -Wstringop-overflow inside the
+    // inlined std::vector::insert reallocation path.
+    cases.reserve(kPrecisionCaseCount);
     const auto append = [&cases](const auto& table) {
         cases.insert(cases.end(), table.begin(), table.end());
     };
@@ -526,6 +536,51 @@ TEST_CASE("T4-RND-U-3 the rounding core does not depend on the rounding mode", "
         }
     }
     REQUIRE(std::fesetround(FE_TONEAREST) == 0);
+}
+
+// Plan 0005 task 17 (final review F-9): T4-RND-U-3 depends on allPrecisionCases() listing every
+// case of every precision table exactly once, in table order.
+TEST_CASE("allPrecisionCases lists every precision table case once, in table order",
+          "[rounding]") {
+    const std::vector<PrecisionCase> cases = allPrecisionCases();
+    REQUIRE(cases.size() == kPrecisionCaseCount);
+
+    std::size_t index = 0;
+    const auto checkTable = [&cases, &index](const auto& table) {
+        for (const PrecisionCase& expected : table) {
+            INFO("case " << index);
+            const PrecisionCase& actual = cases.at(index);
+            CHECK(bitsOf(actual.value) == bitsOf(expected.value));
+            CHECK(actual.precision == expected.precision);
+            CHECK(actual.tieRule == expected.tieRule);
+            CHECK(actual.expected.has_value() == expected.expected.has_value());
+            CHECK(bitsOf(actual.expected.value_or(0.0)) ==
+                  bitsOf(expected.expected.value_or(0.0)));
+            ++index;
+        }
+    };
+    checkTable(kPrecisionF1Cases);
+    checkTable(kPrecisionF2Cases);
+    checkTable(kPrecisionF3Cases);
+    checkTable(kPrecisionF4Cases);
+    checkTable(kPrecisionF6Cases);
+    checkTable(kPrecisionF9Cases);
+    checkTable(kPrecisionBoundaryCases);
+    CHECK(index == cases.size());
+
+    // The first case of kPrecisionF1Cases and the last case of kPrecisionBoundaryCases.
+    const PrecisionCase& first = kPrecisionF1Cases.front();
+    const PrecisionCase& last = kPrecisionBoundaryCases.back();
+    CHECK(bitsOf(cases.front().value) == bitsOf(first.value));
+    CHECK(cases.front().precision == first.precision);
+    CHECK(cases.front().tieRule == first.tieRule);
+    CHECK(cases.front().expected.has_value() == first.expected.has_value());
+    CHECK(bitsOf(cases.front().expected.value_or(0.0)) == bitsOf(first.expected.value_or(0.0)));
+    CHECK(bitsOf(cases.back().value) == bitsOf(last.value));
+    CHECK(cases.back().precision == last.precision);
+    CHECK(cases.back().tieRule == last.tieRule);
+    CHECK(cases.back().expected.has_value() == last.expected.has_value());
+    CHECK(bitsOf(cases.back().expected.value_or(0.0)) == bitsOf(last.expected.value_or(0.0)));
 }
 
 // ---------------------------------------------------------------------------------------------

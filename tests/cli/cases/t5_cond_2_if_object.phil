@@ -1,0 +1,4 @@
+function main():
+    let o: Object = true
+    if o:
+        echo("x")

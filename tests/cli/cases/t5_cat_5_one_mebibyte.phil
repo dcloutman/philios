@@ -1,0 +1,20 @@
+function main():
+    // Doubling 20 times builds 1 MiB.
+    let s: String = "a"
+    let n: Integer = 0
+    while n < 20:
+        s = s . s
+        n = n + 1
+    // Appending a 1 KiB chunk 1024 times builds the same 1 MiB.
+    let c: String = "a"
+    n = 0
+    while n < 10:
+        c = c . c
+        n = n + 1
+    let t: String = ""
+    n = 0
+    while n < 1024:
+        t = t . c
+        n = n + 1
+    if s == t:
+        echo("ok")

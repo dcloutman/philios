@@ -8,6 +8,10 @@
 // Plan 0004 task 8 (section 5.4): the RuntimeErrorKind value NonFiniteResult.
 //
 // Plan 0004 task 12 (section 5.4): the RuntimeErrorKind value DivisionByZero.
+//
+// Plan 0005 task 2 (section 5.4): the RuntimeErrorKind value ConditionType.
+//
+// Plan 0005 task 9 (section 5.4): the RuntimeErrorKind value CastType.
 
 #include "common/errors.hpp"
 
@@ -246,6 +250,84 @@ TEST_CASE("Plan 0004 DivisionByZero is a located runtime diagnostic that keeps i
     const RuntimeError copy = error;
     CHECK(copy.kind() == RuntimeErrorKind::DivisionByZero);
     CHECK(copy.location() == SourceLocation{2, 14});
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 2 (sections 3 CH5, 5.0 M12, 5.4): the new RuntimeErrorKind ConditionType. Its
+// message, `condition must be Boolean`, is given by the evaluator that raises it at the
+// condition's first byte; the message, location, and kind of a ConditionType raised on an
+// unvalidated AST are checked in evaluate_test.cpp by the tasks that add conditions.
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("Plan 0005 ConditionType is a runtime error kind distinct from every other kind") {
+    const std::vector<RuntimeErrorKind> otherKinds{
+        RuntimeErrorKind::UndefinedIdentifier,  RuntimeErrorKind::NotCallable,
+        RuntimeErrorKind::ArgumentCount,        RuntimeErrorKind::ArgumentType,
+        RuntimeErrorKind::ReturnType,           RuntimeErrorKind::MissingReturn,
+        RuntimeErrorKind::CallDepthExceeded,    RuntimeErrorKind::EvaluationDepthExceeded,
+        RuntimeErrorKind::OutputWrite,          RuntimeErrorKind::AssignmentType,
+        RuntimeErrorKind::OperandType,          RuntimeErrorKind::ConstantReassignment,
+        RuntimeErrorKind::ConstantNullWrite,    RuntimeErrorKind::IntegerRange,
+        RuntimeErrorKind::NonFiniteResult,      RuntimeErrorKind::DivisionByZero};
+    for (const RuntimeErrorKind other : otherKinds) {
+        CHECK(RuntimeErrorKind::ConditionType != other);
+    }
+}
+
+TEST_CASE("Plan 0005 ConditionType is a located runtime diagnostic that keeps its message") {
+    const RuntimeError error(RuntimeErrorKind::ConditionType, SourceLocation{2, 8},
+                             "condition must be Boolean");
+    CHECK(error.kind() == RuntimeErrorKind::ConditionType);
+    CHECK(error.errorClass() == ErrorClass::Runtime);
+    CHECK(error.location() == SourceLocation{2, 8});
+    CHECK(std::string_view(error.what()) == "condition must be Boolean");
+    CHECK(formatDiagnostic(error) == "main.phil:2:8: runtime error: condition must be Boolean");
+
+    // A copy keeps the kind, location, and message (CERT ERR60: copying never throws).
+    const RuntimeError copy = error;
+    CHECK(copy.kind() == RuntimeErrorKind::ConditionType);
+    CHECK(copy.location() == SourceLocation{2, 8});
+    CHECK(std::string_view(copy.what()) == "condition must be Boolean");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plan 0005 task 9 (sections 3 CH5, 5.0 M13, 5.4): the new RuntimeErrorKind CastType. Its
+// message, `value cannot be cast to <T>` with `<T>` the cast type's spelling, is given by the
+// evaluator that raises it at the cast operand's first byte; the message, location, and kind of
+// a CastType raised by a script are checked in evaluate_test.cpp by the task that adds casts.
+// ---------------------------------------------------------------------------------------------
+
+TEST_CASE("Plan 0005 CastType is a runtime error kind distinct from every other kind") {
+    const std::vector<RuntimeErrorKind> otherKinds{
+        RuntimeErrorKind::UndefinedIdentifier,  RuntimeErrorKind::NotCallable,
+        RuntimeErrorKind::ArgumentCount,        RuntimeErrorKind::ArgumentType,
+        RuntimeErrorKind::ReturnType,           RuntimeErrorKind::MissingReturn,
+        RuntimeErrorKind::CallDepthExceeded,    RuntimeErrorKind::EvaluationDepthExceeded,
+        RuntimeErrorKind::OutputWrite,          RuntimeErrorKind::AssignmentType,
+        RuntimeErrorKind::OperandType,          RuntimeErrorKind::ConstantReassignment,
+        RuntimeErrorKind::ConstantNullWrite,    RuntimeErrorKind::IntegerRange,
+        RuntimeErrorKind::NonFiniteResult,      RuntimeErrorKind::DivisionByZero,
+        RuntimeErrorKind::ConditionType};
+    for (const RuntimeErrorKind other : otherKinds) {
+        CHECK(RuntimeErrorKind::CastType != other);
+    }
+}
+
+TEST_CASE("Plan 0005 CastType is a located runtime diagnostic that keeps its message") {
+    const RuntimeError error(RuntimeErrorKind::CastType, SourceLocation{2, 22},
+                             "value cannot be cast to Integer");
+    CHECK(error.kind() == RuntimeErrorKind::CastType);
+    CHECK(error.errorClass() == ErrorClass::Runtime);
+    CHECK(error.location() == SourceLocation{2, 22});
+    CHECK(std::string_view(error.what()) == "value cannot be cast to Integer");
+    CHECK(formatDiagnostic(error) ==
+          "main.phil:2:22: runtime error: value cannot be cast to Integer");
+
+    // A copy keeps the kind, location, and message (CERT ERR60: copying never throws).
+    const RuntimeError copy = error;
+    CHECK(copy.kind() == RuntimeErrorKind::CastType);
+    CHECK(copy.location() == SourceLocation{2, 22});
+    CHECK(std::string_view(copy.what()) == "value cannot be cast to Integer");
 }
 
 } // namespace philios::test

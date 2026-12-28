@@ -1,0 +1,3 @@
+const LABEL: String = (String) 42
+function main():
+    echo(LABEL)

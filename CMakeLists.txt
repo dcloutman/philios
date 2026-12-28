@@ -13,8 +13,14 @@ include(CTest)
 
 # Directory-level options apply only to targets defined after this point.
 if(PHILIOS_SANITIZE)
-  add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
-  add_link_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+  add_compile_options(
+    -fsanitize=address,undefined,float-cast-overflow
+    -fno-sanitize-recover=all
+    -fno-omit-frame-pointer)
+  add_link_options(
+    -fsanitize=address,undefined,float-cast-overflow
+    -fno-sanitize-recover=all
+    -fno-omit-frame-pointer)
 endif()
 
 file(GLOB_RECURSE PHILIOS_CORE_SOURCES CONFIGURE_DEPENDS
@@ -66,6 +72,13 @@ if(BUILD_TESTING)
   set_tests_properties(t_cli_10_terminal_device_main_phil PROPERTIES
       SKIP_REGULAR_EXPRESSION "T-CLI-10 SKIPPED: .+"
       TIMEOUT 10)
+
+  # T5-WHILE-3 (plan 0005 section 9.5): the interrupt test runs as its own entry so that a missed
+  # signal fails at the timeout instead of hanging. Its TEST_CASE is hidden (`[.]`), so the
+  # philios_tests entry does not run it.
+  set(PHILIOS_TWHILE3_TEST_CASE "T5-WHILE-3 a nonterminating while loop ends by SIGINT")
+  add_test(NAME t5_while_3_interrupt COMMAND philios_tests "${PHILIOS_TWHILE3_TEST_CASE}")
+  set_tests_properties(t5_while_3_interrupt PROPERTIES TIMEOUT 10)
 
   add_test(NAME t_build_6_posix_confinement
       COMMAND ${CMAKE_COMMAND}

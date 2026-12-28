@@ -1,0 +1,11 @@
+symbol y
+function f(): Integer:
+    return 1
+function main():
+    let t: Symbol = y
+    echo((String) (Integer) 5)
+    echo((String) (Float) 1.5)
+    echo((String) "a")
+    echo(typeof((Boolean) true))
+    echo(if (Function) f == f then "T" else "F")
+    echo(if (Symbol) t == t then "T" else "F")

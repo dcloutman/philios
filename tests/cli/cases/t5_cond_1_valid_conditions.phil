@@ -1,0 +1,15 @@
+function main():
+    let b: Boolean = true
+    let n: Integer = 1
+    if b:
+        echo("a")
+    if !b:
+        echo("x")
+    else:
+        echo("b")
+    if n == 1:
+        echo("c")
+    if (n == 1):
+        echo("d")
+    elseif b:
+        echo("y")

@@ -1,0 +1,4 @@
+symbol s
+function main():
+    let t: Symbol = s
+    let o: Object = (Float) t

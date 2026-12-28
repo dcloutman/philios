@@ -1,0 +1,15 @@
+function firstOver(n: Integer): Integer:
+    let i: Integer = 0
+    while true:
+        if i == n:
+            return i
+        i = i + 1
+    return 0
+function main():
+    while false:
+        echo("x")
+    let i: Integer = 0
+    while i != 3:
+        echo("a")
+        i = i + 1
+    return firstOver(5)
