@@ -14,7 +14,6 @@ These pages describe features that currently work in the **Philios programming l
   - [Quick Start](getting-started/quick-start/index.md)
     - [Your First Program](getting-started/quick-start/first-program.md)
     - Basic Program Structure
-    - Modules
     - [Built-In Types](getting-started/quick-start/built-in-types/index.md)
       - [Scalars](getting-started/quick-start/built-in-types/scalars/index.md)
         - [Integer](getting-started/quick-start/built-in-types/scalars/Integer.md)
@@ -26,10 +25,13 @@ These pages describe features that currently work in the **Philios programming l
         - Dictionary
         - Set
         - Tuple
+    - Conditionals and Ternaries
+    - Loops
+    - Exceptions and Error Handling
+    - User-Defined Functions
     - Classes and Objects
     - Interfaces
-    - Mutable and Immutable Types
-    - Exceptions and Error Handling
+    - Modules
 - Language Reference
   - Keywords
   - [Source Files](reference/source-files.md)
@@ -58,9 +60,9 @@ These pages describe features that currently work in the **Philios programming l
       - `Array`
       - `Dictionary`
       - `File`
-      - `Float`
-      - `Integer`
-      - `String`
+      - [`Float`](reference/types/Float.md)
+      - [`Integer`](reference/types/Integer.md)
+      - [`String`](reference/types/String.md)
       - `List`
       - `Set`
       - `Tuple`
@@ -69,6 +71,15 @@ These pages describe features that currently work in the **Philios programming l
       - `LinkedList`
       - `Singleton` Interface
   - [Types](reference/types.md)
+    - [Integer](reference/types/Integer.md)
+    - [Float](reference/types/Float.md)
+    - [String](reference/types/String.md)
+    - [Boolean](reference/types/Boolean.md)
+    - [Symbol](reference/types/Symbol.md)
+    - [Function](reference/types/Function.md)
+    - [Object](reference/types/Object.md)
+    - [null and Nullable Types](reference/types/null.md)
+    - [Explicit Casts](reference/types/casts.md)
   - [Errors and Limits](reference/errors-and-limits.md)
   - [Variables and Constants](reference/variables-and-constants.md)
   - [Operators](reference/operators.md)

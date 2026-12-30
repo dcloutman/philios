@@ -16,3 +16,5 @@ The `/` operator always returns a `Float`. The `+`, `-`, `*`, and `**` operators
 
 `round()` rounds to the nearest `Integer`, with ties away from zero. `round_banker()` also returns an `Integer`, but ties round to the nearest even value. `round_float()` and `round_float_banker()` return a `Float` rounded to the requested decimal precision. `floor()` and `ceil()` return `Integer` values.
 
+For the full rules, see the [Float reference](../../../../reference/types/Float.md).
+

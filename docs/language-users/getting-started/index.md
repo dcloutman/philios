@@ -10,7 +10,6 @@
 - [Quick Start](quick-start/index.md)
   - [Your First Program](quick-start/first-program.md)
   - Basic Program Structure
-  - Modules
   - [Built-In Types](quick-start/built-in-types/index.md)
     - [Scalars](quick-start/built-in-types/scalars/index.md)
       - [Integer](quick-start/built-in-types/scalars/Integer.md)
@@ -22,8 +21,11 @@
       - Dictionary
       - Set
       - Tuple
+  - Conditionals and Ternaries
+  - Loops
+  - Exceptions and Error Handling
+  - User-Defined Functions
   - Classes and Objects
   - Interfaces
-  - Mutable and Immutable Types
-  - Exceptions and Error Handling
+  - Modules
 

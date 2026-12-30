@@ -13,3 +13,5 @@ The `+`, `-`, and `*` operators wrap their results to the signed 64-bit range. W
 
 Use `intdiv()` when you need floor division that returns an `Integer`. Use `round()`, `round_banker()`, `floor()`, or `ceil()` to convert a `Float` result to an `Integer`.
 
+For the full rules, see the [Integer reference](../../../../reference/types/Integer.md).
+

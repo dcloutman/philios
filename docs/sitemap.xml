@@ -77,6 +77,51 @@
 	<priority>0.4</priority>
 </url>
 <url>
+	<loc>https://philios.org/language-users/reference/types/Integer.html</loc>
+	<lastmod>2026-11-19T18:47:15+01:00</lastmod>
+	<priority>0.4</priority>
+</url>
+<url>
+	<loc>https://philios.org/language-users/reference/types/Float.html</loc>
+	<lastmod>2026-11-19T18:47:15+01:00</lastmod>
+	<priority>0.4</priority>
+</url>
+<url>
+	<loc>https://philios.org/language-users/reference/types/String.html</loc>
+	<lastmod>2026-11-19T18:47:15+01:00</lastmod>
+	<priority>0.4</priority>
+</url>
+<url>
+	<loc>https://philios.org/language-users/reference/types/Boolean.html</loc>
+	<lastmod>2026-11-19T18:47:15+01:00</lastmod>
+	<priority>0.4</priority>
+</url>
+<url>
+	<loc>https://philios.org/language-users/reference/types/Symbol.html</loc>
+	<lastmod>2026-11-19T18:47:15+01:00</lastmod>
+	<priority>0.4</priority>
+</url>
+<url>
+	<loc>https://philios.org/language-users/reference/types/Function.html</loc>
+	<lastmod>2026-11-19T18:47:15+01:00</lastmod>
+	<priority>0.4</priority>
+</url>
+<url>
+	<loc>https://philios.org/language-users/reference/types/Object.html</loc>
+	<lastmod>2026-11-19T18:47:15+01:00</lastmod>
+	<priority>0.4</priority>
+</url>
+<url>
+	<loc>https://philios.org/language-users/reference/types/null.html</loc>
+	<lastmod>2026-11-19T18:47:15+01:00</lastmod>
+	<priority>0.4</priority>
+</url>
+<url>
+	<loc>https://philios.org/language-users/reference/types/casts.html</loc>
+	<lastmod>2026-11-19T18:47:15+01:00</lastmod>
+	<priority>0.4</priority>
+</url>
+<url>
 	<loc>https://philios.org/language-users/reference/errors-and-limits.html</loc>
 	<lastmod>2026-11-19T18:47:15+01:00</lastmod>
 	<priority>0.4</priority>
