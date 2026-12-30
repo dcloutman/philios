@@ -14,7 +14,7 @@ Getting Started
     - [Workflow](ai-usage.md#workflow)
   - [Implementation Loop](ai-usage.md#implementation-loop)
 - [C++ Guidelines](../cpp-guidelines/index.md)
-  - C++ Coding Guidelines
+  - [C++ Coding Guidelines](../cpp-guidelines/coding-guidelines.md)
   - Testing
     - [Unit Tests](../cpp-guidelines/unit-tests.md)
     - [Functional Tests](../cpp-guidelines/functional-tests.md)
