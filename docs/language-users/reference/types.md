@@ -2,26 +2,7 @@
 
 Every value in Philios is an object. Philios has no primitive types.
 
-## Declarable Types
-These names may be used as parameter types, return types, `let` declarations, and `const` declarations.
-
-| Declared type | Accepts runtime values of class |
-|---|---|
-| `Integer` | `Integer` |
-| `String` | `String` |
-| `Function` | `Function` |
-| `Boolean` | `Boolean` |
-| `Symbol` | `Symbol` |
-| `Float` | `Float` |
-| `Object` | `Integer`, `String`, `Function`, `Boolean`, `Symbol`, `Float` (every non-`null` value) |
-| `null` | `NullObject` (`null`) only |
-| `?Integer` | `Integer` or `null` |
-| `?String` | `String` or `null` |
-| `?Function` | `Function` or `null` |
-| `?Boolean` | `Boolean` or `null` |
-| `?Symbol` | `Symbol` or `null` |
-| `?Float` | `Float` or `null` |
-| `?Object` | `Integer`, `String`, `Function`, `Boolean`, `Symbol`, `Float`, or `null` |
+The declarable type names and the runtime values that each one accepts are listed in the [Built-In Types](../getting-started/quick-start/built-in-types/index.md) quick start page.
 
 Philios checks argument types at call time and return types when a function returns. Philios does not perform implicit conversions.
 

@@ -11,6 +11,27 @@ function main (): Integer:
 
 Philios has an extensible type system through class declarations, but these are generally constructed out of the built-in types. There are two kinds of built-in types, *scalars* which contain the most basic kinds of data, and *data structures* which group data together.
 
+## Declarable Types
+These names may be used as parameter types, return types, `let` declarations, and `const` declarations.
+
+| Declared type | Accepts runtime values of class |
+|---|---|
+| `Integer` | `Integer` |
+| `String` | `String` |
+| `Function` | `Function` |
+| `Boolean` | `Boolean` |
+| `Symbol` | `Symbol` |
+| `Float` | `Float` |
+| `Object` | `Integer`, `String`, `Function`, `Boolean`, `Symbol`, `Float` (every non-`null` value) |
+| `null` | `NullObject` (`null`) only |
+| `?Integer` | `Integer` or `null` |
+| `?String` | `String` or `null` |
+| `?Function` | `Function` or `null` |
+| `?Boolean` | `Boolean` or `null` |
+| `?Symbol` | `Symbol` or `null` |
+| `?Float` | `Float` or `null` |
+| `?Object` | `Integer`, `String`, `Function`, `Boolean`, `Symbol`, `Float`, or `null` |
+
 ## Table of Contents
 - [Scalars](scalars/index.md)
   - [Integer](scalars/Integer.md)

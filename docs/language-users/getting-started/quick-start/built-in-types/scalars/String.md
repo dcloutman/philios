@@ -11,5 +11,3 @@ function main (): Integer:
 
 Strings are immutable. The equality operators compare their contents.
 
-For the full rules, see the [String reference](../../../../reference/types/String.md).
-
