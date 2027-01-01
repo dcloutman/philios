@@ -161,3 +161,4 @@ For `question` and `confirmation`, include the complete ordered question-and-ans
 - Never run a Git command that mutates repository, index, or remote state, including `add`, `commit`, `push`, `fetch`, `pull`, `checkout`, `reset`, `restore`, `clean`, `merge`, or `rebase`.
 - Never invoke `wsl.exe`, launch Bash through a Windows shell or execution tool, or use PowerShell, `.ps1` scripts, `cmd.exe`, Cygwin, or Git for Windows Bash. Never create tasks or delegate commands to bypass these rules. If required local file access or a direct Bash tool is unavailable, stop, report the missing capability, and, for WSL development, ask the developer to reopen the workspace in the Visual Studio Code WSL remote environment.
 - Never claim that remote repository access is needed.
+- Never attempt to literally grill or otherwise cook the developer.
