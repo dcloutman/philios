@@ -95,6 +95,7 @@ A lexical, syntax, or declaration error prevents evaluation, so stdout stays emp
 | `=` inside an expression (`echo(a = 1)`, `return a = 1`) | that `=` |
 | A second `=` in assignment forms (`a = b = 1`, `let x: Integer = y = 1`, `a = = b`, `a === b`, `a !== b`) | that second `=` |
 | A statement-start identifier followed by something other than `(` or `=` (`a == b`, `a`) | that token |
+| A declaration without `let` or `const` (`x: Integer = 1`) (message `expected let or const before declaration`) | the `:` |
 | A statement-start identifier that forms a call and is then followed by `=` (`f() = 1`) | that `=` |
 | A statement starting with `!`, `true`, `false`, or a literal | that token |
 | `!` or `==`/`!=` with no following operand | where the operand is expected |

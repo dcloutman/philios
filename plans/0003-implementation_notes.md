@@ -1659,3 +1659,10 @@
 - **AC-3:** met.
 - **Tools used:** `bash` (cmake, ctest, grep, the test binary) and a here-document append to this file. No Perl, Node.js, Ruby, PHP, or Python was used.
 - **Open questions:** none.
+
+## Missing `let` or `const` message (2026-12-31)
+
+- **Context:** the developer confirmed that `let` and `const` remain mandatory, and asked for a clearer error when a declaration omits the keyword.
+- **Decision:** a statement such as `x: Integer = 1` now reports `expected let or const before declaration` instead of `invalid statement`. The location is unchanged. It stays at the `:`, as section 5.2 requires for an identifier at statement start followed by a token other than `(` or `=`.
+- **Exception:** a `:` that ends the line keeps the message `invalid statement`. That form is more likely a misspelled suite header, such as `esle:`.
+- **Files:** `parseStatement` in `src/frontend/parser/parser.cpp`, its contract in `parser.hpp`, a T3-PARSE-4 test case in `parser_test.cpp`, and the syntax table in `docs/language-users/reference/errors-and-limits.md`.
