@@ -80,7 +80,9 @@ public:
     ///         other than its name and a line end is an error at the unexpected token; an `=`
     ///         inside an expression or a second `=` is an error at that `=`; an identifier at
     ///         statement start followed by a token other than `(` or `=` is an error at that
-    ///         token; a statement starting with `!`, `true`, `false`, or a literal is an error at
+    ///         token, with the message `expected let or const before declaration` when that token
+    ///         is a `:` that does not end the line;
+    ///         a statement starting with `!`, `true`, `false`, or a literal is an error at
     ///         that token; `!` directly followed by `!` is an error at the second `!` with the
     ///         message `repeated ! is not allowed` (DA5); the nesting limit for operators is as
     ///         for @p maxNesting; `?Boolean` and `?Symbol` are nullable bases like `?Integer`;

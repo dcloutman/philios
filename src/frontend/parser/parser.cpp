@@ -451,6 +451,11 @@ private:
                 peek(2).kind == TokenKind::Assign) {
                 throw SyntaxError(peek(2).location, "invalid expression");
             }
+            // `x: Integer = 1` is a declaration without its keyword. A `:` that ends the line is
+            // more likely a misspelled suite header, such as `esle:`.
+            if (peek(1).kind == TokenKind::Colon && peek(2).kind != TokenKind::Newline) {
+                throw SyntaxError(peek(1).location, "expected let or const before declaration");
+            }
             rejectMinusMinus(peek(1));
             throw SyntaxError(peek(1).location, "invalid statement");
         }

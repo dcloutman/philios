@@ -659,6 +659,26 @@ TEST_CASE("T3-PARSE-4 missing declaration parts and operands are errors where ex
     }
 }
 
+TEST_CASE("T3-PARSE-4 a declaration without let or const names the missing keyword at the :") {
+    // Colon 1 is in the `function main():` header.
+    SECTION("a : followed by anything on the same line") {
+        for (const std::string_view statement :
+             {"x: String = \"a\"", "x: ?String", "x: Unknown = 1"}) {
+            const SyntaxFailure failure =
+                checkSyntaxErrorAtToken(inMain(statement), TokenKind::Colon, 2);
+            CHECK(failure.message == "expected let or const before declaration");
+        }
+    }
+    SECTION("a : that ends the line stays invalid statement") {
+        const SyntaxFailure misspelledElse =
+            checkSyntaxErrorAtToken(inMain("esle:\n        pass"), TokenKind::Colon, 2);
+        CHECK(misspelledElse.message == "invalid statement");
+        const SyntaxFailure endOfFile =
+            checkSyntaxErrorAtToken("function main():\n    x:", TokenKind::Colon, 2);
+        CHECK(endOfFile.message == "invalid statement");
+    }
+}
+
 TEST_CASE("T3-PARSE-5 operator expressions have the specified AST shape") {
     SECTION("!a == b is Binary(Equal, Unary(Not, a), b)") {
         const Program program = parseSource(inMain("return !a == b"));
