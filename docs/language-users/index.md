@@ -19,7 +19,7 @@ These pages describe features that currently work in the **Philios programming l
         - [Integer](getting-started/quick-start/built-in-types/scalars/Integer.md)
         - [Float](getting-started/quick-start/built-in-types/scalars/Float.md)
         - [String](getting-started/quick-start/built-in-types/scalars/String.md)
-      - [Data Structures](getting-started/quick-start/built-in-types/data-structures/index.md)
+      - [Collections](getting-started/quick-start/built-in-types/data-structures/index.md)
         - Array
         - List
         - Dictionary

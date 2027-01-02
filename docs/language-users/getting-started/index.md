@@ -15,7 +15,7 @@
       - [Integer](quick-start/built-in-types/scalars/Integer.md)
       - [Float](quick-start/built-in-types/scalars/Float.md)
       - [String](quick-start/built-in-types/scalars/String.md)
-    - [Data Structures](quick-start/built-in-types/data-structures/index.md)
+    - [Collections](quick-start/built-in-types/data-structures/index.md)
       - Array
       - List
       - Dictionary

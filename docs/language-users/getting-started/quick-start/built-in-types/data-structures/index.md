@@ -1,2 +1,2 @@
-# Data Structure Types
+# Collections
 

@@ -8,4 +8,4 @@ This section contains an overview that can help experienced programmers get up a
     - [Integer](built-in-types/scalars/Integer.md)
     - [Float](built-in-types/scalars/Float.md)
     - [String](built-in-types/scalars/String.md)
-  - [Data Structures](built-in-types/data-structures/index.md)
+  - [Collections](built-in-types/data-structures/index.md)

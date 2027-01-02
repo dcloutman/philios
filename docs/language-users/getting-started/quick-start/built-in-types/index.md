@@ -9,7 +9,7 @@ function main (): Integer:
     return 0
 ```
 
-Philios has an extensible type system through class declarations, but these are generally constructed out of the built-in types. There are two kinds of built-in types, *scalars* which contain the most basic kinds of data, and *data structures* which group data together.
+Philios has an extensible type system through class declarations, but these are generally constructed out of the built-in types. There are two kinds of built-in types, *scalars* which contain the most basic kinds of data, and *collections* which group data together.
 
 ## Declarable Types
 These names may be used as parameter types, return types, `let` declarations, and `const` declarations.
@@ -37,7 +37,7 @@ These names may be used as parameter types, return types, `let` declarations, an
   - [Integer](scalars/Integer.md)
   - [Float](scalars/Float.md)
   - [String](scalars/String.md)
-- [Data Structures](data-structures/index.md)
+- [Collections](data-structures/index.md)
   - Array
   - List
   - Dictionary
